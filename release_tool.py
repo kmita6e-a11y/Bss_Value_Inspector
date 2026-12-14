@@ -267,8 +267,18 @@ def cmd_build(args):
             "--paths", ROOT,
             "--name", "BSS_Value_Inspector",
             "--add-data", f"{CORE_FILE};.",
-            LAUNCHER_FILE,
+            "--collect-all", "webview",
+            "--hidden-import", "PIL.Image",
+            "--hidden-import", "PIL.ImageDraw",
+            "--hidden-import", "PIL.ImageGrab",
         ]
+        ico_file = os.path.join(ROOT, "assets", "app_icon.ico")
+        png_file = os.path.join(ROOT, "assets", "app_icon.png")
+        if os.path.isfile(ico_file):
+            cmd += ["--icon", ico_file, "--add-data", f"{ico_file};assets"]
+        if os.path.isfile(png_file):
+            cmd += ["--add-data", f"{png_file};assets"]
+        cmd.append(LAUNCHER_FILE)
         subprocess.check_call(cmd, cwd=ROOT)
         built = os.path.join(ROOT, "dist", "BSS_Value_Inspector.exe")
         if not os.path.isfile(built):

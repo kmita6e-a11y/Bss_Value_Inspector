@@ -1,4 +1,4 @@
-# Вечный лаунчер BSS Value Inspector v2.0 (собирается в .exe 1 раз; умеет самообновлять и код, и сам .exe).
+# Вечный лаунчер BSS Value Inspector v3.0 (WebView2 Discord Phoenix + Pillow + фирменная иконка + самообновление .exe).
 # Внутри нет паролей, токенов и ключей — только публичные настройки источников обновлений (GitHub + резерв Google Диск).
 # При сбое новой версии кода на старте лаунчер пишет crash.log и сам откатывается на прошлую рабочую копию.
 
@@ -54,7 +54,24 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 
-LAUNCHER_VERSION = "2.0"
+# Явные импорты для PyInstaller: WebView2 UI (pywebview) + Pillow (иконки и OCR)
+try:
+    import webview  # noqa: F401
+except Exception:
+    webview = None
+
+try:
+    from PIL import Image, ImageDraw, ImageGrab  # noqa: F401
+except Exception:
+    Image = None
+
+LAUNCHER_VERSION = "3.0"
+
+# Задаём AppUserModelID чтобы Windows Taskbar показывал нашу фирменную иконку
+try:
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BSSValueInspector.Desktop.16")
+except Exception:
+    pass
 
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if IS_FROZEN else __file__))
@@ -75,6 +92,12 @@ UPDATE_META_PATH = os.path.join(DATA_DIR, "update_meta.json")
 STAGING_DIR = os.path.join(DATA_DIR, "staging")
 CRASH_LOG_PATH = os.path.join(DATA_DIR, "crash.log")
 BUNDLED_CORE_PATH = os.path.join(BUNDLE_DIR, "bss_value_inspector.pyw")
+ICON_ICO_PATH = os.path.join(BUNDLE_DIR, "assets", "app_icon.ico")
+ICON_PNG_PATH = os.path.join(BUNDLE_DIR, "assets", "app_icon.png")
+if not os.path.isfile(ICON_ICO_PATH):
+    ICON_ICO_PATH = os.path.join(APP_DIR, "assets", "app_icon.ico")
+if not os.path.isfile(ICON_PNG_PATH):
+    ICON_PNG_PATH = os.path.join(APP_DIR, "assets", "app_icon.png")
 
 
 def _load_embedded_cfg():
@@ -93,7 +116,6 @@ def _load_embedded_cfg():
     except Exception:
         pass
 
-    # При запуске из исходников (не .exe) подхватываем update_config.json рядом с лаунчером
     if not IS_FROZEN:
         cfg_file = os.path.join(APP_DIR, "update_config.json")
         if os.path.isfile(cfg_file):
@@ -139,7 +161,6 @@ def _load_meta():
 
 
 def _patch_meta(updates):
-    """Атомарно обновляет только переданные поля в update_meta.json, не затирая остальные."""
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
         cur = _load_meta()
@@ -157,7 +178,6 @@ def _append_crash_log(title, exc_text):
         os.makedirs(DATA_DIR, exist_ok=True)
         ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         entry = f"\n=== [{ts}] {title} ===\n{exc_text.rstrip()}\n"
-        # Ограничиваем размер лога (~256 КБ)
         existing = ""
         if os.path.isfile(CRASH_LOG_PATH):
             try:
@@ -172,7 +192,6 @@ def _append_crash_log(title, exc_text):
 
 
 def _cleanup_post_exe_update():
-    """Убирает временные файлы (.exe.old, старый staging), оставшиеся после самообновления .exe."""
     if IS_FROZEN:
         for suffix in (".old", ".bak"):
             old_exe = sys.executable + suffix
@@ -187,7 +206,6 @@ def _cleanup_post_exe_update():
                 p = os.path.join(STAGING_DIR, name)
                 if os.path.isfile(p) and (name.endswith(".cmd") or name.endswith(".tmp") or name.endswith(".exe")):
                     try:
-                        # Не трогаем совсем свежие файлы (< 30 сек), на случай параллельного апдейта
                         if time.time() - os.path.getmtime(p) > 30:
                             os.remove(p)
                     except Exception:
@@ -226,6 +244,8 @@ def _build_namespace(filename_label, cfg):
         "BSS_BACKUP_PATH": BACKUP_PATH,
         "BSS_STAGING_DIR": STAGING_DIR,
         "BSS_CRASH_LOG_PATH": CRASH_LOG_PATH,
+        "BSS_APP_ICON_ICO": ICON_ICO_PATH if os.path.isfile(ICON_ICO_PATH) else "",
+        "BSS_APP_ICON_PNG": ICON_PNG_PATH if os.path.isfile(ICON_PNG_PATH) else "",
         "BSS_APP_STARTED": False,
     }
 
@@ -250,7 +270,7 @@ def _show_fatal_error(msg):
     try:
         r = tk.Tk()
         r.withdraw()
-        messagebox.showerror("BSS Value Inspector — Ошибка запуска", msg)
+        messagebox.showerror("BSS Value Inspector — Launch Error", msg)
         r.destroy()
     except Exception:
         pass
@@ -276,16 +296,13 @@ def main():
     core_code, core_ver, core_min_lver = _read_valid_core(CORE_PATH)
     backup_code, backup_ver, backup_min_lver = _read_valid_core(BACKUP_PATH)
 
-    # Проверяем совместимость с текущей версией лаунчера
     core_compatible = not (core_min_lver and _ver_gt(core_min_lver, LAUNCHER_VERSION))
     backup_compatible = not (backup_min_lver and _ver_gt(backup_min_lver, LAUNCHER_VERSION))
 
-    # Если принудительно запрошен откат из UI — уважаем его
     prefer_core = bool(meta.get("force_use_core", False))
     if prefer_core:
         _patch_meta({"force_use_core": False})
 
-    # Выбираем самую свежую исправную версию (обновлённую из AppData или встроенную в .exe)
     use_downloaded = (
         bool(core_code)
         and core_compatible
@@ -301,7 +318,6 @@ def main():
         except Exception:
             tb = traceback.format_exc()
             _append_crash_log(f"Core v{core_ver} crash (started={ns.get('BSS_APP_STARTED')})", tb)
-            # Если скачанное обновление упало до запуска окна — автоматически откатываемся!
             if not ns.get("BSS_APP_STARTED", False):
                 _mark_bad_version(core_ver)
                 try:
@@ -329,11 +345,11 @@ def main():
                         tb2 = traceback.format_exc()
                         _append_crash_log("Fallback crash", tb2)
                         _show_fatal_error(
-                            f"Не удалось запустить приложение даже после отката.\n\nПодробности записаны в:\n{CRASH_LOG_PATH}"
+                            f"Failed to launch even after rollback.\n\nDetails written to:\n{CRASH_LOG_PATH}"
                         )
                         return
             _show_fatal_error(
-                f"Произошла непредвиденная ошибка (v{core_ver}).\n\nПодробности записаны в:\n{CRASH_LOG_PATH}"
+                f"Unexpected error (v{core_ver}).\n\nDetails written to:\n{CRASH_LOG_PATH}"
             )
             return
 
@@ -343,14 +359,14 @@ def main():
         elif backup_code and backup_compatible:
             _run_code(backup_code, BACKUP_PATH, cfg)
         else:
-            msg = "Не найден файл bss_value_inspector.pyw рядом с лаунчером."
+            msg = "bss_value_inspector.pyw was not found next to the launcher."
             _append_crash_log("Missing core", msg)
             _show_fatal_error(msg)
     except Exception:
         tb = traceback.format_exc()
         _append_crash_log(f"Bundled v{bundled_ver} crash", tb)
         _show_fatal_error(
-            f"Ошибка запуска BSS Value Inspector (v{bundled_ver or '?'}).\n\nПодробности записаны в:\n{CRASH_LOG_PATH}"
+            f"Launch error (v{bundled_ver or '?'}).\n\nDetails written to:\n{CRASH_LOG_PATH}"
         )
 
 

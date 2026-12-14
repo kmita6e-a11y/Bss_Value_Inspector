@@ -31,8 +31,8 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "15.0"
-MIN_LAUNCHER_VERSION = "1.0"
+APP_VERSION = "16.0"
+MIN_LAUNCHER_VERSION = "3.0"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
 UPDATE_LINK = "https://drive.google.com/file/d/1EAXxBvvCeUd4qJOpWzRVwhGiSXbuvrTD/view?usp=sharing"
@@ -115,8 +115,10 @@ MOD_NOREPEAT = 0x4000
 
 DEFAULT_SETTINGS = {
     "theme_idx": 0,
+    "phoenix_theme": "phoenix",
     "lang": "en",
     "scan_debug": False,
+    "install_dismissed": False,
     # Laptop-friendly hotkeys (work without Fn and on any keyboard layout)
     "snip_hotkey": {"mod": MOD_ALT, "vk": 0x51, "label": "Alt+Q"},
     "scan_hotkey": {"mod": MOD_ALT, "vk": 0x58, "label": "Alt+X"},
@@ -8399,7 +8401,3405 @@ class BSSValueInspectorApp:
         self.root.attributes("-topmost", self.topmost_var.get())
 
 
-if __name__ == "__main__":
+# ═════════════════════════════════════════════════════════════════════════════
+#  v16.0 — DISCORD PHOENIX UI (WebView2) + WIN32 SNIP OVERLAY + DESKTOP INSTALLER
+# ═════════════════════════════════════════════════════════════════════════════
+
+APP_ICON_ICO = globals().get("BSS_APP_ICON_ICO") or os.path.join(APP_DIR, "assets", "app_icon.ico")
+APP_ICON_PNG = globals().get("BSS_APP_ICON_PNG") or os.path.join(APP_DIR, "assets", "app_icon.png")
+INSTALLED_EXE_PATH = os.path.join(DATA_DIR, "BSS_Value_Inspector.exe")
+
+
+def _get_app_icon_data_uri():
+    if APP_ICON_PNG and os.path.isfile(APP_ICON_PNG):
+        try:
+            with open(APP_ICON_PNG, "rb") as f:
+                return "data:image/png;base64," + base64.b64encode(f.read()).decode("ascii")
+        except Exception:
+            pass
+    return ""
+
+
+def is_running_from_install_dir():
+    if not IS_FROZEN:
+        return True
+    try:
+        return os.path.abspath(sys.executable).lower() == os.path.abspath(INSTALLED_EXE_PATH).lower()
+    except Exception:
+        return False
+
+
+def _desktop_and_start_lnk_paths():
+    desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+    try:
+        ps = "[Environment]::GetFolderPath('Desktop') + '|' + [Environment]::GetFolderPath('Programs')"
+        st = subprocess.STARTUPINFO()
+        st.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        out = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command", ps],
+            text=True, encoding="utf-8", errors="replace",
+            creationflags=0x08000000, startupinfo=st, timeout=5,
+        ).strip()
+        if "|" in out:
+            d, p = out.split("|", 1)
+            return os.path.join(d.strip(), "BSS Value Inspector.lnk"), os.path.join(p.strip(), "BSS Value Inspector.lnk")
+    except Exception:
+        pass
+    start_p = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs")
+    return os.path.join(desktop, "BSS Value Inspector.lnk"), os.path.join(start_p, "BSS Value Inspector.lnk")
+
+
+def get_install_status():
+    d_lnk, s_lnk = _desktop_and_start_lnk_paths()
+    return {
+        "is_frozen": IS_FROZEN,
+        "installed_in_appdata": is_running_from_install_dir(),
+        "exe_installed": os.path.isfile(INSTALLED_EXE_PATH),
+        "has_desktop_shortcut": os.path.isfile(d_lnk),
+        "has_start_shortcut": os.path.isfile(s_lnk),
+        "current_exe": sys.executable if IS_FROZEN else os.path.abspath(globals().get("__file__", "")),
+        "installed_exe": INSTALLED_EXE_PATH,
+    }
+
+
+def install_app_and_shortcuts(create_desktop=True, create_start_menu=True):
+    """Устанавливает .exe в %LOCALAPPDATA%\\BSS_Value_Inspector и создаёт ярлыки с фирменной иконкой."""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    target = INSTALLED_EXE_PATH
+    args_str = ""
+    icon_loc = f"{target},0"
+
+    if IS_FROZEN:
+        cur_exe = os.path.abspath(sys.executable)
+        if cur_exe.lower() != os.path.abspath(target).lower():
+            tmp = target + ".inst.tmp"
+            shutil.copy2(cur_exe, tmp)
+            os.replace(tmp, target)
+    else:
+        # При запуске из исходников — создаём ярлык на готовый .exe если он есть, иначе на launcher.pyw
+        local_exe = os.path.join(APP_DIR, "BSS_Value_Inspector.exe")
+        if os.path.isfile(local_exe):
+            tmp = target + ".inst.tmp"
+            shutil.copy2(local_exe, tmp)
+            os.replace(tmp, target)
+        else:
+            target = sys.executable.replace("python.exe", "pythonw.exe")
+            if not os.path.isfile(target):
+                target = sys.executable
+            args_str = f'"{os.path.join(APP_DIR, "launcher.pyw")}"'
+            icon_dst = os.path.join(DATA_DIR, "app_icon.ico")
+            if APP_ICON_ICO and os.path.isfile(APP_ICON_ICO):
+                shutil.copy2(APP_ICON_ICO, icon_dst)
+                icon_loc = f"{icon_dst},0"
+            else:
+                icon_loc = f"{target},0"
+
+    d_lnk, s_lnk = _desktop_and_start_lnk_paths()
+    ps_lines = ["$ws = New-Object -ComObject WScript.Shell"]
+    work_dir = os.path.dirname(target)
+
+    def _add_lnk(lnk_path):
+        lp = lnk_path.replace("'", "''")
+        tp = target.replace("'", "''")
+        wd = work_dir.replace("'", "''")
+        ic = icon_loc.replace("'", "''")
+        ar = args_str.replace("'", "''")
+        ps_lines.append(f"$s = $ws.CreateShortcut('{lp}')")
+        ps_lines.append(f"$s.TargetPath = '{tp}'")
+        if ar:
+            ps_lines.append(f"$s.Arguments = '{ar}'")
+        ps_lines.append(f"$s.WorkingDirectory = '{wd}'")
+        ps_lines.append(f"$s.IconLocation = '{ic}'")
+        ps_lines.append("$s.Description = 'BSS Value Inspector — Bee Swarm Simulator Value & Wax EV Tool'")
+        ps_lines.append("$s.Save()")
+
+    if create_desktop:
+        _add_lnk(d_lnk)
+    if create_start_menu:
+        _add_lnk(s_lnk)
+
+    st = subprocess.STARTUPINFO()
+    st.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    subprocess.check_call(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "\n".join(ps_lines)],
+        creationflags=0x08000000, startupinfo=st, timeout=15,
+    )
+    return {
+        "ok": True,
+        "installed_exe": target,
+        "desktop_lnk": d_lnk if create_desktop else "",
+        "start_lnk": s_lnk if create_start_menu else "",
+        "should_relaunch": bool(IS_FROZEN and os.path.abspath(sys.executable).lower() != os.path.abspath(target).lower()),
+    }
+
+
+def uninstall_shortcuts():
+    d_lnk, s_lnk = _desktop_and_start_lnk_paths()
+    removed = []
+    for p in (d_lnk, s_lnk):
+        if p and os.path.isfile(p):
+            try:
+                os.remove(p)
+                removed.append(p)
+            except Exception:
+                pass
+    return {"ok": True, "removed": removed}
+
+
+# ───────────── Мгновенный нативный Win32 оверлей выделения области (0ms латентность, без конфликта с WebView2) ─────────────
+def run_native_snip_overlay(hint_text="Drag around a card in Roblox or Discord  •  Esc / Right-click to cancel"):
+    """
+    Создаёт полупрозрачное полноэкранное Win32-окно поверх всех мониторов (в текущем потоке).
+    Возвращает (x, y, w, h) в экранных координатах или None при отмене.
+    """
+    u32 = ctypes.windll.user32
+    g32 = ctypes.windll.gdi32
+    k32 = ctypes.windll.kernel32
+
+    WNDPROC = ctypes.WINFUNCTYPE(
+        ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t
+    )
+
+    class WNDCLASSEXW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", ctypes.c_uint), ("style", ctypes.c_uint), ("lpfnWndProc", WNDPROC),
+            ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int), ("hInstance", ctypes.c_void_p),
+            ("hIcon", ctypes.c_void_p), ("hCursor", ctypes.c_void_p), ("hbrBackground", ctypes.c_void_p),
+            ("lpszMenuName", ctypes.c_wchar_p), ("lpszClassName", ctypes.c_wchar_p), ("hIconSm", ctypes.c_void_p),
+        ]
+
+    class PAINTSTRUCT(ctypes.Structure):
+        _fields_ = [
+            ("hdc", ctypes.c_void_p), ("fErase", ctypes.c_int), ("rcPaint", RECT),
+            ("fRestore", ctypes.c_int), ("fIncUpdate", ctypes.c_int), ("rgbReserved", ctypes.c_byte * 32),
+        ]
+
+    u32.DefWindowProcW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    u32.DefWindowProcW.restype = ctypes.c_ssize_t
+    u32.CreateWindowExW.argtypes = [
+        ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint,
+        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+    ]
+    u32.CreateWindowExW.restype = ctypes.c_void_p
+    u32.RegisterClassExW.argtypes = [ctypes.POINTER(WNDCLASSEXW)]
+    u32.RegisterClassExW.restype = ctypes.c_ushort
+    u32.UnregisterClassW.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p]
+    u32.BeginPaint.argtypes = [ctypes.c_void_p, ctypes.POINTER(PAINTSTRUCT)]
+    u32.BeginPaint.restype = ctypes.c_void_p
+    u32.EndPaint.argtypes = [ctypes.c_void_p, ctypes.POINTER(PAINTSTRUCT)]
+    u32.FillRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(RECT), ctypes.c_void_p]
+    u32.InvalidateRect.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
+    u32.SetLayeredWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_ubyte, ctypes.c_uint]
+    u32.SetCapture.argtypes = [ctypes.c_void_p]
+    u32.DestroyWindow.argtypes = [ctypes.c_void_p]
+    u32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    u32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+    u32.LoadCursorW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    u32.LoadCursorW.restype = ctypes.c_void_p
+    k32.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
+    k32.GetModuleHandleW.restype = ctypes.c_void_p
+    g32.CreateSolidBrush.argtypes = [ctypes.c_uint]
+    g32.CreateSolidBrush.restype = ctypes.c_void_p
+    g32.CreatePen.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+    g32.CreatePen.restype = ctypes.c_void_p
+    g32.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    g32.SelectObject.restype = ctypes.c_void_p
+    g32.DeleteObject.argtypes = [ctypes.c_void_p]
+    g32.GetStockObject.argtypes = [ctypes.c_int]
+    g32.GetStockObject.restype = ctypes.c_void_p
+    g32.Rectangle.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+    g32.SetBkMode.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    g32.SetTextColor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    g32.TextOutW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_wchar_p, ctypes.c_int]
+    g32.CreateFontW.argtypes = [
+        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint,
+        ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_wchar_p,
+    ]
+    g32.CreateFontW.restype = ctypes.c_void_p
+
+    vx, vy, vw, vh = get_virtual_screen_rect()
+    prim_w = u32.GetSystemMetrics(0)
+    hinst = k32.GetModuleHandleW(None)
+    cls_name = f"BSSSnipOverlay_{os.getpid()}_{threading.get_ident()}"
+
+    state = {"down": False, "x0": 0, "y0": 0, "x1": 0, "y1": 0, "result": None}
+    bg_brush = g32.CreateSolidBrush(0x0014100D)  # BGR dark slate
+    fill_brush = g32.CreateSolidBrush(0x00F26558)  # BGR Blurple (#5865f2)
+    pen = g32.CreatePen(0, 3, 0x0042B9F5)  # BGR Gold (#f5b942)
+    font = g32.CreateFontW(-20, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI")
+
+    def _xy(lparam):
+        x = ctypes.c_short(lparam & 0xFFFF).value
+        y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
+        return x, y
+
+    def wnd_proc(hwnd, msg, wparam, lparam):
+        if msg == 0x0201:  # WM_LBUTTONDOWN
+            x, y = _xy(lparam)
+            state["down"] = True
+            state["x0"] = state["x1"] = x
+            state["y0"] = state["y1"] = y
+            u32.SetCapture(hwnd)
+            u32.InvalidateRect(hwnd, None, 1)
+            return 0
+        elif msg == 0x0200 and state["down"]:  # WM_MOUSEMOVE
+            x, y = _xy(lparam)
+            state["x1"], state["y1"] = x, y
+            u32.InvalidateRect(hwnd, None, 1)
+            return 0
+        elif msg == 0x0202 and state["down"]:  # WM_LBUTTONUP
+            x, y = _xy(lparam)
+            state["down"] = False
+            u32.ReleaseCapture()
+            rx1, ry1 = min(state["x0"], x), min(state["y0"], y)
+            rx2, ry2 = max(state["x0"], x), max(state["y0"], y)
+            rw, rh = rx2 - rx1, ry2 - ry1
+            if rw >= 24 and rh >= 24:
+                state["result"] = (vx + rx1, vy + ry1, rw, rh)
+            u32.DestroyWindow(hwnd)
+            return 0
+        elif msg == 0x0204 or (msg == 0x0100 and wparam == 0x1B):  # WM_RBUTTONDOWN / ESC
+            state["result"] = None
+            u32.DestroyWindow(hwnd)
+            return 0
+        elif msg == 0x000F:  # WM_PAINT
+            ps = PAINTSTRUCT()
+            hdc = u32.BeginPaint(hwnd, ctypes.byref(ps))
+            rc = RECT(0, 0, vw, vh)
+            u32.FillRect(hdc, ctypes.byref(rc), bg_brush)
+            old_f = g32.SelectObject(hdc, font)
+            g32.SetBkMode(hdc, 1)  # TRANSPARENT
+            g32.SetTextColor(hdc, 0x0042B9F5)  # Gold
+            hx = max(20, (prim_w // 2) - vx - 280)
+            hy = max(20, 42 - vy)
+            g32.TextOutW(hdc, hx, hy, hint_text, len(hint_text))
+            if state["down"]:
+                rx1, ry1 = min(state["x0"], state["x1"]), min(state["y0"], state["y1"])
+                rx2, ry2 = max(state["x0"], state["x1"]), max(state["y0"], state["y1"])
+                sel_rc = RECT(rx1, ry1, rx2, ry2)
+                u32.FillRect(hdc, ctypes.byref(sel_rc), fill_brush)
+                old_p = g32.SelectObject(hdc, pen)
+                old_b = g32.SelectObject(hdc, g32.GetStockObject(5))  # NULL_BRUSH
+                g32.Rectangle(hdc, rx1, ry1, rx2, ry2)
+                g32.SelectObject(hdc, old_b)
+                g32.SelectObject(hdc, old_p)
+                sz_txt = f"{rx2 - rx1} × {ry2 - ry1}"
+                g32.SetTextColor(hdc, 0x00FFFFFF)
+                g32.TextOutW(hdc, rx1 + 6, max(4, ry1 - 24), sz_txt, len(sz_txt))
+            g32.SelectObject(hdc, old_f)
+            u32.EndPaint(hwnd, ctypes.byref(ps))
+            return 0
+        elif msg == 0x0002:  # WM_DESTROY
+            u32.PostQuitMessage(0)
+            return 0
+        return u32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+    proc_ref = WNDPROC(wnd_proc)
+    wc = WNDCLASSEXW()
+    wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
+    wc.lpfnWndProc = proc_ref
+    wc.hInstance = hinst
+    wc.hCursor = u32.LoadCursorW(None, ctypes.c_void_p(32515))  # IDC_CROSS
+    wc.hbrBackground = bg_brush
+    wc.lpszClassName = cls_name
+
+    if not u32.RegisterClassExW(ctypes.byref(wc)):
+        g32.DeleteObject(bg_brush); g32.DeleteObject(fill_brush); g32.DeleteObject(pen); g32.DeleteObject(font)
+        return None
+
+    hwnd = u32.CreateWindowExW(
+        0x00080088,  # WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+        cls_name, "BSS Snip", 0x80000000,  # WS_POPUP
+        vx, vy, vw, vh, None, None, hinst, None,
+    )
+    try:
+        if hwnd:
+            u32.SetLayeredWindowAttributes(hwnd, 0, 92, 0x2)  # LWA_ALPHA
+            u32.ShowWindow(hwnd, 5)
+            u32.SetForegroundWindow(hwnd)
+            m = MSG()
+            while u32.GetMessageW(ctypes.byref(m), None, 0, 0) > 0:
+                u32.TranslateMessage(ctypes.byref(m))
+                u32.DispatchMessageW(ctypes.byref(m))
+    finally:
+        u32.UnregisterClassW(cls_name, hinst)
+        g32.DeleteObject(bg_brush)
+        g32.DeleteObject(fill_brush)
+        g32.DeleteObject(pen)
+        g32.DeleteObject(font)
+    return state["result"]
+
+
+def _load_icon_url_map():
+    out = {}
+    candidates = [
+        ICON_URLS_PATH,
+        os.path.join(APP_DIR, "icon_urls_cache.json"),
+    ] + sorted(glob.glob(os.path.join(APP_DIR, "*_icon_urls.json")))
+    for p in candidates:
+        if os.path.isfile(p):
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, dict) and d:
+                    for k, u in d.items():
+                        nk = re.sub(r"[^a-z0-9_]+", "", str(k).lower())
+                        if nk and isinstance(u, str) and u.startswith("http"):
+                            out[nk] = u
+                    if out:
+                        return out
+            except Exception:
+                pass
+    return out
+
+
+class PhoenixBridge:
+    """JS ↔ Python API для Discord Phoenix WebView2 UI."""
+
+    def __init__(self, app):
+        self.app = app
+
+    # ── Window Controls ──
+    def win_minimize(self):
+        if self.app.window:
+            self.app.window.minimize()
+
+    def win_toggle_maximize(self):
+        if not self.app.window:
+            return False
+        if self.app._is_maximized:
+            self.app.window.restore()
+            self.app._is_maximized = False
+        else:
+            self.app.window.maximize()
+            self.app._is_maximized = True
+        return self.app._is_maximized
+
+    def win_close(self):
+        self.app.shutdown()
+
+    def set_on_top(self, enabled):
+        self.app.on_top = bool(enabled)
+        if self.app.window:
+            try:
+                self.app.window.on_top = self.app.on_top
+            except Exception:
+                pass
+        return self.app.on_top
+
+    def set_mini_mode(self, mini):
+        return self.app.set_mini_mode(bool(mini))
+
+    # ── Initial State & Search ──
+    def get_init_state(self):
+        return self.app.build_init_payload()
+
+    def search_items(self, query):
+        return self.app.search_items(query)
+
+    def select_item(self, key, source="Search"):
+        return self.app.select_item_by_key(key, source=source)
+
+    def select_recent(self, idx):
+        return self.app.select_recent(int(idx))
+
+    def delete_recent(self, idx):
+        return self.app.delete_recent(int(idx))
+
+    def clear_recent(self):
+        return self.app.clear_recent()
+
+    # ── Beequip Controls ──
+    def update_beequip(self, pot, wax_slots, sub_idx, row_idx, col_idx, unw_stat_idx, req_ab):
+        return self.app.update_beequip_state(
+            int(pot), list(wax_slots), int(sub_idx), int(row_idx), int(col_idx), int(unw_stat_idx), bool(req_ab)
+        )
+
+    def copy_for_discord(self):
+        return self.app.copy_current_for_discord()
+
+    # ── Scanning ──
+    def start_snip(self):
+        threading.Thread(target=self.app.start_snip_scan, daemon=True).start()
+        return True
+
+    def start_scan(self):
+        self.app.trigger_scan("Scan")
+        return True
+
+    def scan_clipboard(self):
+        self.app.trigger_clipboard_scan()
+        return True
+
+    def set_hover(self, enabled):
+        self.app.set_hover(bool(enabled))
+        return self.app.hover_enabled
+
+    # ── Trade Calculator ──
+    def add_to_trade(self, side):
+        return self.app.add_current_to_trade(str(side))
+
+    def remove_trade_item(self, side, idx):
+        return self.app.remove_trade_item(str(side), int(idx))
+
+    def clear_trade(self):
+        return self.app.clear_trade()
+
+    def copy_trade_summary(self):
+        return self.app.copy_trade_summary()
+
+    # ── Sticker Log ──
+    def open_roblox_profile(self, creator_id):
+        try:
+            webbrowser.open(f"https://www.roblox.com/users/{int(creator_id)}/profile")
+        except Exception:
+            pass
+        return True
+
+    def copy_text(self, text):
+        return self.app.copy_to_clipboard(str(text or ""))
+
+    def clear_sticker_log(self):
+        self.app.classic_history.clear()
+        return []
+
+    def export_sticker_csv(self):
+        return self.app.export_sticker_csv()
+
+    # ── Market Watch & Refresh ──
+    def get_market_watch(self):
+        return self.app.build_market_watch()
+
+    def refresh_db(self, force=False):
+        self.app.start_db_refresh(force=bool(force), auto=False)
+        self.app.start_live_prices_sync(manual=True)
+        return True
+
+    def sync_live_prices(self):
+        self.app.start_live_prices_sync(manual=True)
+        return True
+
+    # ── Settings, Language, Themes, Hotkeys ──
+    def set_language(self, lang):
+        return self.app.set_language(str(lang))
+
+    def set_theme(self, theme_id):
+        return self.app.set_phoenix_theme(str(theme_id))
+
+    def set_scan_debug(self, enabled):
+        self.app.settings["scan_debug"] = bool(enabled)
+        save_settings(self.app.settings)
+        if self.app.current_item and self.app.current_item["type"] == "beequip":
+            self.app.push_current_item()
+        return self.app.settings["scan_debug"]
+
+    def save_hotkeys(self, snip_mod, snip_vk, scan_mod, scan_vk):
+        return self.app.apply_hotkeys(int(snip_mod), int(snip_vk), int(scan_mod), int(scan_vk))
+
+    def reset_hotkeys(self):
+        s = DEFAULT_SETTINGS["snip_hotkey"]
+        c = DEFAULT_SETTINGS["scan_hotkey"]
+        return self.app.apply_hotkeys(s["mod"], s["vk"], c["mod"], c["vk"])
+
+    # ── Desktop Shortcut Installer ──
+    def install_shortcuts(self, desktop=True, start_menu=True, relaunch=True):
+        res = install_app_and_shortcuts(create_desktop=bool(desktop), create_start_menu=bool(start_menu))
+        self.app.settings["install_dismissed"] = True
+        save_settings(self.app.settings)
+        if relaunch and res.get("should_relaunch"):
+            threading.Timer(0.6, self.app.relaunch_installed_exe, args=(res["installed_exe"],)).start()
+        return {"ok": True, "status": get_install_status(), "relaunching": bool(relaunch and res.get("should_relaunch"))}
+
+    def dismiss_install_banner(self):
+        self.app.settings["install_dismissed"] = True
+        save_settings(self.app.settings)
+        return True
+
+    def remove_shortcuts(self):
+        res = uninstall_shortcuts()
+        return {"ok": res["ok"], "status": get_install_status()}
+
+    # ── Updates & Diagnostics ──
+    def check_updates_now(self):
+        self.app.start_app_update_check(manual=True)
+        return True
+
+    def apply_update_now(self):
+        self.app.restart_now_for_update()
+        return True
+
+    def defer_update(self):
+        self.app.defer_update()
+        return True
+
+    def rollback_version(self):
+        return self.app.rollback_and_restart()
+
+    def open_url(self, url):
+        if str(url or "").startswith("https://"):
+            webbrowser.open(url)
+        return True
+
+    def open_crash_log(self):
+        if os.path.isfile(CRASH_LOG_PATH):
+            try:
+                os.startfile(CRASH_LOG_PATH)
+            except Exception:
+                pass
+        return True
+
+
+class PhoenixApp:
+    """Главный контроллер v16.0 для Discord Phoenix WebView2 UI."""
+
+    def __init__(self):
+        global CURRENT_LANG
+        self.settings = load_settings()
+        CURRENT_LANG = "ru" if self.settings.get("lang") == "ru" else "en"
+        self.phoenix_theme = self.settings.get("phoenix_theme") or "phoenix"
+        self.db = ValueDatabase()
+        self.icon_matcher = IconMatcher()
+        self.icon_url_map = _load_icon_url_map()
+        load_live_market_cache()
+
+        self.window = None
+        self.bridge = PhoenixBridge(self)
+        self._is_maximized = False
+        self._is_mini = False
+        self._normal_size = (640, 760)
+        self.on_top = True
+        self.hover_enabled = False
+        self.hover_event = threading.Event()
+        self._running = True
+
+        self.rapid_ocr = None
+        self.rapid_init_done = False
+        self.ocr_busy = False
+        self.snip_active = False
+        self.refresh_busy = False
+        self._refresh_lock = threading.Lock()
+        self.update_meta = {}
+        self.local_sheet_sig = ""
+        self.update_cfg = resolve_update_config()
+        self.effective_update_link = self.update_cfg.get("fallback_link", "")
+        self.update_check_busy = False
+        self.pending_update_info = None
+        self.update_dismissed = False
+        self._hk_thread_id = None
+
+        self.current_item = None
+        self.current_source = ""
+        self.current_log_meta = None
+        self.current_eval = None
+        self.last_ocr_bq_info = None
+        self.inferred_candidates = []
+        self.last_extra_warn = None
+
+        self.bq_pot = 3
+        self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
+        self.bq_wax_mode = "waxed"
+        self.bq_waxes_num = 5
+        self.bq_sub_idx = 0
+        self.bq_row_idx = 0
+        self.bq_col_idx = 0
+        self.bq_unw_stat_idx = 0
+        self.bq_req_ab = False
+
+        self.recent_list = []
+        self.trade_give = []
+        self.trade_get = []
+        self.classic_history = []
+        self.ocr_mode_name = "Fast OCR" if RAPID_OCR_LIBS else "Windows OCR"
+
+    def _emit(self, kind, payload=None):
+        if not self.window or not self._running:
+            return
+        try:
+            js = f"window.__onPyEvent && window.__onPyEvent({json.dumps({'type': kind, 'data': payload}, ensure_ascii=False)})"
+            self.window.evaluate_js(js)
+        except Exception:
+            pass
+
+    def _icon_for_key(self, key):
+        nk = re.sub(r"[^a-z0-9_]+", "", str(key or "").lower())
+        return self.icon_url_map.get(nk, "")
+
+    def _sync_wax_mode(self):
+        used = sum(1 for s in self.bq_wax_slots if s)
+        self.bq_waxes_num = used
+        self.bq_wax_mode = "unwaxed" if used == 0 else ("waxed" if used >= 5 else "partial")
+
+    def copy_to_clipboard(self, text):
+        try:
+            r = tk.Tk()
+            r.withdraw()
+            r.clipboard_clear()
+            r.clipboard_append(text)
+            r.update()
+            r.destroy()
+            return True
+        except Exception:
+            try:
+                p = subprocess.Popen(["clip"], stdin=subprocess.PIPE, creationflags=0x08000000)
+                p.communicate(text.encode("utf-16-le"))
+                return True
+            except Exception:
+                return False
+
+    def build_init_payload(self):
+        inst = get_install_status()
+        show_install = (
+            inst["is_frozen"]
+            and (not inst["installed_in_appdata"] or not inst["has_desktop_shortcut"])
+            and not bool(self.settings.get("install_dismissed", False))
+        )
+        return {
+            "app_version": APP_VERSION,
+            "launcher_version": LAUNCHER_VERSION,
+            "lang": CURRENT_LANG,
+            "theme": self.phoenix_theme,
+            "icon_uri": _get_app_icon_data_uri(),
+            "on_top": self.on_top,
+            "hover": self.hover_enabled,
+            "scan_debug": bool(self.settings.get("scan_debug", False)),
+            "snip_hotkey": self.settings["snip_hotkey"],
+            "scan_hotkey": self.settings["scan_hotkey"],
+            "ocr_mode": self.ocr_mode_name,
+            "db_count": len(self.db.items),
+            "icons_count": len(self.icon_matcher.sigs),
+            "live_count": get_live_override_count(),
+            "turp_cost": get_turp_cost(),
+            "update_cfg": self.update_cfg,
+            "can_rollback": can_rollback_core(),
+            "backup_version": get_backup_version(),
+            "has_crash_log": os.path.isfile(CRASH_LOG_PATH),
+            "install_status": inst,
+            "show_install_banner": show_install,
+            "pending_update": self.pending_update_info,
+            "recent": self.recent_list,
+            "trade": self.build_trade_payload(),
+            "market_watch": self.build_market_watch(),
+            "sticker_log": self.classic_history[:120],
+            "quick_items": self._build_quick_items(),
+        }
+
+    def _build_quick_items(self):
+        picks = ["smileysticker", "toydrum", "candyring", "pinecone", "cubbuddyvoucher", "bearbeevoucher"]
+        out = []
+        for k in picks:
+            it = self.db.items.get(k)
+            if it:
+                out.append({
+                    "key": it["key"], "name": it["name"], "category": tr_cat(it["category"]),
+                    "type": it["type"], "icon": self._icon_for_key(it["key"]),
+                    "price": it.get("price_pretty") or ("Beequip" if it["type"] == "beequip" else "—"),
+                })
+        return out
+
+    def search_items(self, query):
+        q = str(query or "").strip()
+        if not q:
+            return self._build_quick_items()
+        res = self.db.search(q, limit=10)
+        out = []
+        for it in res:
+            ov = get_live_override(it["key"])
+            pr = fmt_signs(float(ov["low"]), float(ov.get("high", ov["low"]))) if (ov and ov.get("low") is not None) else (
+                it.get("price_pretty") if it["type"] != "beequip" else "Beequip"
+            )
+            out.append({
+                "key": it["key"], "name": it["name"], "category": tr_cat(it["category"]),
+                "type": it["type"], "icon": self._icon_for_key(it["key"]),
+                "price": pr, "trend": (ov.get("trend", "") if ov else ""),
+            })
+        return out
+
+    def build_market_watch(self):
+        items = []
+        with LIVE_MARKET_LOCK:
+            ovs = dict(LIVE_MARKET.get("overrides", {}))
+            covs = dict(LIVE_MARKET.get("caustic_overrides", {}))
+            upd = LIVE_MARKET.get("updated_at", "")
+        for k, ov in ovs.items():
+            it = self.db.items.get(k)
+            if not it or ov.get("low") is None:
+                continue
+            lo = float(ov["low"])
+            hi = float(ov.get("high", lo))
+            items.append({
+                "key": it["key"], "name": it["name"], "category": tr_cat(it["category"]),
+                "icon": self._icon_for_key(it["key"]),
+                "live_price": fmt_signs(lo, hi),
+                "sheet_price": it.get("price_pretty", "—"),
+                "trend": str(ov.get("trend") or "stable"),
+                "demand": str(ov.get("demand") or it.get("demand") or "—"),
+                "note": str(ov.get("note") or ""),
+                "kind": "market",
+            })
+        for ck, cov in covs.items():
+            base_k = ck.split(":")[0]
+            pot_s = ck.split(":")[1] if ":" in ck else ""
+            it = self.db.items.get(base_k)
+            if not it or cov.get("low") is None:
+                continue
+            lo = float(cov["low"])
+            hi = float(cov.get("high", lo))
+            items.append({
+                "key": it["key"], "name": f"{it['name']} ({pot_s}★ 1/5 Caustic)" if pot_s else f"{it['name']} (1/5 Caustic)",
+                "category": "Caustic EV",
+                "icon": self._icon_for_key(it["key"]),
+                "live_price": fmt_signs(lo, hi),
+                "sheet_price": "1/5 Caustic",
+                "trend": "up",
+                "demand": "Overpay",
+                "note": str(cov.get("note") or ""),
+                "kind": "caustic",
+            })
+        return {"updated_at": upd, "turp_cost": get_turp_cost(), "items": items}
+
+    def select_item_by_key(self, key, source="Search"):
+        it = self.db.items.get(key)
+        if not it:
+            return None
+        return self.show_item(it, source=source)
+
+    def show_item(self, item, source="Search", log_meta=None, bq_info=None, card_open=True,
+                  add_recent=True, preserve_state=False, candidates=None):
+        self.current_item = item
+        self.current_source = source
+        self.current_log_meta = log_meta
+        self.last_ocr_bq_info = bq_info
+        self.inferred_candidates = candidates or []
+        self.last_extra_warn = None if card_open else (
+            "Stats not visible in screenshot — pick them manually below."
+            if CURRENT_LANG == "en"
+            else "На скрине не видны статы — выберите их вручную ниже."
+        )
+
+        if item["type"] == "beequip":
+            req_rule = REQUIRED_ABILITY_RULES.get(item["key"])
+            if not preserve_state:
+                if bq_info:
+                    w = bq_info.get("waxes")
+                    wtypes = list(bq_info.get("wax_types") or [])
+                    if w == 0:
+                        self.bq_wax_slots = ["", "", "", "", ""]
+                    elif w is not None and 1 <= w <= 4:
+                        filled = (wtypes + ["hard"] * 5)[:w]
+                        self.bq_wax_slots = filled + [""] * (5 - w)
+                    else:
+                        self.bq_wax_slots = (wtypes + ["hard"] * 5)[:5]
+                    self._sync_wax_mode()
+                    self.bq_pot = bq_info["pot"] if bq_info.get("pot") is not None else 3
+                    si, ri, ci = find_best_cell_for_ocr(item, bq_info)
+                    self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx = si, ri, ci
+                    self.bq_unw_stat_idx = find_best_unwaxed_stat_for_ocr(item, bq_info)
+                    self.bq_req_ab = check_required_ability(req_rule[0], bq_info["abilities"]) if req_rule else True
+                else:
+                    self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
+                    self._sync_wax_mode()
+                    self.bq_pot = 3
+                    self.bq_sub_idx = self.bq_row_idx = self.bq_col_idx = self.bq_unw_stat_idx = 0
+                    self.bq_req_ab = False if req_rule else True
+
+        payload = self._build_current_item_payload()
+        if add_recent and self.current_eval:
+            self._push_recent(item, self.current_eval["price_str"], self.current_eval["label"], payload.get("state"))
+            payload["recent"] = self.recent_list
+        self._emit("item_shown", payload)
+        return payload
+
+    def update_beequip_state(self, pot, wax_slots, sub_idx, row_idx, col_idx, unw_stat_idx, req_ab):
+        if not self.current_item or self.current_item["type"] != "beequip":
+            return None
+        self.bq_pot = max(0, min(5, pot))
+        self.bq_wax_slots = [str(x or "").lower() for x in (wax_slots + [""] * 5)[:5]]
+        self._sync_wax_mode()
+        if sub_idx != self.bq_sub_idx:
+            self.bq_sub_idx = max(0, sub_idx)
+            self.bq_row_idx = 0
+            self.bq_col_idx = 0
+        else:
+            self.bq_sub_idx = max(0, sub_idx)
+            self.bq_row_idx = max(0, row_idx)
+            self.bq_col_idx = max(0, col_idx)
+        self.bq_unw_stat_idx = max(0, unw_stat_idx)
+        self.bq_req_ab = bool(req_ab)
+        payload = self._build_current_item_payload()
+        self._emit("item_shown", payload)
+        return payload
+
+    def push_current_item(self):
+        if self.current_item:
+            self._emit("item_shown", self._build_current_item_payload())
+
+    def _build_current_item_payload(self):
+        item = self.current_item
+        if not item:
+            return None
+        cands_out = [
+            {"key": c["key"], "name": c["name"], "icon": self._icon_for_key(c["key"]), "category": tr_cat(c["category"])}
+            for c in self.inferred_candidates[:6]
+        ]
+
+        if item["type"] == "beequip":
+            subs = item.get("subtables", [])
+            self.bq_sub_idx = min(self.bq_sub_idx, max(0, len(subs) - 1)) if subs else 0
+            sub_opts = [s["title"] for s in subs]
+            row_opts, col_opts = [], []
+            if subs:
+                sub = subs[self.bq_sub_idx]
+                row_opts = [expand_stat_readable(r[0]) for r in sub["rows"]]
+                col_opts = [expand_stat_readable(c) for c in sub["cols"]]
+                self.bq_row_idx = min(self.bq_row_idx, max(0, len(row_opts) - 1))
+                self.bq_col_idx = min(self.bq_col_idx, max(0, len(col_opts) - 1))
+
+            um = item.get("unwaxed_matrix")
+            unw_opts = [expand_stat_readable(s) for s in um["stats"]] if (um and um.get("stats")) else []
+            self.bq_unw_stat_idx = min(self.bq_unw_stat_idx, max(0, len(unw_opts) - 1)) if unw_opts else 0
+
+            ev = evaluate_beequip(
+                item, self.bq_wax_mode, self.bq_pot,
+                self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx,
+                waxes_count=self.bq_waxes_num, has_req_ability=self.bq_req_ab,
+                unw_stat_idx=self.bq_unw_stat_idx, wax_slots=self.bq_wax_slots,
+            )
+            self.current_eval = ev
+            req_rule = REQUIRED_ABILITY_RULES.get(item["key"])
+            ocr_tags = self.last_ocr_bq_info["tags"] if self.last_ocr_bq_info else []
+            debug_txt = ""
+            if self.settings.get("scan_debug") and self.last_ocr_bq_info:
+                d = self.last_ocr_bq_info
+                debug_txt = f"pot={d.get('pot')} waxes={d.get('waxes')} types={d.get('wax_types')} hb={d.get('hb_stats')} abs={sorted(d.get('abilities') or [])}"
+
+            state = {
+                "pot": self.bq_pot, "wax_slots": list(self.bq_wax_slots),
+                "wax_mode": self.bq_wax_mode, "waxes_num": self.bq_waxes_num,
+                "sub": self.bq_sub_idx, "row": self.bq_row_idx, "col": self.bq_col_idx,
+                "unw_stat": self.bq_unw_stat_idx, "req_ab": self.bq_req_ab,
+            }
+            return {
+                "key": item["key"], "name": item["name"], "type": "beequip",
+                "category": tr_cat(item["category"]), "source": self.current_source,
+                "icon": self._icon_for_key(item["key"]),
+                "candidates": cands_out,
+                "eval": ev,
+                "state": state,
+                "req_rule_text": req_rule[1] if req_rule else "",
+                "sub_opts": sub_opts, "row_opts": row_opts, "col_opts": col_opts, "unw_opts": unw_opts,
+                "raw_rows": item.get("raw_rows", [])[:45],
+                "ocr_tags": ocr_tags, "extra_warn": self.last_extra_warn or "", "debug_txt": debug_txt,
+                "turp_cost": get_turp_cost(),
+                "recent": self.recent_list,
+            }
+
+        # Non-beequip (Sticker / Cub / Hive Skin / Voucher)
+        ov = get_live_override(item["key"])
+        disp_lo, disp_hi = item["low"], item["high"]
+        disp_price = item["price_pretty"]
+        disp_dem = item["demand"]
+        trend = ""
+        live_note = ""
+        is_live = False
+        if ov and ov.get("low") is not None:
+            is_live = True
+            disp_lo = float(ov["low"])
+            disp_hi = float(ov.get("high", disp_lo))
+            disp_price = fmt_signs(disp_lo, disp_hi)
+            if ov.get("demand"):
+                disp_dem = str(ov["demand"])
+            trend = str(ov.get("trend") or "")
+            live_note = str(ov.get("note") or "")
+
+        dem_txt, dem_ck = pretty_demand(disp_dem)
+        dem_num = 0.0
+        dm = re.match(r"(\d+(?:\.\d+)?)\s*/\s*10", str(disp_dem or ""))
+        if dm:
+            dem_num = float(dm.group(1))
+
+        self.current_eval = {
+            "price_str": disp_price, "trade_disp": disp_price,
+            "lo": disp_lo, "hi": disp_hi, "label": tr_cat(item["category"]),
+            "color_key": price_color_key(disp_lo, disp_hi),
+        }
+        return {
+            "key": item["key"], "name": item["name"], "type": item["type"],
+            "category": tr_cat(item["category"]), "source": self.current_source,
+            "icon": self._icon_for_key(item["key"]),
+            "candidates": cands_out,
+            "price_str": disp_price, "sheet_price": item["price_pretty"],
+            "color_key": price_color_key(disp_lo, disp_hi),
+            "is_live": is_live, "trend": trend, "live_note": live_note,
+            "demand_text": dem_txt, "demand_color": dem_ck, "demand_num": dem_num,
+            "log_meta": self.current_log_meta,
+            "recent": self.recent_list,
+        }
+
+    def _push_recent(self, item, price_str, info_str, state=None):
+        entry = {
+            "key": item["key"], "name": item["name"], "price": price_str, "info": info_str,
+            "icon": self._icon_for_key(item["key"]), "state": state,
+        }
+        if self.recent_list and self.recent_list[0]["key"] == item["key"]:
+            self.recent_list[0] = entry
+        else:
+            self.recent_list.insert(0, entry)
+            self.recent_list = self.recent_list[:20]
+
+    def select_recent(self, idx):
+        if not (0 <= idx < len(self.recent_list)):
+            return None
+        rec = self.recent_list[idx]
+        it = self.db.items.get(rec["key"])
+        if not it:
+            return None
+        st = rec.get("state")
+        if st and it["type"] == "beequip":
+            self.bq_pot = st.get("pot", 3)
+            self.bq_wax_slots = list(st.get("wax_slots") or ["hard"] * 5)[:5]
+            self._sync_wax_mode()
+            self.bq_sub_idx = st.get("sub", 0)
+            self.bq_row_idx = st.get("row", 0)
+            self.bq_col_idx = st.get("col", 0)
+            self.bq_unw_stat_idx = st.get("unw_stat", 0)
+            self.bq_req_ab = bool(st.get("req_ab", False))
+            return self.show_item(it, source="Recent", add_recent=False, preserve_state=True)
+        return self.show_item(it, source="Recent", add_recent=False)
+
+    def delete_recent(self, idx):
+        if 0 <= idx < len(self.recent_list):
+            self.recent_list.pop(idx)
+        return self.recent_list
+
+    def clear_recent(self):
+        self.recent_list.clear()
+        return []
+
+    def copy_current_for_discord(self):
+        if not self.current_item or not self.current_eval:
+            return False
+        it = self.current_item
+        ev = self.current_eval
+        if it["type"] == "beequip":
+            used = sum(1 for s in self.bq_wax_slots if s)
+            c_cnt = sum(1 for s in self.bq_wax_slots if s == "caustic")
+            wax_desc = "0/5 Unwaxed" if used == 0 else (f"{used}/5 ({c_cnt} Caustic)" if c_cnt else f"{used}/5 Waxed")
+            line = f"{it['name']} • {self.bq_pot}★ • {wax_desc} • Est: {ev['trade_disp']}"
+            if ev.get("wax_ev"):
+                line += f" ({ev['wax_ev']['hit_pct']}% Swirl odds, {ev['wax_ev']['rem']} slots left)"
+        else:
+            line = f"{it['name']} • Est: {ev['trade_disp']}"
+        return self.copy_to_clipboard(line)
+
+    # ── Trade Calc ──
+    def build_trade_payload(self):
+        g_lo = sum(x["low"] for x in self.trade_give)
+        g_hi = sum(x["high"] for x in self.trade_give)
+        r_lo = sum(x["low"] for x in self.trade_get)
+        r_hi = sum(x["high"] for x in self.trade_get)
+        g_mid, r_mid = (g_lo + g_hi) / 2.0, (r_lo + r_hi) / 2.0
+        diff = r_mid - g_mid
+        pct = (diff / g_mid * 100.0) if g_mid > 0 else 0.0
+        total_mid = g_mid + r_mid
+        # balance 0..100 (50 = fair, >50 = win, <50 = lose)
+        bal = 50.0 if total_mid <= 0.001 else max(6.0, min(94.0, (r_mid / total_mid) * 100.0))
+        if not self.trade_give and not self.trade_get:
+            verdict_kind, verdict_text = "empty", ""
+        elif abs(diff) <= max(0.25, g_mid * 0.05):
+            verdict_kind = "fair"
+            verdict_text = "FAIR — Even trade" if CURRENT_LANG == "en" else "FAIR — Ровный трейд"
+        elif diff > 0:
+            verdict_kind = "win"
+            verdict_text = f"WIN (+{fmt_num(diff)} signs / +{pct:.0f}%)"
+        else:
+            verdict_kind = "lose"
+            verdict_text = f"LOSE ({fmt_num(diff)} signs / {pct:.0f}%)"
+        return {
+            "give": self.trade_give, "get": self.trade_get,
+            "give_sum": fmt_signs(g_lo, g_hi), "get_sum": fmt_signs(r_lo, r_hi),
+            "verdict_kind": verdict_kind, "verdict_text": verdict_text, "balance_pct": round(bal, 1),
+        }
+
+    def add_current_to_trade(self, side):
+        if not self.current_item or not self.current_eval:
+            return self.build_trade_payload()
+        ev = self.current_eval
+        lo = ev["lo"] if ev["lo"] is not None else 0.0
+        hi = ev["hi"] if ev["hi"] is not None else lo
+        name = self.current_item["name"]
+        if self.current_item["type"] == "beequip":
+            name = f"{name} ({ev['label']})"
+        rec = {
+            "name": name, "low": lo, "high": hi,
+            "disp": ev["trade_disp"], "icon": self._icon_for_key(self.current_item["key"]),
+        }
+        (self.trade_give if side == "give" else self.trade_get).append(rec)
+        return self.build_trade_payload()
+
+    def remove_trade_item(self, side, idx):
+        arr = self.trade_give if side == "give" else self.trade_get
+        if 0 <= idx < len(arr):
+            arr.pop(idx)
+        return self.build_trade_payload()
+
+    def clear_trade(self):
+        self.trade_give.clear()
+        self.trade_get.clear()
+        return self.build_trade_payload()
+
+    def copy_trade_summary(self):
+        tp = self.build_trade_payload()
+        g_txt = ", ".join(f"{x['name']} ({x['disp']})" for x in self.trade_give) or "Nothing"
+        r_txt = ", ".join(f"{x['name']} ({x['disp']})" for x in self.trade_get) or "Nothing"
+        line = f"Give [{tp['give_sum']}]: {g_txt}  ⇄  Get [{tp['get_sum']}]: {r_txt}  |  {tp['verdict_text']}"
+        return self.copy_to_clipboard(line)
+
+    # ── OCR, Snip, Clipboard, Hover ──
+    def _ensure_rapid_ocr(self):
+        if self.rapid_init_done:
+            return self.rapid_ocr
+        self.rapid_init_done = True
+        if not RAPID_OCR_LIBS:
+            return None
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+            self.rapid_ocr = RapidOCR()
+            self.ocr_mode_name = "Fast OCR"
+        except Exception:
+            self.rapid_ocr = None
+            self.ocr_mode_name = "Windows OCR"
+        return self.rapid_ocr
+
+    def _run_rapid_on_pil(self, eng, img):
+        ocr_img, sc = _prep_pil_for_ocr(img)
+        res, _ = eng(ocr_img)
+        lines, stars, waxes_vis = [], None, None
+        for r in (res or []):
+            if not r or len(r) < 2:
+                continue
+            t = r[1].strip()
+            if not t:
+                continue
+            orig_box = [[p[0] / sc, p[1] / sc] for p in r[0]]
+            lines.append(("__HB__" + t) if _line_has_yellow_pil(img, orig_box) else t)
+            tl = t.lower()
+            if "potential" in tl and stars is None:
+                stars = count_stars_from_pil(img, orig_box)
+            if "waxes" in tl and waxes_vis is None:
+                waxes_vis = count_waxes_from_pil(img, orig_box)
+        yls, gls = [], []
+        ym = _make_yellow_mask_pil(img)
+        if ym is not None:
+            yres, _ = eng(ym)
+            yls = [r[1].strip() for r in (yres or []) if r and len(r) >= 2 and r[1].strip()]
+        gm = _make_green_mask_pil(img)
+        if gm is not None:
+            gres, _ = eng(gm)
+            gls = [r[1].strip() for r in (gres or []) if r and len(r) >= 2 and r[1].strip()]
+        if yls or gls:
+            lines = _merge_ocr_pass_lines(lines, yls, gls)
+        return lines, stars, detect_icon_color_pil(img), waxes_vis, extract_query_thumbs_pil(img)
+
+    def _ocr_box(self, x, y, w, h, app_rect=None):
+        if w < 25 or h < 25:
+            return [], None, None, None, {}
+        eng = self._ensure_rapid_ocr()
+        if eng is not None:
+            import mss
+            from PIL import Image, ImageDraw
+            with mss.mss() as sct:
+                shot = sct.grab({"left": int(x), "top": int(y), "width": int(w), "height": int(h)})
+                img = Image.frombytes("RGB", shot.size, shot.rgb)
+            mx, my, mw, mh = calc_mask_in_region(x, y, w, h, app_rect)
+            if mw > 0 and mh > 0:
+                ImageDraw.Draw(img).rectangle([mx, my, mx + mw, my + mh], fill=(0, 0, 0))
+            return self._run_rapid_on_pil(eng, img)
+        return run_windows_ocr_screen(x, y, w, h, app_rect)
+
+    def _ocr_clipboard(self):
+        eng = self._ensure_rapid_ocr()
+        if eng is not None:
+            from PIL import Image, ImageGrab
+            img = ImageGrab.grabclipboard()
+            if not isinstance(img, Image.Image):
+                return None, None, None, None, {}
+            return self._run_rapid_on_pil(eng, img.convert("RGB"))
+        return run_windows_ocr_clipboard()
+
+    def _resolve_ocr_result(self, lines, stars, icon_color, waxes_vis, thumbs, source, require_open_card=False):
+        item = self.db.find_in_ocr_lines(lines)
+        if item:
+            if item["type"] == "beequip":
+                card_open = is_beequip_card_open(lines)
+                if require_open_card and not card_open:
+                    return None, None, False, [], f"Open '{item['name']}' card or snip it with {self.settings['snip_hotkey']['label']}"
+                bq_info = analyze_beequip_ocr(lines, stars, detected_waxes=waxes_vis)
+                return item, bq_info, card_open, [], None
+            return item, None, True, [], None
+
+        bq_info = analyze_beequip_ocr(lines, stars, detected_waxes=waxes_vis)
+        if bq_info["hb_stats"] or bq_info["base_stats"] or bq_info["abilities"]:
+            cands = infer_beequip_candidates_from_stats(self.db, lines, bq_info, icon_color=icon_color)
+            if thumbs and self.icon_matcher.sigs:
+                bq_keys = {k for k, it in self.db.items.items() if it["type"] == "beequip"}
+                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=bq_keys, region_order=("top", "full"), top_k=5)
+                if vis:
+                    vis_map = {k: sc for sc, k in vis}
+                    if cands:
+                        scored = [(vis_map.get(c["key"], 65.0) + i * 5.0, c) for i, c in enumerate(cands)]
+                        if vis[0][0] < 32.0 and vis[0][1] in self.db.items and all(c["key"] != vis[0][1] for c in cands):
+                            scored.append((vis[0][0] - 4.0, self.db.items[vis[0][1]]))
+                        scored.sort(key=lambda x: x[0])
+                        cands = [it for _, it in scored[:5]]
+                    elif vis[0][0] <= 46.0:
+                        cands = [self.db.items[k] for _, k in vis if k in self.db.items][:5]
+            if cands:
+                return cands[0], bq_info, True, cands, None
+
+        full_low = " ".join(ln[6:] if ln.startswith("__HB__") else ln for ln in (lines or [])).lower()
+        if re.search(r"\bvoucher\b|ваучер", full_low):
+            vouchers = sorted([it for it in self.db.items.values() if it["category"] == "Ваучер"], key=lambda x: -(x["low"] or 0))
+            if thumbs and self.icon_matcher.sigs:
+                v_keys = {v["key"] for v in vouchers}
+                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=v_keys, region_order=("mid", "top", "full"), top_k=6)
+                if vis:
+                    vouchers = [self.db.items[k] for _, k in vis if k in self.db.items]
+                    if vis[0][0] <= 34.0 and (len(vis) < 2 or (vis[1][0] - vis[0][0]) >= 5.0):
+                        return vouchers[0], None, True, [], None
+            if vouchers:
+                return vouchers[0], None, True, vouchers[:6], None
+
+        if thumbs and self.icon_matcher.sigs:
+            vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=set(self.db.items.keys()), region_order=("full", "top", "mid"), top_k=6)
+            if vis and vis[0][0] <= 46.0:
+                best = [self.db.items[k] for _, k in vis if k in self.db.items]
+                if best:
+                    return best[0], None, True, best[:5], None
+        return None, None, False, [], "No item recognized — try dragging tightly around the card or icon."
+
+    def start_snip_scan(self):
+        if self.snip_active or self.ocr_busy:
+            return
+        self.snip_active = True
+        try:
+            if self.window:
+                try:
+                    self.window.hide()
+                except Exception:
+                    pass
+                time.sleep(0.08)
+            hint = (
+                "Drag around any card in Roblox or Discord  •  Esc / Right-click to cancel"
+                if CURRENT_LANG == "en"
+                else "Обведите карточку в Roblox или Discord  •  Esc / правый клик — отмена"
+            )
+            rect = run_native_snip_overlay(hint)
+        finally:
+            self.snip_active = False
+            if self.window:
+                try:
+                    self.window.show()
+                except Exception:
+                    pass
+        if not rect:
+            self._emit("toast", {"msg": "Snip cancelled" if CURRENT_LANG == "en" else "Рамка отменена", "kind": "info"})
+            return
+        self._scan_exact_rect(*rect, source="Snip")
+
+    def _scan_exact_rect(self, x, y, w, h, source="Snip"):
+        if self.ocr_busy:
+            return
+        self.ocr_busy = True
+        self._emit("status", "Scanning selection…" if CURRENT_LANG == "en" else "Распознаю область…")
+
+        def worker():
+            try:
+                lines, stars, ic, wv, thumbs = self._ocr_box(x, y, w, h, app_rect=None)
+                item, bq_info, card_open, cands, err_msg = self._resolve_ocr_result(lines, stars, ic, wv, thumbs, source)
+                if item:
+                    self.show_item(item, source=source, bq_info=bq_info, card_open=card_open, candidates=cands)
+                    self._emit("status", f"{source}: {item['name']}")
+                else:
+                    self._emit("toast", {"msg": err_msg or "Nothing recognized", "kind": "warn"})
+                    self._emit("status", err_msg or "Not found")
+            except Exception as err:
+                self._emit("toast", {"msg": f"OCR Error: {err}", "kind": "error"})
+            finally:
+                self.ocr_busy = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def trigger_clipboard_scan(self):
+        if self.ocr_busy:
+            return
+        self.ocr_busy = True
+        self._emit("status", "Scanning clipboard…" if CURRENT_LANG == "en" else "Сканирую буфер…")
+
+        def worker():
+            try:
+                lines, stars, ic, wv, thumbs = self._ocr_clipboard()
+                if lines is None:
+                    # Try plain text clipboard (Discord messages like "1/5 caustic smiley" or "4ar mel charm")
+                    txt = ""
+                    try:
+                        r = tk.Tk(); r.withdraw()
+                        txt = r.clipboard_get()
+                        r.destroy()
+                    except Exception:
+                        txt = ""
+                    if txt and txt.strip():
+                        lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+                        item, bq_info, card_open, cands, err_msg = self._resolve_ocr_result(lines, None, None, None, {}, "Clipboard")
+                        if item:
+                            self.show_item(item, source="Clipboard", bq_info=bq_info, card_open=card_open, candidates=cands)
+                            self._emit("status", f"Clipboard: {item['name']}")
+                            return
+                    self._emit("toast", {"msg": "No image or item text in clipboard" if CURRENT_LANG == "en" else "В буфере нет скриншота", "kind": "warn"})
+                    return
+                item, bq_info, card_open, cands, err_msg = self._resolve_ocr_result(lines, stars, ic, wv, thumbs, "Clipboard")
+                if item:
+                    self.show_item(item, source="Clipboard", bq_info=bq_info, card_open=card_open, candidates=cands)
+                    self._emit("status", f"Clipboard: {item['name']}")
+                else:
+                    self._emit("toast", {"msg": err_msg or "Nothing recognized", "kind": "warn"})
+            except Exception as err:
+                self._emit("toast", {"msg": f"Clipboard OCR error: {err}", "kind": "error"})
+            finally:
+                self.ocr_busy = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def trigger_scan(self, source="Scan"):
+        if self.ocr_busy or self.snip_active:
+            return
+        self.ocr_busy = True
+        cx, cy = get_cursor_pos()
+        vx, vy, vw, vh = get_virtual_screen_rect()
+        app_rect = None
+        if self.window:
+            try:
+                app_rect = (self.window.x, self.window.y, self.window.width, self.window.height)
+            except Exception:
+                app_rect = None
+
+        def worker():
+            try:
+                bx, by = max(vx, cx - 320), max(vy, cy - 260)
+                bw, bh = min(640, vx + vw - bx), min(520, vy + vh - by)
+                lines, stars, ic, wv, thumbs = self._ocr_box(bx, by, bw, bh, app_rect=app_rect)
+                item, bq_info, card_open, cands, err_msg = self._resolve_ocr_result(lines, stars, ic, wv, thumbs, source)
+                if item:
+                    self.show_item(item, source=source, bq_info=bq_info, card_open=card_open, candidates=cands)
+                    self._emit("status", f"{source}: {item['name']}")
+                elif source != "Hover":
+                    self._emit("toast", {"msg": err_msg or "Point at a card or use Snip (Alt+Q)", "kind": "warn"})
+            except Exception as err:
+                if source != "Hover":
+                    self._emit("toast", {"msg": f"Scan error: {err}", "kind": "error"})
+            finally:
+                self.ocr_busy = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    # ── Global Hotkeys & Hover & Roblox Log Watcher ──
+    def _start_hotkey_thread(self):
+        snip_mod, snip_vk = self.settings["snip_hotkey"]["mod"], self.settings["snip_hotkey"]["vk"]
+        scan_mod, scan_vk = self.settings["scan_hotkey"]["mod"], self.settings["scan_hotkey"]["vk"]
+
+        def loop():
+            u32 = ctypes.windll.user32
+            k32 = ctypes.windll.kernel32
+            self._hk_thread_id = k32.GetCurrentThreadId()
+            u32.RegisterHotKey(None, 101, snip_mod | MOD_NOREPEAT, snip_vk)
+            u32.RegisterHotKey(None, 102, scan_mod | MOD_NOREPEAT, scan_vk)
+            msg = MSG()
+            while self._running and u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                if msg.message == 0x0312:
+                    if msg.wParam == 101:
+                        threading.Thread(target=self.start_snip_scan, daemon=True).start()
+                    elif msg.wParam == 102:
+                        self.trigger_scan("Hotkey")
+            u32.UnregisterHotKey(None, 101)
+            u32.UnregisterHotKey(None, 102)
+
+        threading.Thread(target=loop, daemon=True).start()
+
+    def apply_hotkeys(self, snip_mod, snip_vk, scan_mod, scan_vk):
+        self.settings["snip_hotkey"] = {"mod": snip_mod, "vk": snip_vk, "label": format_hotkey(snip_mod, snip_vk)}
+        self.settings["scan_hotkey"] = {"mod": scan_mod, "vk": scan_vk, "label": format_hotkey(scan_mod, scan_vk)}
+        save_settings(self.settings)
+        if self._hk_thread_id:
+            try:
+                ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)
+            except Exception:
+                pass
+        self._start_hotkey_thread()
+        return {"snip_hotkey": self.settings["snip_hotkey"], "scan_hotkey": self.settings["scan_hotkey"]}
+
+    def set_hover(self, enabled):
+        self.hover_enabled = bool(enabled)
+        if self.hover_enabled:
+            self.hover_event.set()
+        else:
+            self.hover_event.clear()
+
+    def _hover_worker(self):
+        last_pos, still_since, scanned_pos = (0, 0), time.time(), None
+        while self._running:
+            if not self.hover_enabled:
+                self.hover_event.wait(0.35)
+                continue
+            time.sleep(0.12)
+            cx, cy = get_cursor_pos()
+            if abs(cx - last_pos[0]) > HOVER_RADIUS or abs(cy - last_pos[1]) > HOVER_RADIUS:
+                last_pos, still_since, scanned_pos = (cx, cy), time.time(), None
+                continue
+            if (time.time() - still_since) >= HOVER_DELAY and scanned_pos != (cx, cy) and not self.ocr_busy and not self.snip_active:
+                scanned_pos = (cx, cy)
+                self.trigger_scan("Hover")
+
+    def _init_log_positions(self):
+        if not os.path.isdir(LOG_DIR):
+            return
+        for p in glob.glob(os.path.join(LOG_DIR, "*.log")):
+            try:
+                log_pos[p] = os.path.getsize(p)
+                log_bufs[p] = ""
+            except OSError:
+                pass
+
+    def _log_watcher(self):
+        while self._running:
+            try:
+                if os.path.isdir(LOG_DIR):
+                    for p in glob.glob(os.path.join(LOG_DIR, "*.log")):
+                        try:
+                            sz = os.path.getsize(p)
+                        except OSError:
+                            continue
+                        if p not in log_pos:
+                            log_pos[p] = sz
+                            log_bufs[p] = ""
+                            continue
+                        if sz < log_pos[p]:
+                            log_pos[p] = 0
+                            log_bufs[p] = ""
+                        if sz == log_pos[p]:
+                            continue
+                        try:
+                            with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                                f.seek(log_pos[p])
+                                chunk = f.read()
+                                log_pos[p] = f.tell()
+                        except OSError:
+                            continue
+                        buf = log_bufs.get(p, "") + chunk
+                        lines = buf.splitlines(True)
+                        if lines and not lines[-1].endswith(("\n", "\r")):
+                            log_bufs[p] = lines.pop()
+                        else:
+                            log_bufs[p] = ""
+                        for ln in lines:
+                            m = LOG_PATTERN.search(ln)
+                            if m:
+                                self._on_log_match(p, m)
+            except Exception:
+                pass
+            time.sleep(0.5)
+
+    def _on_log_match(self, path, m):
+        name, num, cid, _crid, ctime, rid, trades, flag1 = m.groups()
+        key = (name, num, cid, rid)
+        now = time.time()
+        if now - log_last_seen.get(key, 0) < DEDUP_SECONDS:
+            return
+        log_last_seen[key] = now
+        u = get_roblox_user(cid)
+        ts = int(ctime)
+        locked = "true" if LOCK_WINDOW_START <= ts <= LOCK_WINDOW_END else "false"
+        created_str = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%d/%m/%Y %H:%M:%S")
+        meta = {
+            "sticker_name": name, "number": num, "creator": u["name"], "display": u["display"],
+            "creator_id": cid, "acc_created": u["created"], "created": created_str,
+            "trades": trades, "duped": flag1.lower(), "locked": locked,
+            "rid": rid, "client": client_label(path),
+        }
+        self.classic_history.insert(0, meta)
+        self.classic_history = self.classic_history[:250]
+        self._emit("sticker_log", {"entry": meta, "history": self.classic_history[:120]})
+        it = self.db.find_exact_or_fuzzy(name, min_score=0.68)
+        if it:
+            self.show_item(it, source="Roblox Log", log_meta=meta)
+
+    def export_sticker_csv(self):
+        if not self.classic_history:
+            return {"ok": False, "msg": "History is empty"}
+        out_path = os.path.join(os.path.expanduser("~"), "Desktop", f"bss_stickers_{datetime.now().strftime('%Y%m%d_%H%M')}.csv")
+        try:
+            with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                w.writerow([lbl for _, lbl, _ in CLASSIC_FIELDS])
+                for meta in self.classic_history:
+                    w.writerow([meta.get(k, "") for k, _, _ in CLASSIC_FIELDS])
+            return {"ok": True, "path": out_path}
+        except Exception as err:
+            return {"ok": False, "msg": str(err)}
+
+    # ── DB, Live Prices & Auto-Updates ──
+    def _load_initial_db(self):
+        self.icon_matcher.load()
+        self.update_meta = load_update_meta()
+        cache_candidates = [CACHE_PATH, os.path.join(APP_DIR, "values_cache.json")] + sorted(glob.glob(os.path.join(APP_DIR, "*_all_tabs.json")))
+        loaded = False
+        for cp in cache_candidates:
+            if os.path.isfile(cp) and os.path.getsize(cp) > 2000:
+                try:
+                    with open(cp, "r", encoding="utf-8") as f:
+                        raw = json.load(f)
+                    mtime_ts = os.path.getmtime(cp)
+                    self.db.load_from_dict(raw, datetime.fromtimestamp(mtime_ts).strftime("%d.%m.%Y %H:%M"))
+                    self.local_sheet_sig = extract_sheet_sig_from_tabs(raw) or self.update_meta.get("sheet_sig", "")
+                    loaded = True
+                    break
+                except Exception:
+                    pass
+        if not loaded:
+            self.start_db_refresh(force=True, auto=False)
+        else:
+            since = time.time() - float(self.update_meta.get("last_check", 0.0))
+            if since >= AUTO_CHECK_INTERVAL:
+                threading.Timer(2.5, lambda: self.start_db_refresh(force=False, auto=True)).start()
+
+    def start_db_refresh(self, force=False, auto=False):
+        with self._refresh_lock:
+            if self.refresh_busy:
+                return
+            self.refresh_busy = True
+
+        def worker():
+            try:
+                cb = None if auto else (lambda msg: self._emit("status", msg))
+                status, data, icon_urls, remote_sig = smart_sync_tabs(
+                    local_sig=self.local_sheet_sig,
+                    last_full_sync=float(self.update_meta.get("last_full_sync", 0.0)),
+                    force=force, progress_cb=cb,
+                )
+                now = time.time()
+                patch = {"last_check": now}
+                if remote_sig:
+                    patch["sheet_sig"] = remote_sig
+                    self.local_sheet_sig = remote_sig
+                if status != "up_to_date" and data:
+                    patch["last_full_sync"] = now
+                    self.db.load_from_dict(data)
+                    self._emit("db_ready", {"db_count": len(self.db.items), "quick_items": self._build_quick_items()})
+                    if self.current_item and self.current_item["key"] in self.db.items:
+                        self.current_item = self.db.items[self.current_item["key"]]
+                        self.push_current_item()
+                    if not auto:
+                        self._emit("toast", {"msg": "Value sheet updated!" if CURRENT_LANG == "en" else "База цен обновлена!", "kind": "success"})
+                elif not auto:
+                    self._emit("toast", {"msg": "Value sheet is up to date" if CURRENT_LANG == "en" else "Цены актуальны", "kind": "info"})
+                patch_update_meta(patch)
+                if icon_urls:
+                    for k, u in icon_urls.items():
+                        nk = re.sub(r"[^a-z0-9_]+", "", str(k).lower())
+                        if nk and isinstance(u, str) and u.startswith("http"):
+                            self.icon_url_map[nk] = u
+                    self.icon_matcher.sync_from_urls(icon_urls, cb)
+            except Exception:
+                if not auto:
+                    self._emit("toast", {"msg": "Offline — using cached values", "kind": "warn"})
+            finally:
+                with self._refresh_lock:
+                    self.refresh_busy = False
+                self._emit("refresh_done", {"db_count": len(self.db.items), "icons_count": len(self.icon_matcher.sigs)})
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def start_live_prices_sync(self, manual=False):
+        if not self.update_cfg.get("github_repo"):
+            return
+        cfg = dict(self.update_cfg)
+
+        def worker():
+            ok = fetch_and_save_live_market(cfg)
+            if ok:
+                self._emit("live_prices_updated", {
+                    "market_watch": self.build_market_watch(),
+                    "live_count": get_live_override_count(),
+                    "turp_cost": get_turp_cost(),
+                })
+                if self.current_item:
+                    self.push_current_item()
+            if manual:
+                self._emit("toast", {
+                    "msg": ("Live market prices synced!" if ok else "Could not sync live prices") if CURRENT_LANG == "en"
+                    else ("Живые цены обновлены!" if ok else "Не удалось загрузить живые цены"),
+                    "kind": "success" if ok else "warn",
+                })
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def start_app_update_check(self, manual=False):
+        has_src = bool(self.update_cfg.get("github_repo") or self.update_cfg.get("manifest_url") or self.effective_update_link)
+        if not has_src or ((not manual) and (not LAUNCHER_ACTIVE)) or self.update_check_busy:
+            return
+        self.update_check_busy = True
+        cfg = dict(self.update_cfg)
+        bad_vers = list(load_update_meta().get("bad_versions", []))
+
+        def worker():
+            res = None
+            try:
+                res = check_and_stage_update(
+                    cfg, APP_VERSION, LAUNCHER_VERSION,
+                    CORE_PATH, BACKUP_PATH, STAGING_DIR, bad_versions=bad_vers,
+                )
+            except Exception:
+                res = {"kind": "error", "source": "check failed"}
+            finally:
+                self.update_check_busy = False
+            if res and res.get("kind") in ("core", "exe", "exe_manual"):
+                self.pending_update_info = res
+                self.update_dismissed = False
+                self._emit("update_ready", res)
+            if manual:
+                self._emit("update_manual_result", res or {"kind": "error", "source": "no response"})
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def defer_update(self):
+        self.update_dismissed = True
+
+    def restart_now_for_update(self):
+        info = self.pending_update_info or {}
+        if info.get("kind") == "exe_manual":
+            if info.get("release_url"):
+                webbrowser.open(info["release_url"])
+            return
+        try:
+            if info.get("kind") == "exe" and info.get("staged_path"):
+                apply_staged_exe_update_and_restart(info["staged_path"])
+            else:
+                restart_current_process()
+        except Exception:
+            return
+        self.shutdown(force_exit=True)
+
+    def relaunch_installed_exe(self, exe_path):
+        try:
+            subprocess.Popen([exe_path], env=_clean_restart_env(), close_fds=True)
+        except Exception:
+            return
+        self.shutdown(force_exit=True)
+
+    def rollback_and_restart(self):
+        if perform_core_rollback():
+            restart_current_process()
+            self.shutdown(force_exit=True)
+            return True
+        return False
+
+    def set_language(self, lang):
+        global CURRENT_LANG
+        CURRENT_LANG = "ru" if lang == "ru" else "en"
+        self.settings["lang"] = CURRENT_LANG
+        save_settings(self.settings)
+        if self.current_item:
+            self.push_current_item()
+        return CURRENT_LANG
+
+    def set_phoenix_theme(self, theme_id):
+        self.phoenix_theme = theme_id if theme_id in ("phoenix", "onyx", "honey", "blurple") else "phoenix"
+        self.settings["phoenix_theme"] = self.phoenix_theme
+        save_settings(self.settings)
+        return self.phoenix_theme
+
+    def set_mini_mode(self, mini):
+        self._is_mini = bool(mini)
+        if self.window:
+            try:
+                if self._is_mini:
+                    if not self._is_maximized:
+                        self._normal_size = (self.window.width, self.window.height)
+                    else:
+                        self.window.restore()
+                        self._is_maximized = False
+                    self.window.resize(440, 68)
+                    self.window.on_top = True
+                else:
+                    w, h = self._normal_size
+                    self.window.resize(max(560, w), max(640, h))
+                    self.window.on_top = self.on_top
+            except Exception:
+                pass
+        return self._is_mini
+
+    def _apply_native_icon(self):
+        if not (APP_ICON_ICO and os.path.isfile(APP_ICON_ICO) and self.window):
+            return
+        try:
+            import System.Drawing
+            native = getattr(self.window, "native", None)
+            if native is not None:
+                native.Icon = System.Drawing.Icon(APP_ICON_ICO)
+                native.ShowIcon = True
+        except Exception:
+            pass
+
+    def _background_timers(self):
+        self._apply_native_icon()
+        globals()["BSS_APP_STARTED"] = True
+        meta_patch = {}
+        if self.update_cfg.get("github_repo") and self.update_meta.get("github_repo") != self.update_cfg["github_repo"]:
+            meta_patch["github_repo"] = self.update_cfg["github_repo"]
+            meta_patch["github_branch"] = self.update_cfg["github_branch"]
+        if self.effective_update_link and self.update_meta.get("update_link") != self.effective_update_link:
+            meta_patch["update_link"] = self.effective_update_link
+        if meta_patch:
+            self.update_meta.update(meta_patch)
+            patch_update_meta(meta_patch)
+
+        self._load_initial_db()
+        self._emit("db_ready", {"db_count": len(self.db.items), "quick_items": self._build_quick_items()})
+        self._init_log_positions()
+        threading.Thread(target=self._log_watcher, daemon=True).start()
+        self._start_hotkey_thread()
+        threading.Thread(target=self._hover_worker, daemon=True).start()
+
+        # Периодическая синхронизация живых цен и автообновлений
+        def sched_loop():
+            time.sleep(1.5)
+            self.start_live_prices_sync(manual=False)
+            time.sleep(2.0)
+            if LAUNCHER_ACTIVE:
+                self.start_app_update_check(manual=False)
+            last_live = time.time()
+            last_upd = time.time()
+            last_db = time.time()
+            while self._running:
+                time.sleep(15)
+                now = time.time()
+                if now - last_live >= LIVE_PRICES_CHECK_INTERVAL:
+                    last_live = now
+                    self.start_live_prices_sync(manual=False)
+                if LAUNCHER_ACTIVE and (now - last_upd >= APP_UPDATE_CHECK_INTERVAL):
+                    last_upd = now
+                    self.start_app_update_check(manual=False)
+                if now - last_db >= AUTO_CHECK_INTERVAL:
+                    last_db = now
+                    self.start_db_refresh(force=False, auto=True)
+
+        threading.Thread(target=sched_loop, daemon=True).start()
+
+    def shutdown(self, force_exit=False):
+        self._running = False
+        if self._hk_thread_id:
+            try:
+                ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)
+            except Exception:
+                pass
+        if self.window:
+            try:
+                self.window.destroy()
+            except Exception:
+                pass
+        if force_exit:
+            os._exit(0)
+
+    def run(self):
+        import webview
+        self.window = webview.create_window(
+            f"BSS Value Inspector v{APP_VERSION}",
+            html=PHOENIX_HTML,
+            js_api=self.bridge,
+            width=640, height=760, min_size=(420, 62),
+            frameless=True, easy_drag=False, resizable=True,
+            on_top=True, background_color="#111214",
+        )
+        webview.start(self._background_timers, gui="edgechromium")
+
+
+PHOENIX_HTML = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BSS Value Inspector</title>
+<style>
+  :root, [data-theme="phoenix"] {
+    --rail: #0f1013;
+    --sidebar: #18191d;
+    --bg: #1e1f24;
+    --card: #25272e;
+    --card-alt: #2b2e37;
+    --hover: #323540;
+    --border: rgba(255,255,255,0.07);
+    --border-strong: rgba(255,255,255,0.14);
+    --text: #f2f3f5;
+    --muted: #949ba4;
+    --blurple: #5865f2;
+    --blurple-h: #4752c4;
+    --gold: #f5b942;
+    --gold-bg: rgba(245,185,66,0.12);
+    --purple: #c084fc;
+    --purple-bg: rgba(192,132,252,0.12);
+    --green: #23a55a;
+    --green-bg: rgba(35,165,90,0.14);
+    --red: #f23f43;
+    --red-bg: rgba(242,63,67,0.14);
+    --cyan: #38bdf8;
+  }
+  [data-theme="onyx"] {
+    --rail: #060709;
+    --sidebar: #0d0e12;
+    --bg: #121318;
+    --card: #181a21;
+    --card-alt: #1f222b;
+    --hover: #282c38;
+    --border: rgba(255,255,255,0.06);
+  }
+  [data-theme="honey"] {
+    --rail: #100d0a;
+    --sidebar: #18130e;
+    --bg: #1f1913;
+    --card: #282018;
+    --card-alt: #31271d;
+    --hover: #3d3124;
+    --blurple: #f59e0b;
+    --blurple-h: #d97706;
+    --gold: #fcd34d;
+  }
+  [data-theme="blurple"] {
+    --rail: #0d0f1a;
+    --sidebar: #141729;
+    --bg: #191d33;
+    --card: #212642;
+    --card-alt: #282e4f;
+    --hover: #323961;
+    --blurple: #6366f1;
+    --blurple-h: #4f46e5;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  input, select, textarea, .selectable { user-select: text; }
+  html, body {
+    height: 100%; width: 100%; overflow: hidden;
+    background: var(--rail); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 13px; line-height: 1.4;
+  }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.24); }
+
+  /* ── Layout Shell ── */
+  .app-shell { display: flex; flex-direction: column; height: 100vh; width: 100vw; border: 1px solid var(--border); }
+  .titlebar {
+    height: 34px; background: var(--rail); display: flex; align-items: center; justify-content: space-between;
+    padding: 0 6px 0 10px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .tb-left { display: flex; align-items: center; gap: 8px; flex: 1; height: 100%; }
+  .tb-icon { width: 18px; height: 18px; border-radius: 5px; }
+  .tb-title { font-weight: 700; font-size: 12px; letter-spacing: 0.2px; color: var(--text); }
+  .ver-pill {
+    font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 99px;
+    background: var(--card); color: var(--muted); cursor: pointer; border: 1px solid var(--border);
+    transition: all 0.15s;
+  }
+  .ver-pill:hover { color: var(--text); border-color: var(--border-strong); }
+  .ver-pill.has-upd { background: var(--green-bg); color: #4ade80; border-color: rgba(35,165,90,0.5); }
+
+  .tb-right { display: flex; align-items: center; gap: 2px; }
+  .tb-btn {
+    height: 24px; padding: 0 8px; border-radius: 6px; border: none; background: transparent;
+    color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px; transition: all 0.12s;
+  }
+  .tb-btn:hover { background: var(--hover); color: var(--text); }
+  .tb-btn.active { background: rgba(88,101,242,0.2); color: #a5b4fc; }
+  .tb-btn.close:hover { background: var(--red); color: #fff; }
+
+  /* ── Banners (Install / Update) ── */
+  .banner {
+    display: none; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 12px; font-size: 12px; font-weight: 600; flex-shrink: 0;
+  }
+  .banner.show { display: flex; }
+  .banner.install { background: rgba(88,101,242,0.16); border-bottom: 1px solid rgba(88,101,242,0.35); color: #dbeafe; }
+  .banner.update { background: rgba(35,165,90,0.16); border-bottom: 1px solid rgba(35,165,90,0.4); color: #dcfce7; }
+  .banner-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  /* ── Workspace (Rail + Main) ── */
+  .workspace { display: flex; flex: 1; min-height: 0; background: var(--bg); }
+  .rail {
+    width: 54px; background: var(--rail); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    padding: 10px 0; flex-shrink: 0;
+  }
+  .rail-group { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+  .rail-item {
+    position: relative; width: 38px; height: 38px; border-radius: 19px; border: none;
+    background: var(--card); color: var(--muted); cursor: pointer;
+    display: grid; place-items: center; font-size: 16px;
+    transition: border-radius 0.16s, background 0.16s, color 0.16s;
+  }
+  .rail-item:hover { border-radius: 12px; background: var(--blurple); color: #fff; }
+  .rail-item.active { border-radius: 12px; background: var(--blurple); color: #fff; }
+  .rail-item::before {
+    content: ""; position: absolute; left: -8px; width: 4px; height: 0; border-radius: 0 4px 4px 0;
+    background: #fff; transition: height 0.16s;
+  }
+  .rail-item:hover::before { height: 16px; }
+  .rail-item.active::before { height: 28px; }
+  .rail-badge {
+    position: absolute; top: -3px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px;
+    border-radius: 99px; background: var(--red); color: #fff; font-size: 9px; font-weight: 800;
+    display: none; align-items: center; justify-content: center; border: 2px solid var(--rail);
+  }
+  .rail-badge.show { display: flex; }
+  .rail-badge.gold { background: var(--gold); color: #111; }
+  .rail-sep { width: 26px; height: 2px; background: var(--border); border-radius: 2px; }
+  .rail-lang { font-size: 11px; font-weight: 800; letter-spacing: 0.4px; }
+
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .view { display: none; flex-direction: column; flex: 1; min-height: 0; padding: 12px 14px 8px; gap: 10px; overflow-y: auto; }
+  .view.active { display: flex; }
+
+  /* ── Command Search Bar ── */
+  .cmd-bar { display: flex; align-items: center; gap: 7px; flex-shrink: 0; position: relative; }
+  .search-wrap { flex: 1; position: relative; }
+  .search-input {
+    width: 100%; height: 36px; padding: 0 12px 0 34px; border-radius: 10px;
+    background: var(--sidebar); border: 1px solid var(--border); color: var(--text);
+    font-size: 13px; outline: none; transition: border-color 0.15s;
+  }
+  .search-input:focus { border-color: var(--blurple); }
+  .search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 13px; pointer-events: none; }
+  .suggest-pop {
+    display: none; position: absolute; left: 0; right: 0; top: 41px; z-index: 50;
+    background: var(--sidebar); border: 1px solid var(--border-strong); border-radius: 10px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.55); max-height: 290px; overflow-y: auto; padding: 4px;
+  }
+  .suggest-pop.open { display: block; }
+  .sug-row {
+    display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 7px; cursor: pointer;
+    transition: background 0.1s;
+  }
+  .sug-row:hover, .sug-row.sel { background: var(--hover); }
+  .sug-ico { width: 24px; height: 24px; border-radius: 6px; background: var(--card); object-fit: contain; flex-shrink: 0; }
+  .sug-name { font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sug-cat { font-size: 10px; color: var(--muted); padding: 1px 6px; border-radius: 4px; background: var(--card); }
+  .sug-pr { font-size: 11px; font-weight: 700; color: var(--gold); }
+
+  /* ── Buttons ── */
+  .btn {
+    height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid transparent;
+    font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    transition: all 0.13s; white-space: nowrap; flex-shrink: 0;
+  }
+  .btn-sm { height: 29px; padding: 0 10px; font-size: 11.5px; border-radius: 7px; }
+  .btn-xs { height: 24px; padding: 0 8px; font-size: 11px; border-radius: 6px; }
+  .btn-blurple { background: var(--blurple); color: #fff; }
+  .btn-blurple:hover { background: var(--blurple-h); }
+  .btn-gold { background: var(--gold); color: #111214; }
+  .btn-gold:hover { filter: brightness(1.08); }
+  .btn-green { background: var(--green); color: #fff; }
+  .btn-green:hover { filter: brightness(1.08); }
+  .btn-red { background: var(--red-bg); color: #fda4af; border-color: rgba(242,63,67,0.35); }
+  .btn-red:hover { background: var(--red); color: #fff; }
+  .btn-ghost { background: var(--card); color: var(--text); border-color: var(--border); }
+  .btn-ghost:hover { background: var(--hover); border-color: var(--border-strong); }
+  .btn-icon { width: 36px; padding: 0; justify-content: center; }
+
+  /* ── Onboarding Welcome Card ── */
+  .welcome-box {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 20px 18px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .welcome-hdr { display: flex; align-items: center; gap: 12px; }
+  .welcome-ico { width: 44px; height: 44px; border-radius: 12px; }
+  .welcome-hdr h2 { font-size: 16px; font-weight: 800; }
+  .welcome-hdr p { font-size: 12px; color: var(--muted); }
+  .onboard-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .onboard-tile {
+    background: var(--sidebar); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 10px; cursor: pointer; text-align: left; transition: all 0.14s;
+  }
+  .onboard-tile:hover { border-color: var(--blurple); background: var(--card-alt); transform: translateY(-1px); }
+  .onboard-tile .ot-ico { font-size: 18px; margin-bottom: 5px; }
+  .onboard-tile .ot-t { font-weight: 700; font-size: 12px; color: var(--text); }
+  .onboard-tile .ot-d { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .quick-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 8px;
+    background: var(--sidebar); border: 1px solid var(--border); color: var(--text);
+    font-size: 11.5px; font-weight: 600; cursor: pointer; transition: all 0.12s;
+  }
+  .chip:hover { border-color: var(--gold); background: var(--card-alt); }
+  .chip img { width: 16px; height: 16px; object-fit: contain; }
+
+  /* ── Candidate Strip ── */
+  .cand-strip {
+    display: none; background: rgba(88,101,242,0.12); border: 1px solid rgba(88,101,242,0.35);
+    border-radius: 10px; padding: 8px 10px; flex-direction: column; gap: 6px;
+  }
+  .cand-strip.show { display: flex; }
+  .cand-title { font-size: 11px; font-weight: 700; color: #a5b4fc; }
+
+  /* ── Discord Embed Hero Card ── */
+  .embed-card {
+    background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--gold);
+    border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 11px;
+  }
+  .embed-card.tier-PURPLE { border-left-color: var(--purple); }
+  .embed-card.tier-GREEN { border-left-color: var(--green); }
+  .embed-card.tier-RED { border-left-color: var(--red); }
+  .embed-card.tier-MUTED { border-left-color: #64748b; }
+
+  .hero-top { display: flex; align-items: center; gap: 12px; }
+  .item-thumb {
+    width: 54px; height: 54px; border-radius: 12px; background: var(--sidebar);
+    border: 1px solid var(--border); display: grid; place-items: center; overflow: hidden; flex-shrink: 0;
+  }
+  .item-thumb img { width: 46px; height: 46px; object-fit: contain; }
+  .item-thumb .fallback-ico { font-size: 24px; }
+  .hero-meta { flex: 1; min-width: 0; }
+  .meta-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-bottom: 3px; }
+  .tag {
+    font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 5px;
+    background: var(--sidebar); color: var(--muted); letter-spacing: 0.3px; text-transform: uppercase;
+  }
+  .tag.live { background: rgba(56,189,248,0.16); color: var(--cyan); }
+  .tag.down { background: var(--red-bg); color: #fca5a5; }
+  .tag.up { background: var(--green-bg); color: #86efac; }
+  .tag.gold { background: var(--gold-bg); color: var(--gold); }
+  .tag.purple { background: var(--purple-bg); color: var(--purple); }
+  .item-name { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ── Price Tiles ── */
+  .tiles-row { display: grid; grid-template-columns: 1.35fr 1fr; gap: 9px; }
+  .tiles-row.single { grid-template-columns: 1fr; }
+  .val-tile {
+    background: var(--sidebar); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; display: flex; flex-direction: column; justify-content: center;
+  }
+  .val-tile.turp-win { border-color: rgba(35,165,90,0.65); background: rgba(35,165,90,0.09); }
+  .tile-lbl { font-size: 10px; font-weight: 800; color: var(--muted); letter-spacing: 0.4px; text-transform: uppercase; }
+  .tile-val { font-size: 22px; font-weight: 800; color: var(--gold); margin-top: 2px; line-height: 1.15; }
+  .tile-val.sm { font-size: 16px; }
+  .tile-val.c-GREEN { color: #4ade80; }
+  .tile-val.c-PURPLE { color: var(--purple); }
+  .tile-val.c-RED { color: #f87171; }
+  .tile-val.c-MUTED { color: var(--muted); }
+  .tile-val.c-TEXT { color: var(--text); }
+  .tile-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .dem-bar { height: 5px; border-radius: 99px; background: rgba(255,255,255,0.08); margin-top: 6px; overflow: hidden; }
+  .dem-fill { height: 100%; border-radius: 99px; background: var(--gold); transition: width 0.25s; }
+
+  /* ── Caustic Gamble EV Embed ── */
+  .ev-card {
+    display: none; background: linear-gradient(135deg, rgba(168,85,247,0.14), rgba(88,101,242,0.10));
+    border: 1px solid rgba(192,132,252,0.45); border-left: 4px solid var(--purple);
+    border-radius: 10px; padding: 10px 12px; flex-direction: column; gap: 6px;
+  }
+  .ev-card.show { display: flex; }
+  .ev-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ev-badge { font-size: 11.5px; font-weight: 800; color: #e9d5ff; }
+  .ev-price { font-size: 16px; font-weight: 800; color: var(--purple); }
+  .ev-bar { height: 7px; border-radius: 99px; background: rgba(0,0,0,0.35); overflow: hidden; }
+  .ev-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #a855f7, #ec4899, #f5b942); transition: width 0.25s; }
+  .ev-detail { font-size: 11px; color: #d8b4fe; }
+
+  /* ── Breakdown & Actions ── */
+  .why-strip {
+    background: var(--sidebar); border-radius: 8px; padding: 8px 10px; border: 1px solid var(--border);
+  }
+  .why-main { font-size: 12px; font-weight: 700; color: var(--text); }
+  .why-extra { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .action-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .action-row .spacer { flex: 1; }
+
+  /* ── Beequip Configurator ── */
+  .bq-card {
+    display: none; background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 14px; flex-direction: column; gap: 10px;
+  }
+  .bq-card.show { display: flex; }
+  .req-bar {
+    display: none; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px;
+    background: var(--gold-bg); border: 1px solid rgba(245,185,66,0.35); color: var(--gold);
+    font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .req-bar.show { display: flex; }
+  .req-bar input { accent-color: var(--gold); width: 15px; height: 15px; cursor: pointer; }
+  .cfg-row { display: flex; align-items: center; gap: 8px; }
+  .cfg-lbl { width: 76px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; flex-shrink: 0; }
+
+  /* Interactive Gold Stars */
+  .star-bar { display: flex; align-items: center; gap: 4px; }
+  .star-zero {
+    height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--sidebar); color: var(--muted); font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .star-zero.active { background: var(--blurple); color: #fff; border-color: var(--blurple); }
+  .star-btn {
+    width: 32px; height: 30px; border-radius: 7px; border: 1px solid transparent;
+    background: var(--sidebar); color: #4b5563; font-size: 18px; cursor: pointer;
+    display: grid; place-items: center; transition: all 0.1s;
+  }
+  .star-btn.lit { color: var(--gold); background: var(--gold-bg); border-color: rgba(245,185,66,0.32); }
+  .star-btn:hover { transform: scale(1.1); }
+  .pot-readout { font-size: 11.5px; font-weight: 700; color: var(--gold); margin-left: 6px; }
+
+  /* 5 Interactive Wax Slots */
+  .wax-presets { display: flex; gap: 5px; flex-wrap: wrap; }
+  .preset-pill {
+    height: 25px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--border);
+    background: var(--sidebar); color: var(--muted); font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .preset-pill:hover { color: var(--text); border-color: var(--border-strong); }
+  .preset-pill.active { background: var(--gold); color: #111; border-color: var(--gold); }
+  .preset-pill.active.caustic { background: var(--purple); color: #111; border-color: var(--purple); }
+
+  .wax-slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; flex: 1; }
+  .wax-slot {
+    height: 36px; border-radius: 8px; border: 1px dashed var(--border-strong);
+    background: var(--sidebar); color: var(--muted); font-size: 11px; font-weight: 700;
+    cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    transition: all 0.12s;
+  }
+  .wax-slot:hover { transform: translateY(-1px); border-color: var(--text); }
+  .wax-slot.w-caustic { border-style: solid; border-color: var(--purple); background: rgba(192,132,252,0.18); color: #f3e8ff; }
+  .wax-slot.w-hard { border-style: solid; border-color: #f97316; background: rgba(249,115,22,0.18); color: #ffedd5; }
+  .wax-slot.w-soft { border-style: solid; border-color: #facc15; background: rgba(250,204,21,0.16); color: #fef9c3; }
+  .wax-slot.w-swirled { border-style: solid; border-color: var(--cyan); background: rgba(56,189,248,0.16); color: #e0f2fe; }
+  .wax-slot.w-other { border-style: solid; border-color: var(--green); background: var(--green-bg); color: #dcfce7; }
+
+  .sel-box {
+    flex: 1; height: 32px; padding: 0 10px; border-radius: 8px;
+    background: var(--sidebar); border: 1px solid var(--border); color: var(--text);
+    font-size: 12px; font-weight: 600; outline: none; cursor: pointer;
+  }
+  .sel-box:focus { border-color: var(--blurple); }
+
+  /* ── Collapsible Raw Table ── */
+  .raw-tbl-wrap {
+    display: none; background: var(--sidebar); border: 1px solid var(--border);
+    border-radius: 10px; max-height: 190px; overflow: auto;
+  }
+  .raw-tbl-wrap.show { display: block; }
+  table.data-tbl { width: 100%; border-collapse: collapse; font-size: 11px; }
+  table.data-tbl th {
+    position: sticky; top: 0; background: var(--card-alt); color: var(--muted);
+    text-align: left; padding: 6px 8px; font-weight: 700; border-bottom: 1px solid var(--border); white-space: nowrap;
+  }
+  table.data-tbl td { padding: 5px 8px; border-bottom: 1px solid rgba(255,255,255,0.03); white-space: nowrap; }
+  table.data-tbl tr:hover td { background: var(--hover); }
+
+  /* ── Recent List ── */
+  .sec-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .sec-hdr { display: flex; align-items: center; justify-content: space-between; }
+  .sec-title { font-size: 10.5px; font-weight: 800; color: var(--muted); letter-spacing: 0.5px; text-transform: uppercase; }
+  .recent-list { display: flex; flex-direction: column; gap: 4px; max-height: 175px; overflow-y: auto; }
+  .rec-row {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;
+    background: var(--sidebar); cursor: pointer; transition: background 0.1s;
+  }
+  .rec-row:hover { background: var(--hover); }
+  .rec-row img { width: 22px; height: 22px; object-fit: contain; border-radius: 4px; }
+  .rec-name { font-weight: 700; font-size: 12px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rec-info { font-size: 11px; color: var(--muted); }
+  .rec-pr { font-size: 12px; font-weight: 800; color: var(--gold); }
+  .rec-del { border: none; background: transparent; color: var(--muted); cursor: pointer; padding: 2px 5px; border-radius: 4px; font-size: 12px; }
+  .rec-del:hover { background: var(--red-bg); color: var(--red); }
+
+  /* ── Trade Calc ── */
+  .trade-banner {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .trade-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .trade-verdict { font-size: 15px; font-weight: 800; color: var(--gold); }
+  .trade-verdict.win { color: #4ade80; }
+  .trade-verdict.lose { color: #f87171; }
+  .bal-track {
+    position: relative; height: 10px; border-radius: 99px;
+    background: linear-gradient(90deg, rgba(242,63,67,0.55) 0%, rgba(245,185,66,0.5) 50%, rgba(35,165,90,0.6) 100%);
+  }
+  .bal-marker {
+    position: absolute; top: 50%; left: 50%; width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; border: 3px solid var(--rail); transform: translate(-50%,-50%);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.6); transition: left 0.25s;
+  }
+  .trade-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; min-height: 220px; }
+  .trade-col {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .trade-col.give { border-top: 3px solid var(--red); }
+  .trade-col.get { border-top: 3px solid var(--green); }
+
+  /* ── Market Watch ── */
+  .mw-card {
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
+    background: var(--card); border: 1px solid var(--border); cursor: pointer; transition: all 0.12s;
+  }
+  .mw-card:hover { border-color: var(--blurple); background: var(--card-alt); }
+  .mw-card img { width: 32px; height: 32px; object-fit: contain; }
+
+  /* ── Sticker Log ── */
+  .log-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .log-kv { background: var(--sidebar); border-radius: 8px; padding: 7px 9px; border: 1px solid var(--border); }
+  .log-k { font-size: 9.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; }
+  .log-v { font-size: 12px; font-weight: 700; margin-top: 2px; word-break: break-all; }
+
+  /* ── Status Bar ── */
+  .statusbar {
+    height: 26px; background: var(--rail); border-top: 1px solid var(--border);
+    padding: 0 12px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: var(--muted); flex-shrink: 0;
+  }
+
+  /* ── Mini Overlay Mode ── */
+  .mini-shell {
+    display: none; height: 100vh; width: 100vw; background: var(--sidebar);
+    border: 1px solid var(--blurple); padding: 0 10px; align-items: center; gap: 9px;
+  }
+  body.mini-mode .app-shell { display: none; }
+  body.mini-mode .mini-shell { display: flex; }
+  .mini-drag { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 100%; }
+  .mini-ico { width: 28px; height: 28px; border-radius: 7px; object-fit: contain; background: var(--card); flex-shrink: 0; }
+  .mini-info { min-width: 0; flex: 1; }
+  .mini-name { font-weight: 800; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini-price { font-weight: 800; font-size: 14px; color: var(--gold); white-space: nowrap; }
+
+  /* ── Modal (Settings / Updates / Guide) ── */
+  .modal-bg {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.68); z-index: 100;
+    align-items: center; justify-content: center; padding: 18px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: 100%; max-width: 490px; max-height: 86vh; background: var(--bg);
+    border: 1px solid var(--border-strong); border-radius: 14px;
+    box-shadow: 0 22px 60px rgba(0,0,0,0.7); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-hdr {
+    display: flex; align-items: center; justify-content: space-between; padding: 12px 16px;
+    background: var(--sidebar); border-bottom: 1px solid var(--border);
+  }
+  .modal-tabs { display: flex; gap: 6px; }
+  .mtab {
+    padding: 5px 12px; border-radius: 7px; border: none; background: transparent;
+    color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .mtab.active { background: var(--blurple); color: #fff; }
+  .modal-body { padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .set-group { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .set-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .theme-dots { display: flex; gap: 6px; flex-wrap: wrap; }
+  .t-dot {
+    padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--sidebar); color: var(--text); font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .t-dot.active { border-color: var(--gold); background: var(--gold-bg); color: var(--gold); }
+  .cl-box {
+    background: var(--sidebar); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-size: 11.5px; color: var(--muted); max-height: 135px; overflow-y: auto;
+  }
+  .cl-box div { padding: 2px 0; }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed; bottom: 36px; left: 50%; transform: translateX(-50%) translateY(16px);
+    background: var(--card-alt); color: var(--text); border: 1px solid var(--border-strong);
+    padding: 7px 14px; border-radius: 9px; font-size: 12px; font-weight: 700;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5); opacity: 0; pointer-events: none; transition: all 0.2s; z-index: 200;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.success { border-color: var(--green); color: #86efac; }
+  .toast.warn { border-color: var(--gold); color: var(--gold); }
+  .toast.error { border-color: var(--red); color: #fca5a5; }
+</style>
+</head>
+<body data-theme="phoenix">
+
+<!-- ═════════════ MINI FLOATING OVERLAY ═════════════ -->
+<div class="mini-shell">
+  <div class="mini-drag pywebview-drag-region">
+    <img id="mini-ico" class="mini-ico" alt="" />
+    <div class="mini-info">
+      <div class="mini-name" id="mini-name">Ready to inspect</div>
+      <div class="mini-sub" id="mini-sub">Alt+Q snip • Ctrl+V paste</div>
+    </div>
+  </div>
+  <div class="mini-price" id="mini-price">—</div>
+  <button class="btn btn-sm btn-blurple" id="mini-snip" onclick="api().start_snip()">✂ Alt+Q</button>
+  <button class="btn btn-sm btn-ghost" onclick="toggleMini(false)" title="Expand">↗</button>
+</div>
+
+<!-- ═════════════ MAIN DISCORD PHOENIX SHELL ═════════════ -->
+<div class="app-shell">
+  <!-- Custom Frameless Titlebar -->
+  <div class="titlebar">
+    <div class="tb-left pywebview-drag-region">
+      <img id="app-logo" class="tb-icon" alt="" />
+      <span class="tb-title">BSS Value Inspector</span>
+      <span id="ver-pill" class="ver-pill" onclick="openSettings('updates')">v16.0</span>
+    </div>
+    <div class="tb-right">
+      <button id="btn-ontop" class="tb-btn active" onclick="toggleOnTop()" title="Always on top">📌 <span data-i="onTop">On Top</span></button>
+      <button class="tb-btn" onclick="toggleMini(true)" title="Mini Overlay">◱ <span data-i="mini">Mini</span></button>
+      <button class="tb-btn" onclick="api().win_minimize()" title="Minimize">—</button>
+      <button class="tb-btn" onclick="api().win_toggle_maximize()" title="Maximize">□</button>
+      <button class="tb-btn close" onclick="api().win_close()" title="Close">✕</button>
+    </div>
+  </div>
+
+  <!-- 1-Click Desktop Shortcut Install Banner -->
+  <div id="install-banner" class="banner install">
+    <span data-i="installPrompt">📌 Install to PC &amp; pin a Desktop shortcut with icon?</span>
+    <div class="banner-actions">
+      <button class="btn btn-xs btn-blurple" onclick="installDesktop()" data-i="installBtn">Install &amp; Pin</button>
+      <button class="btn btn-xs btn-ghost" onclick="dismissInstall()">✕</button>
+    </div>
+  </div>
+
+  <!-- Auto-Update Countdown Banner -->
+  <div id="update-banner" class="banner update">
+    <span id="update-banner-txt">Update ready</span>
+    <div class="banner-actions">
+      <button class="btn btn-xs btn-green" onclick="api().apply_update_now()" data-i="updNow">Now</button>
+      <button class="btn btn-xs btn-ghost" onclick="pauseUpdAndOpen()" data-i="updDetails">Details</button>
+      <button class="btn btn-xs btn-ghost" onclick="deferUpd()" data-i="updLater">Later</button>
+    </div>
+  </div>
+
+  <!-- Workspace: Discord Left Rail + Active View -->
+  <div class="workspace">
+    <aside class="rail">
+      <div class="rail-group">
+        <button id="rail-inspector" class="rail-item active" onclick="switchTab('inspector')" title="Inspector">🔍</button>
+        <button id="rail-trade" class="rail-item" onclick="switchTab('trade')" title="Trade Calculator">🤝<span id="badge-trade" class="rail-badge gold"></span></button>
+        <button id="rail-market" class="rail-item" onclick="switchTab('market')" title="Market Watch">📈<span id="badge-market" class="rail-badge gold"></span></button>
+        <button id="rail-log" class="rail-item" onclick="switchTab('log')" title="Sticker Log">📜<span id="badge-log" class="rail-badge"></span></button>
+      </div>
+      <div class="rail-group">
+        <div class="rail-sep"></div>
+        <button id="rail-lang" class="rail-item rail-lang" onclick="toggleLang()" title="Switch EN / RU">EN</button>
+        <button class="rail-item" onclick="openGuide()" title="Quick Guide">❓</button>
+        <button class="rail-item" onclick="openSettings('settings')" title="Settings &amp; Updates">⚙</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- ═══ TAB 1: INSPECTOR ═══ -->
+      <section id="view-inspector" class="view active">
+        <div class="cmd-bar">
+          <div class="search-wrap">
+            <span class="search-icon">🔍</span>
+            <input id="search-input" class="search-input" type="text" placeholder="Search any sticker, beequip, voucher…" autocomplete="off" />
+            <div id="suggest-pop" class="suggest-pop"></div>
+          </div>
+          <button id="btn-snip" class="btn btn-blurple" onclick="api().start_snip()">✂ Snip (Alt+Q)</button>
+          <button id="btn-scan" class="btn btn-gold" onclick="api().start_scan()">⚡ Scan</button>
+          <button class="btn btn-ghost btn-icon" onclick="api().refresh_db(false)" title="Refresh sheet &amp; live prices">↻</button>
+        </div>
+
+        <!-- Candidate Picker for nameless Discord cards -->
+        <div id="cand-strip" class="cand-strip">
+          <div class="cand-title" data-i="candTitle">Similar matches — click to switch:</div>
+          <div id="cand-chips" class="quick-chips"></div>
+        </div>
+
+        <!-- Welcome Onboarding (hidden once an item is shown) -->
+        <div id="welcome-box" class="welcome-box">
+          <div class="welcome-hdr">
+            <img id="welcome-logo" class="welcome-ico" alt="" />
+            <div>
+              <h2 data-i="welcomeTitle">Ready to inspect values</h2>
+              <p data-i="welcomeSub">Pick any method below — works in Roblox, Discord &amp; BSSTRADES</p>
+            </div>
+          </div>
+          <div class="onboard-grid">
+            <div class="onboard-tile" onclick="api().start_snip()">
+              <div class="ot-ico">✂️</div>
+              <div class="ot-t" id="ob-snip-t">Snip Card (Alt+Q)</div>
+              <div class="ot-d" data-i="obSnipD">Drag over any card in Roblox or Discord</div>
+            </div>
+            <div class="onboard-tile" onclick="api().scan_clipboard()">
+              <div class="ot-ico">📋</div>
+              <div class="ot-t" data-i="obPasteT">Paste (Ctrl+V)</div>
+              <div class="ot-d" data-i="obPasteD">Screenshot or text like "1/5 caustic smiley"</div>
+            </div>
+            <div class="onboard-tile" onclick="document.getElementById('search-input').focus()">
+              <div class="ot-ico">🔍</div>
+              <div class="ot-t" data-i="obSearchT">Instant Search</div>
+              <div class="ot-d" data-i="obSearchD">Type any beequip, sticker or voucher</div>
+            </div>
+          </div>
+          <div>
+            <div class="sec-title" style="margin-bottom:6px;" data-i="quickTry">Popular items</div>
+            <div id="quick-chips" class="quick-chips"></div>
+          </div>
+        </div>
+
+        <!-- Discord Embed Hero Card (shown when item is active) -->
+        <div id="hero-card" class="embed-card" style="display:none;">
+          <div class="hero-top">
+            <div class="item-thumb" id="hero-thumb"><span class="fallback-ico">🐝</span></div>
+            <div class="hero-meta">
+              <div class="meta-tags" id="hero-tags"></div>
+              <div class="item-name" id="hero-name">Item Name</div>
+            </div>
+          </div>
+
+          <div id="tiles-row" class="tiles-row">
+            <div class="val-tile">
+              <div class="tile-lbl" id="t1-lbl">VALUE</div>
+              <div class="tile-val" id="t1-val">—</div>
+              <div class="tile-sub" id="t1-sub"></div>
+            </div>
+            <div class="val-tile" id="t2-box">
+              <div class="tile-lbl" id="t2-lbl">DEMAND</div>
+              <div class="tile-val sm" id="t2-val">—</div>
+              <div class="tile-sub" id="t2-sub"></div>
+              <div class="dem-bar" id="dem-bar" style="display:none;"><div class="dem-fill" id="dem-fill"></div></div>
+            </div>
+          </div>
+
+          <!-- Purple Caustic Gamble EV Embed -->
+          <div id="ev-card" class="ev-card">
+            <div class="ev-top">
+              <span class="ev-badge" id="ev-badge">🟣 1/1 Caustic Gamble</span>
+              <span class="ev-price" id="ev-price">—</span>
+            </div>
+            <div class="ev-bar"><div class="ev-fill" id="ev-fill" style="width:0%"></div></div>
+            <div class="ev-detail" id="ev-detail"></div>
+          </div>
+
+          <div class="why-strip">
+            <div class="why-main" id="why-main"></div>
+            <div class="why-extra" id="why-extra"></div>
+          </div>
+
+          <div class="action-row">
+            <button class="btn btn-sm btn-ghost" onclick="addTrade('give')" data-i="btnGive">+ Give</button>
+            <button class="btn btn-sm btn-gold" onclick="addTrade('get')" data-i="btnGet">+ Get</button>
+            <button class="btn btn-sm btn-ghost" onclick="copyDiscord()" data-i="btnCopy">📋 Copy</button>
+            <div class="spacer"></div>
+            <button id="btn-raw-tbl" class="btn btn-sm btn-ghost" style="display:none;" onclick="toggleRawTbl()" data-i="btnTable">📊 Table ▾</button>
+          </div>
+
+          <div id="raw-tbl-wrap" class="raw-tbl-wrap">
+            <table class="data-tbl" id="raw-tbl"></table>
+          </div>
+        </div>
+
+        <!-- Beequip Configurator Card -->
+        <div id="bq-card" class="bq-card">
+          <label id="req-bar" class="req-bar">
+            <input type="checkbox" id="req-chk" onchange="pushBqState()" />
+            <span id="req-txt"></span>
+          </label>
+
+          <div class="cfg-row">
+            <div class="cfg-lbl" data-i="lblPot">Potential</div>
+            <div class="star-bar" id="star-bar"></div>
+          </div>
+
+          <div class="cfg-row">
+            <div class="cfg-lbl" data-i="lblWaxes">Waxes</div>
+            <div class="wax-presets">
+              <button id="pre-unw" class="preset-pill" onclick="setWaxPreset('unwaxed')" data-i="preUnw">0/5 Unwaxed</button>
+              <button id="pre-1c" class="preset-pill" onclick="setWaxPreset('1caustic')" data-i="pre1c">🟣 1/5 Caustic</button>
+              <button id="pre-5" class="preset-pill" onclick="setWaxPreset('waxed')" data-i="pre5">5/5 Waxed</button>
+            </div>
+          </div>
+
+          <div class="cfg-row">
+            <div class="cfg-lbl" style="font-size:9.5px; opacity:0.7;" data-i="lblSlots">Click slot</div>
+            <div class="wax-slots" id="wax-slots"></div>
+          </div>
+
+          <div id="bq-selects" style="display:flex; flex-direction:column; gap:6px;">
+            <div class="cfg-row" id="row-sub" style="display:none;">
+              <div class="cfg-lbl" data-i="lblVariant">Variant</div>
+              <select id="sel-sub" class="sel-box" onchange="pushBqState()"></select>
+            </div>
+            <div class="cfg-row" id="row-cond" style="display:none;">
+              <div class="cfg-lbl" data-i="lblCond">Condition</div>
+              <select id="sel-row" class="sel-box" onchange="pushBqState()"></select>
+            </div>
+            <div class="cfg-row" id="row-stat" style="display:none;">
+              <div class="cfg-lbl" data-i="lblStat">Stat / %</div>
+              <select id="sel-col" class="sel-box" onchange="pushBqState()"></select>
+            </div>
+            <div class="cfg-row" id="row-unw" style="display:none;">
+              <div class="cfg-lbl" data-i="lblUnwStat">0/5 Stat</div>
+              <select id="sel-unw" class="sel-box" onchange="pushBqState()"></select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent Items -->
+        <div class="sec-card">
+          <div class="sec-hdr">
+            <span class="sec-title" data-i="recentHdr">Recent Items</span>
+            <button class="btn btn-xs btn-ghost" onclick="clearRecent()" data-i="clear">Clear</button>
+          </div>
+          <div id="recent-list" class="recent-list"></div>
+        </div>
+      </section>
+
+      <!-- ═══ TAB 2: TRADE CALCULATOR ═══ -->
+      <section id="view-trade" class="view">
+        <div class="trade-banner">
+          <div class="trade-top">
+            <div id="trade-verdict" class="trade-verdict" data-i="tradeEmpty">Add items via "+ Give" / "+ Get" in Inspector</div>
+            <div style="display:flex; gap:6px;">
+              <button class="btn btn-sm btn-ghost" onclick="copyTrade()" data-i="btnCopyTrade">📋 Copy Trade</button>
+              <button class="btn btn-sm btn-red" onclick="clearTrade()" data-i="reset">Reset</button>
+            </div>
+          </div>
+          <div class="bal-track"><div id="bal-marker" class="bal-marker"></div></div>
+        </div>
+        <div class="trade-grid">
+          <div class="trade-col give">
+            <div class="sec-hdr">
+              <span class="sec-title" style="color:#f87171;" data-i="tradeGive">YOU GIVE</span>
+              <span id="give-sum" style="font-weight:800; color:var(--gold);">0 signs</span>
+            </div>
+            <div id="give-list" class="recent-list" style="max-height:none; flex:1;"></div>
+          </div>
+          <div class="trade-col get">
+            <div class="sec-hdr">
+              <span class="sec-title" style="color:#4ade80;" data-i="tradeGet">YOU GET</span>
+              <span id="get-sum" style="font-weight:800; color:var(--gold);">0 signs</span>
+            </div>
+            <div id="get-list" class="recent-list" style="max-height:none; flex:1;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ TAB 3: MARKET WATCH ═══ -->
+      <section id="view-market" class="view">
+        <div class="sec-card">
+          <div class="sec-hdr">
+            <div>
+              <div style="font-weight:800; font-size:14px;" data-i="mwTitle">Live Market Watch</div>
+              <div id="mw-sub" style="font-size:11px; color:var(--muted);">Synced from GitHub prices_live.json</div>
+            </div>
+            <button class="btn btn-sm btn-blurple" onclick="api().sync_live_prices()" data-i="mwSync">↻ Sync Live</button>
+          </div>
+        </div>
+        <div id="mw-list" style="display:flex; flex-direction:column; gap:7px;"></div>
+      </section>
+
+      <!-- ═══ TAB 4: STICKER LOG ═══ -->
+      <section id="view-log" class="view">
+        <div class="sec-card" id="log-detail-card">
+          <div class="sec-hdr">
+            <div style="font-weight:800; font-size:14px;" id="log-sel-name" data-i="logWait">Click any sticker in Roblox…</div>
+            <div style="display:flex; gap:5px;">
+              <button class="btn btn-xs btn-gold" onclick="openSelRoblox()" data-i="robloxProf">Roblox Profile</button>
+              <button class="btn btn-xs btn-ghost" onclick="exportLogCsv()">CSV</button>
+              <button class="btn btn-xs btn-ghost" onclick="clearLog()" data-i="clear">Clear</button>
+            </div>
+          </div>
+          <div class="log-grid" id="log-kv-grid"></div>
+        </div>
+        <div class="sec-card" style="flex:1; min-height:180px;">
+          <div class="sec-title" data-i="logHist">Sticker History</div>
+          <div style="flex:1; overflow:auto; margin-top:4px;">
+            <table class="data-tbl" id="log-tbl"></table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Bottom Statusbar -->
+  <div class="statusbar">
+    <span id="status-left">Loading value database…</span>
+    <span id="status-right">GitHub Live • Windows OCR</span>
+  </div>
+</div>
+
+<!-- ═════════════ SETTINGS & UPDATE CENTER MODAL ═════════════ -->
+<div id="modal-bg" class="modal-bg" onclick="if(event.target===this) closeModal()">
+  <div class="modal">
+    <div class="modal-hdr">
+      <div class="modal-tabs">
+        <button id="mtab-settings" class="mtab active" onclick="switchModalTab('settings')" data-i="mSettings">⚙ Settings</button>
+        <button id="mtab-updates" class="mtab" onclick="switchModalTab('updates')" data-i="mUpdates">🔄 Updates</button>
+        <button id="mtab-guide" class="mtab" onclick="switchModalTab('guide')" data-i="mGuide">❓ Guide</button>
+      </div>
+      <button class="tb-btn close" onclick="closeModal()">✕</button>
+    </div>
+
+    <div id="mbody-settings" class="modal-body">
+      <div class="set-group">
+        <div class="sec-title" data-i="sAppearance">Appearance &amp; Language</div>
+        <div class="set-row">
+          <span data-i="sLang">Language</span>
+          <div style="display:flex; gap:5px;">
+            <button id="lang-en" class="t-dot" onclick="setLang('en')">English</button>
+            <button id="lang-ru" class="t-dot" onclick="setLang('ru')">Русский</button>
+          </div>
+        </div>
+        <div class="set-row" style="flex-direction:column; align-items:flex-start;">
+          <span data-i="sTheme">Theme</span>
+          <div class="theme-dots" id="theme-dots">
+            <button class="t-dot" data-t="phoenix" onclick="setTheme('phoenix')">Phoenix Dark</button>
+            <button class="t-dot" data-t="onyx" onclick="setTheme('onyx')">Onyx AMOLED</button>
+            <button class="t-dot" data-t="honey" onclick="setTheme('honey')">Honey Amber</button>
+            <button class="t-dot" data-t="blurple" onclick="setTheme('blurple')">Midnight Blurple</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <div class="sec-title" data-i="sHotkeys">Global Hotkeys</div>
+        <div class="set-row">
+          <span data-i="sSnipHk">✂ Snip Region</span>
+          <button id="hk-snip-btn" class="btn btn-xs btn-ghost" onclick="recordHotkey('snip')">Alt+Q</button>
+        </div>
+        <div class="set-row">
+          <span data-i="sScanHk">⚡ Quick Scan</span>
+          <button id="hk-scan-btn" class="btn btn-xs btn-ghost" onclick="recordHotkey('scan')">Alt+X</button>
+        </div>
+        <div class="set-row">
+          <span style="font-size:11px; color:var(--muted);" id="hk-hint" data-i="hkHint">Click a button, then press a new combo</span>
+          <button class="btn btn-xs btn-ghost" onclick="resetHotkeys()" data-i="reset">Reset</button>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <div class="sec-title" data-i="sOptions">Scanning &amp; Desktop Shortcut</div>
+        <label class="set-row" style="cursor:pointer;">
+          <span data-i="sHover">Auto Hover Scan (point at card)</span>
+          <input type="checkbox" id="chk-hover" onchange="api().set_hover(this.checked)" />
+        </label>
+        <label class="set-row" style="cursor:pointer;">
+          <span data-i="sDebug">Show OCR Scan Debug Info</span>
+          <input type="checkbox" id="chk-debug" onchange="api().set_scan_debug(this.checked)" />
+        </label>
+        <div class="set-row" style="margin-top:4px;">
+          <button class="btn btn-sm btn-blurple" onclick="installDesktop(false)" data-i="sCreateLnk">📌 Create Desktop &amp; Start Shortcut</button>
+          <button class="btn btn-sm btn-red" onclick="removeDesktop()" data-i="sRemoveLnk">Remove Shortcuts</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="mbody-updates" class="modal-body" style="display:none;">
+      <div class="set-group" id="upd-info-box"></div>
+      <div id="upd-state-txt" style="font-weight:700; color:var(--cyan);"></div>
+      <div id="upd-cl-box" class="cl-box"></div>
+      <div style="display:flex; gap:7px; flex-wrap:wrap;">
+        <button id="btn-upd-chk" class="btn btn-sm btn-blurple" onclick="checkUpdNow()" data-i="updCheck">Check Now</button>
+        <button id="btn-upd-inst" class="btn btn-sm btn-green" style="display:none;" onclick="api().apply_update_now()" data-i="updInstall">Install &amp; Restart</button>
+        <button id="btn-upd-rb" class="btn btn-sm btn-ghost" style="display:none;" onclick="rollbackVer()" data-i="updRollback">Rollback</button>
+        <button id="btn-upd-gh" class="btn btn-sm btn-ghost" onclick="openGhRel()">GitHub Releases</button>
+        <button id="btn-upd-log" class="btn btn-sm btn-ghost" style="display:none;" onclick="api().open_crash_log()">Crash Log</button>
+      </div>
+    </div>
+
+    <div id="mbody-guide" class="modal-body" style="display:none;">
+      <div class="set-group">
+        <div style="font-weight:800; color:var(--gold);">1. ✂ Snip Any Card (Alt+Q)</div>
+        <div style="font-size:12px; color:var(--muted);">Works in Roblox and Discord. Reads stats, 0–5★ potential, and detects Caustic / Hard / Soft / Swirled waxes automatically.</div>
+      </div>
+      <div class="set-group">
+        <div style="font-weight:800; color:var(--purple);">2. 🟣 1/5 Caustic Gamble EV</div>
+        <div style="font-size:12px; color:var(--muted);">When a beequip survives 1 Caustic Wax (25% chance) with 4 open slots left, players overpay for Swirled Wax re-roll potential. Click any wax slot to test different combos!</div>
+      </div>
+      <div class="set-group">
+        <div style="font-weight:800; color:var(--cyan);">3. 📈 Live Market Prices</div>
+        <div style="font-size:12px; color:var(--muted);">Live overrides sync automatically from GitHub every 20 min alongside the full community Value Sheet. Check the Market Watch tab for recent price drops &amp; spikes.</div>
+      </div>
+      <div class="set-group">
+        <div style="font-weight:800; color:var(--green);">4. 📋 Paste &amp; Copy for Discord</div>
+        <div style="font-size:12px; color:var(--muted);">Press Ctrl+V to scan a copied image or Discord text (e.g. "1/5 caustic smiley"). Use "📋 Copy" to paste a clean formatted valuation back into Discord.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const I18N = {
+  en: {
+    onTop:"On Top", mini:"Mini", installPrompt:"📌 Pin BSS Value Inspector to your Desktop & Start Menu?",
+    installBtn:"Install & Pin", updNow:"Now", updDetails:"Details", updLater:"Later",
+    candTitle:"Similar matches — click to switch:", welcomeTitle:"Ready to inspect values",
+    welcomeSub:"Pick any method below — works in Roblox, Discord & BSSTRADES",
+    obSnipD:"Drag over any card in Roblox or Discord", obPasteT:"Paste (Ctrl+V)",
+    obPasteD:"Screenshot or text like \"1/5 caustic smiley\"", obSearchT:"Instant Search",
+    obSearchD:"Type any beequip, sticker or voucher", quickTry:"Popular items",
+    btnGive:"+ Give", btnGet:"+ Get", btnCopy:"📋 Copy", btnTable:"📊 Table ▾", btnTableHide:"📊 Table ▴",
+    lblPot:"Potential", lblWaxes:"Waxes", lblSlots:"Click slot", preUnw:"0/5 Unwaxed", pre1c:"🟣 1/5 Caustic", pre5:"5/5 Waxed",
+    lblVariant:"Variant", lblCond:"Condition", lblStat:"Stat / %", lblUnwStat:"0/5 Stat",
+    recentHdr:"Recent Items", clear:"Clear", tradeEmpty:"Add items via \"+ Give\" / \"+ Get\" in Inspector",
+    btnCopyTrade:"📋 Copy Trade", reset:"Reset", tradeGive:"YOU GIVE", tradeGet:"YOU GET",
+    mwTitle:"Live Market Watch", mwSync:"↻ Sync Live", logWait:"Click any sticker in Roblox…",
+    robloxProf:"Roblox Profile", logHist:"Sticker History",
+    mSettings:"⚙ Settings", mUpdates:"🔄 Updates", mGuide:"❓ Guide",
+    sAppearance:"Appearance & Language", sLang:"Language", sTheme:"Theme", sHotkeys:"Global Hotkeys",
+    sSnipHk:"✂ Snip Region", sScanHk:"⚡ Quick Scan", hkHint:"Click a button, then press a new combo",
+    sOptions:"Scanning & Desktop Shortcut", sHover:"Auto Hover Scan (point at card)", sDebug:"Show OCR Scan Debug Info",
+    sCreateLnk:"📌 Create Desktop & Start Shortcut", sRemoveLnk:"Remove Shortcuts",
+    updCheck:"Check Now", updInstall:"Install & Restart", updRollback:"Rollback",
+    searchPh:"Search any sticker, beequip, voucher…",
+    mwEmpty:"No custom live overrides right now — all items are tracking the Value Sheet.",
+  },
+  ru: {
+    onTop:"Поверх", mini:"Мини", installPrompt:"📌 Установить и создать ярлык на Рабочем столе и в Пуск?",
+    installBtn:"Установить", updNow:"Сейчас", updDetails:"Детали", updLater:"Отложить",
+    candTitle:"Похожие варианты — нажмите для выбора:", welcomeTitle:"Готов к оценке предметов",
+    welcomeSub:"Выберите способ ниже — работает в Roblox, Discord и BSSTRADES",
+    obSnipD:"Обведите любую карточку в Roblox или Discord", obPasteT:"Вставить (Ctrl+V)",
+    obPasteD:"Скриншот или текст вроде «1/5 caustic smiley»", obSearchT:"Быстрый поиск",
+    obSearchD:"Введите название биквипа, стикера или ваучера", quickTry:"Популярные предметы",
+    btnGive:"+ Отдаю", btnGet:"+ Получаю", btnCopy:"📋 Копировать", btnTable:"📊 Таблица ▾", btnTableHide:"📊 Таблица ▴",
+    lblPot:"Звёзды", lblWaxes:"Воски", lblSlots:"Клик по слоту", preUnw:"0/5 Без воска", pre1c:"🟣 1/5 Caustic", pre5:"5/5 С воском",
+    lblVariant:"Вариант", lblCond:"Условие", lblStat:"Стат / %", lblUnwStat:"Стат 0/5",
+    recentHdr:"Недавние предметы", clear:"Очистить", tradeEmpty:"Добавляйте предметы кнопками «+ Отдаю» / «+ Получаю»",
+    btnCopyTrade:"📋 Копировать трейд", reset:"Сброс", tradeGive:"ОТДАЮ", tradeGet:"ПОЛУЧАЮ",
+    mwTitle:"Живой рынок (Market Watch)", mwSync:"↻ Обновить", logWait:"Кликните стикер в Roblox…",
+    robloxProf:"Профиль Roblox", logHist:"История стикеров",
+    mSettings:"⚙ Настройки", mUpdates:"🔄 Обновления", mGuide:"❓ Гайд",
+    sAppearance:"Оформление и язык", sLang:"Язык", sTheme:"Тема", sHotkeys:"Горячие клавиши",
+    sSnipHk:"✂ Рамка (скриншот)", sScanHk:"⚡ Быстрый скан", hkHint:"Нажмите кнопку, затем новое сочетание",
+    sOptions:"Сканирование и ярлык", sHover:"Авто-скан при наведении", sDebug:"Показывать отладку OCR",
+    sCreateLnk:"📌 Создать ярлык на Рабочем столе", sRemoveLnk:"Удалить ярлыки",
+    updCheck:"Проверить сейчас", updInstall:"Установить и перезапустить", updRollback:"Откатить",
+    searchPh:"Поиск стикера, биквипа, ваучера…",
+    mwEmpty:"Сейчас активных ручных правок цен нет — все цены берутся из основной таблицы.",
+  }
+};
+
+const WAX_ORDER = ["", "caustic", "hard", "soft", "swirled"];
+const WAX_LABELS = { "": "+ Empty", caustic: "🟣 Caustic", hard: "🟠 Hard", soft: "🟡 Soft", swirled: "🔵 Swirl", other: "🟢 Wax" };
+
+let S = {
+  lang: "en", theme: "phoenix", onTop: true, dbCount: 0, iconsCount: 0, liveCount: 0,
+  ocrMode: "Windows OCR", snipHk: {mod:1, vk:81, label:"Alt+Q"}, scanHk: {mod:1, vk:88, label:"Alt+X"},
+  curItem: null, recent: [], trade: null, marketWatch: null, stickerLog: [], selLog: null,
+  updInfo: null, updTimer: null, updSec: 0, updateCfg: {}, canRollback: false, backupVer: "",
+  hasCrashLog: false, rawOpen: false, recordingHk: null, sugItems: [], sugIdx: -1,
+};
+
+function api() { return window.pywebview.api; }
+function t(k) { return (I18N[S.lang] && I18N[S.lang][k]) || I18N.en[k] || k; }
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m])); }
+
+let toastTimer = null;
+function showToast(msg, kind="info") {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.className = "toast show " + kind;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+function applyI18n() {
+  document.querySelectorAll("[data-i]").forEach(el => {
+    const k = el.getAttribute("data-i");
+    if (k === "btnTable" && S.rawOpen) el.textContent = t("btnTableHide");
+    else el.textContent = t(k);
+  });
+  document.getElementById("search-input").placeholder = t("searchPh");
+  document.getElementById("rail-lang").textContent = S.lang.toUpperCase();
+  document.getElementById("lang-en").classList.toggle("active", S.lang === "en");
+  document.getElementById("lang-ru").classList.toggle("active", S.lang === "ru");
+  updateHotkeyButtons();
+  updateStatusBar();
+}
+
+function updateHotkeyButtons() {
+  const sl = S.snipHk.label, cl = S.scanHk.label;
+  document.getElementById("btn-snip").textContent = (S.lang === "en" ? `✂ Snip (${sl})` : `✂ Рамка (${sl})`);
+  document.getElementById("btn-scan").textContent = (S.lang === "en" ? `⚡ Scan (${cl})` : `⚡ Скан (${cl})`);
+  document.getElementById("ob-snip-t").textContent = (S.lang === "en" ? `Snip Card (${sl})` : `Рамка (${sl})`);
+  document.getElementById("mini-snip").textContent = `✂ ${sl}`;
+  document.getElementById("hk-snip-btn").textContent = sl;
+  document.getElementById("hk-scan-btn").textContent = cl;
+}
+
+function updateStatusBar(customLeft) {
+  if (customLeft) {
+    document.getElementById("status-left").textContent = customLeft;
+  } else {
+    document.getElementById("status-left").textContent =
+      `DB: ${S.dbCount}  •  Icons: ${S.iconsCount}` + (S.liveCount ? `  •  Live: ${S.liveCount}` : "");
+  }
+  document.getElementById("status-right").textContent = `${S.ocrMode}  •  ${S.snipHk.label} / ${S.scanHk.label}`;
+}
+
+function switchTab(tab) {
+  ["inspector","trade","market","log"].forEach(k => {
+    document.getElementById("view-" + k).classList.toggle("active", k === tab);
+    document.getElementById("rail-" + k).classList.toggle("active", k === tab);
+  });
+  if (tab === "log") document.getElementById("badge-log").classList.remove("show");
+  if (tab === "market") renderMarketWatch();
+}
+
+async function toggleOnTop() {
+  S.onTop = await api().set_on_top(!S.onTop);
+  document.getElementById("btn-ontop").classList.toggle("active", S.onTop);
+}
+async function toggleMini(on) {
+  await api().set_mini_mode(on);
+  document.body.classList.toggle("mini-mode", on);
+}
+async function toggleLang() { await setLang(S.lang === "en" ? "ru" : "en"); }
+async function setLang(l) {
+  S.lang = await api().set_language(l);
+  applyI18n();
+  if (S.trade) renderTrade(S.trade);
+}
+async function setTheme(tid) {
+  S.theme = await api().set_theme(tid);
+  document.body.setAttribute("data-theme", S.theme);
+  document.querySelectorAll("#theme-dots .t-dot").forEach(b => b.classList.toggle("active", b.dataset.t === S.theme));
+}
+
+/* ── Search & Autocomplete ── */
+const searchInp = document.getElementById("search-input");
+const sugPop = document.getElementById("suggest-pop");
+let searchTimer = null;
+
+searchInp.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(async () => {
+    const q = searchInp.value.trim();
+    if (!q) { sugPop.classList.remove("open"); return; }
+    S.sugItems = await api().search_items(q);
+    S.sugIdx = S.sugItems.length ? 0 : -1;
+    renderSuggest();
+  }, 80);
+});
+searchInp.addEventListener("keydown", async (e) => {
+  if (!sugPop.classList.contains("open")) {
+    if (e.key === "Enter" && searchInp.value.trim()) {
+      S.sugItems = await api().search_items(searchInp.value.trim());
+      if (S.sugItems.length) pickSuggest(0);
+    }
+    return;
+  }
+  if (e.key === "ArrowDown") { e.preventDefault(); S.sugIdx = Math.min(S.sugItems.length - 1, S.sugIdx + 1); renderSuggest(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); S.sugIdx = Math.max(0, S.sugIdx - 1); renderSuggest(); }
+  else if (e.key === "Enter") { e.preventDefault(); if (S.sugIdx >= 0) pickSuggest(S.sugIdx); }
+  else if (e.key === "Escape") { sugPop.classList.remove("open"); }
+});
+document.addEventListener("click", (e) => { if (!e.target.closest(".search-wrap")) sugPop.classList.remove("open"); });
+
+function renderSuggest() {
+  if (!S.sugItems.length) { sugPop.classList.remove("open"); return; }
+  sugPop.innerHTML = S.sugItems.map((it, i) => `
+    <div class="sug-row ${i === S.sugIdx ? 'sel' : ''}" onclick="pickSuggest(${i})">
+      ${it.icon ? `<img class="sug-ico" src="${esc(it.icon)}" />` : `<div class="sug-ico" style="display:grid;place-items:center;">🐝</div>`}
+      <span class="sug-name">${esc(it.name)}</span>
+      <span class="sug-cat">${esc(it.category)}</span>
+      <span class="sug-pr">${esc(it.price)}</span>
+    </div>`).join("");
+  sugPop.classList.add("open");
+}
+async function pickSuggest(idx) {
+  const it = S.sugItems[idx];
+  if (!it) return;
+  sugPop.classList.remove("open");
+  searchInp.value = "";
+  await api().select_item(it.key, "Search");
+}
+
+function renderQuickItems(list) {
+  const box = document.getElementById("quick-chips");
+  box.innerHTML = (list || []).map(it => `
+    <button class="chip" onclick="api().select_item('${esc(it.key)}','Quick')">
+      ${it.icon ? `<img src="${esc(it.icon)}" />` : ""}
+      <span>${esc(it.name)}</span>
+    </button>`).join("");
+}
+
+/* ── Render Hero Card & Beequip Controls ── */
+function renderItem(d) {
+  if (!d) return;
+  S.curItem = d;
+  document.getElementById("welcome-box").style.display = "none";
+  const card = document.getElementById("hero-card");
+  card.style.display = "flex";
+  if (d.recent) { S.recent = d.recent; renderRecent(); }
+
+  // Candidate strip
+  const cs = document.getElementById("cand-strip");
+  if (d.candidates && d.candidates.length > 1) {
+    cs.classList.add("show");
+    document.getElementById("cand-chips").innerHTML = d.candidates.map(c => `
+      <button class="chip" onclick="api().select_item('${esc(c.key)}','Candidate')">
+        ${c.icon ? `<img src="${esc(c.icon)}" />` : ""}
+        <span>${esc(c.name)}</span>
+      </button>`).join("");
+  } else {
+    cs.classList.remove("show");
+  }
+
+  // Thumb & Title
+  const thumb = document.getElementById("hero-thumb");
+  thumb.innerHTML = d.icon ? `<img src="${esc(d.icon)}" onerror="this.remove()" />` : `<span class="fallback-ico">🐝</span>`;
+  document.getElementById("hero-name").textContent = d.name;
+
+  // Mini overlay sync
+  const miniIco = document.getElementById("mini-ico");
+  if (d.icon) { miniIco.src = d.icon; miniIco.style.display = "block"; }
+  else { miniIco.style.display = "none"; }
+
+  const bqCard = document.getElementById("bq-card");
+  const evCard = document.getElementById("ev-card");
+  const btnTbl = document.getElementById("btn-raw-tbl");
+  const rawWrap = document.getElementById("raw-tbl-wrap");
+
+  if (d.type === "beequip") {
+    const ev = d.eval, st = d.state;
+    const tier = (ev.wax_ev ? "PURPLE" : (ev.turp_better ? "GREEN" : ev.color_key));
+    card.className = "embed-card tier-" + tier;
+
+    const cCnt = st.wax_slots.filter(x => x === "caustic").length;
+    const stars = "★".repeat(st.pot) + "☆".repeat(5 - st.pot);
+    let tagsHtml = `<span class="tag">${esc(d.category)}</span><span class="tag">${esc(d.source)}</span>`;
+    tagsHtml += `<span class="tag gold">${stars}</span>`;
+    tagsHtml += `<span class="tag ${cCnt ? 'purple' : ''}">${st.waxes_num}/5${cCnt ? ` (${cCnt}C)` : ''}</span>`;
+    document.getElementById("hero-tags").innerHTML = tagsHtml;
+
+    document.getElementById("t1-lbl").textContent = ev.stat_title;
+    const t1v = document.getElementById("t1-val");
+    t1v.textContent = ev.stat_price_str;
+    t1v.className = "tile-val c-" + ev.stat_color_key;
+    document.getElementById("t1-sub").textContent = "";
+
+    const t2Box = document.getElementById("t2-box");
+    document.getElementById("dem-bar").style.display = "none";
+    if (ev.show_turp) {
+      document.getElementById("tiles-row").className = "tiles-row";
+      t2Box.style.display = "flex";
+      t2Box.className = "val-tile" + (ev.turp_better ? " turp-win" : "");
+      document.getElementById("t2-lbl").textContent = ev.turp_title;
+      const t2v = document.getElementById("t2-val");
+      t2v.textContent = ev.turp_price_str;
+      t2v.className = "tile-val sm c-" + ev.turp_color_key;
+      document.getElementById("t2-sub").textContent = `Turp cost: ${d.turp_cost}s`;
+    } else {
+      document.getElementById("tiles-row").className = "tiles-row single";
+      t2Box.style.display = "none";
+    }
+
+    // Purple Caustic Gamble EV card
+    if (ev.wax_ev) {
+      evCard.classList.add("show");
+      document.getElementById("ev-badge").textContent = ev.wax_ev.badge;
+      document.getElementById("ev-price").textContent = ev.wax_ev.ev_str;
+      document.getElementById("ev-fill").style.width = Math.max(8, Math.min(100, ev.wax_ev.hit_pct || 0)) + "%";
+      document.getElementById("ev-detail").textContent = ev.wax_ev.detail;
+    } else {
+      evCard.classList.remove("show");
+    }
+
+    document.getElementById("why-main").textContent = ev.why;
+    const exParts = [ev.extra];
+    if (d.extra_warn) exParts.push(d.extra_warn);
+    else if (d.ocr_tags && d.ocr_tags.length) exParts.push("OCR: " + d.ocr_tags.join(" • "));
+    if (d.debug_txt) exParts.push("[DEBUG] " + d.debug_txt);
+    document.getElementById("why-extra").textContent = exParts.filter(Boolean).join("\n");
+
+    btnTbl.style.display = "inline-flex";
+    renderRawTable(d.raw_rows || []);
+    rawWrap.classList.toggle("show", S.rawOpen);
+
+    // Beequip Configurator
+    bqCard.classList.add("show");
+    const reqBar = document.getElementById("req-bar");
+    if (d.req_rule_text) {
+      reqBar.classList.add("show");
+      document.getElementById("req-txt").textContent = d.req_rule_text;
+      document.getElementById("req-chk").checked = !!st.req_ab;
+    } else {
+      reqBar.classList.remove("show");
+    }
+
+    // Interactive 5 Gold Stars
+    const sb = document.getElementById("star-bar");
+    let sh = `<button class="star-zero ${st.pot===0?'active':''}" onclick="setPot(0)">0★</button>`;
+    for (let p = 1; p <= 5; p++) {
+      sh += `<button class="star-btn ${p <= st.pot ? 'lit' : ''}" onclick="setPot(${p})">★</button>`;
+    }
+    sh += `<span class="pot-readout">${st.pot}/5★</span>`;
+    sb.innerHTML = sh;
+
+    // Presets
+    document.getElementById("pre-unw").className = "preset-pill" + (st.wax_mode === "unwaxed" ? " active" : "");
+    document.getElementById("pre-1c").className = "preset-pill" + (st.wax_mode === "partial" ? " active caustic" : "");
+    document.getElementById("pre-5").className = "preset-pill" + (st.wax_mode === "waxed" ? " active" : "");
+
+    // 5 Wax Slots
+    const ws = document.getElementById("wax-slots");
+    ws.innerHTML = st.wax_slots.map((wt, i) => `
+      <button class="wax-slot ${wt ? 'w-' + wt : ''}" onclick="cycleSlot(${i})" oncontextmenu="clearSlot(event,${i})" title="Left-click: cycle • Right-click: clear">
+        ${esc(WAX_LABELS[wt] || WAX_LABELS.other)}
+      </button>`).join("");
+
+    // Stat dropdowns
+    const isUnw = (st.wax_mode === "unwaxed");
+    fillSelect("row-sub", "sel-sub", !isUnw && d.sub_opts.length > 1 ? d.sub_opts : [], st.sub);
+    fillSelect("row-cond", "sel-row", !isUnw && d.row_opts.length > 1 ? d.row_opts : [], st.row);
+    fillSelect("row-stat", "sel-col", !isUnw && d.col_opts.length > 1 ? d.col_opts : [], st.col);
+    fillSelect("row-unw", "sel-unw", isUnw && d.unw_opts.length > 0 ? d.unw_opts : [], st.unw_stat);
+
+    document.getElementById("mini-name").textContent = `${d.name} (${st.pot}★)`;
+    document.getElementById("mini-sub").textContent = ev.wax_ev ? ev.wax_ev.badge : ev.why;
+    document.getElementById("mini-price").textContent = ev.mini_price;
+  } else {
+    bqCard.classList.remove("show");
+    evCard.classList.remove("show");
+    btnTbl.style.display = "none";
+    rawWrap.classList.remove("show");
+    S.rawOpen = false;
+
+    const flagged = d.log_meta && (d.log_meta.duped === "true" || d.log_meta.locked === "true");
+    card.className = "embed-card tier-" + (flagged ? "RED" : d.color_key);
+
+    let tagsHtml = `<span class="tag">${esc(d.category)}</span><span class="tag">${esc(d.source)}</span>`;
+    if (d.is_live) tagsHtml += `<span class="tag live">LIVE MARKET</span>`;
+    if (d.trend === "down") tagsHtml += `<span class="tag down">📉 Dropping</span>`;
+    else if (d.trend === "up") tagsHtml += `<span class="tag up">📈 Rising</span>`;
+    if (flagged) tagsHtml += `<span class="tag down">⚠ DUPED / LOCKED</span>`;
+    document.getElementById("hero-tags").innerHTML = tagsHtml;
+
+    document.getElementById("tiles-row").className = "tiles-row";
+    document.getElementById("t1-lbl").textContent = d.is_live ? "LIVE MARKET VALUE" : "VALUE";
+    const t1v = document.getElementById("t1-val");
+    t1v.textContent = d.price_str;
+    t1v.className = "tile-val c-" + d.color_key;
+    document.getElementById("t1-sub").textContent = d.is_live ? `Sheet price: ${d.sheet_price}` : "";
+
+    const t2Box = document.getElementById("t2-box");
+    t2Box.style.display = "flex";
+    t2Box.className = "val-tile";
+    document.getElementById("t2-lbl").textContent = S.lang === "en" ? "DEMAND" : "СПРОС";
+    const t2v = document.getElementById("t2-val");
+    t2v.textContent = d.demand_text || "—";
+    t2v.className = "tile-val sm c-" + (d.demand_color || "MUTED");
+    document.getElementById("t2-sub").textContent = "";
+    const dbar = document.getElementById("dem-bar");
+    if (d.demand_num > 0) {
+      dbar.style.display = "block";
+      const df = document.getElementById("dem-fill");
+      df.style.width = Math.min(100, d.demand_num * 10) + "%";
+      df.style.background = d.demand_num >= 7 ? "var(--green)" : (d.demand_num >= 4 ? "var(--gold)" : "var(--red)");
+    } else {
+      dbar.style.display = "none";
+    }
+
+    if (d.log_meta) {
+      const m = d.log_meta;
+      document.getElementById("why-main").textContent = `Creator: ${m.creator} • Trades: ${m.trades}` + (flagged ? " • FLAGGED!" : " • Clean");
+      document.getElementById("why-extra").textContent = `Created: ${m.created} UTC` + (d.live_note ? ` • ${d.live_note}` : "");
+    } else {
+      document.getElementById("why-main").textContent = `${d.category} — ${d.price_str}`;
+      document.getElementById("why-extra").textContent = d.live_note || (S.lang === "en" ? "Click a sticker in Roblox to inspect creator & Duped/Locked flags." : "Кликните стикер в Roblox для проверки создателя и флагов Duped/Locked.");
+    }
+
+    document.getElementById("mini-name").textContent = d.name;
+    document.getElementById("mini-sub").textContent = `${d.category} • ${d.demand_text || ""}`;
+    document.getElementById("mini-price").textContent = d.price_str;
+  }
+}
+
+function fillSelect(rowId, selId, opts, curIdx) {
+  const row = document.getElementById(rowId);
+  const sel = document.getElementById(selId);
+  if (!opts || !opts.length) { row.style.display = "none"; return; }
+  row.style.display = "flex";
+  sel.innerHTML = opts.map((o, i) => `<option value="${i}" ${i === curIdx ? 'selected' : ''}>${esc(o)}</option>`).join("");
+}
+
+function setPot(p) { if (!S.curItem) return; S.curItem.state.pot = p; pushBqState(); }
+function setWaxPreset(pre) {
+  if (!S.curItem) return;
+  if (pre === "unwaxed") S.curItem.state.wax_slots = ["","","","",""];
+  else if (pre === "1caustic") S.curItem.state.wax_slots = ["caustic","","","",""];
+  else S.curItem.state.wax_slots = ["hard","hard","hard","hard","hard"];
+  pushBqState();
+}
+function cycleSlot(i) {
+  if (!S.curItem) return;
+  const cur = S.curItem.state.wax_slots[i] || "";
+  const ni = (WAX_ORDER.indexOf(cur) + 1) % WAX_ORDER.length;
+  S.curItem.state.wax_slots[i] = WAX_ORDER[ni];
+  pushBqState();
+}
+function clearSlot(e, i) {
+  e.preventDefault();
+  if (!S.curItem) return;
+  S.curItem.state.wax_slots[i] = "";
+  pushBqState();
+}
+async function pushBqState() {
+  if (!S.curItem || S.curItem.type !== "beequip") return;
+  const st = S.curItem.state;
+  const sub = document.getElementById("row-sub").style.display !== "none" ? +document.getElementById("sel-sub").value : st.sub;
+  const row = document.getElementById("row-cond").style.display !== "none" ? +document.getElementById("sel-row").value : st.row;
+  const col = document.getElementById("row-stat").style.display !== "none" ? +document.getElementById("sel-col").value : st.col;
+  const unw = document.getElementById("row-unw").style.display !== "none" ? +document.getElementById("sel-unw").value : st.unw_stat;
+  const req = document.getElementById("req-bar").classList.contains("show") ? document.getElementById("req-chk").checked : st.req_ab;
+  await api().update_beequip(st.pot, st.wax_slots, sub, row, col, unw, req);
+}
+
+function toggleRawTbl() {
+  S.rawOpen = !S.rawOpen;
+  document.getElementById("raw-tbl-wrap").classList.toggle("show", S.rawOpen);
+  document.getElementById("btn-raw-tbl").textContent = S.rawOpen ? t("btnTableHide") : t("btnTable");
+}
+function renderRawTable(rows) {
+  const tbl = document.getElementById("raw-tbl");
+  if (!rows.length) { tbl.innerHTML = ""; return; }
+  const hdr = rows[0];
+  let html = "<thead><tr>" + hdr.map(c => `<th>${esc(c)}</th>`).join("") + "</tr></thead><tbody>";
+  for (let i = 1; i < rows.length; i++) {
+    html += "<tr>" + rows[i].map(c => `<td>${esc(c)}</td>`).join("") + "</tr>";
+  }
+  tbl.innerHTML = html + "</tbody>";
+}
+
+function renderRecent() {
+  const box = document.getElementById("recent-list");
+  if (!S.recent.length) {
+    box.innerHTML = `<div style="font-size:11.5px; color:var(--muted); padding:6px;">${S.lang === "en" ? "No recent scans yet." : "Пока нет недавних сканов."}</div>`;
+    return;
+  }
+  box.innerHTML = S.recent.map((r, i) => `
+    <div class="rec-row" onclick="api().select_recent(${i})">
+      ${r.icon ? `<img src="${esc(r.icon)}" />` : ""}
+      <span class="rec-name">${esc(r.name)}</span>
+      <span class="rec-info">${esc(r.info)}</span>
+      <span class="rec-pr">${esc(r.price)}</span>
+      <button class="rec-del" onclick="event.stopPropagation(); delRecent(${i})">✕</button>
+    </div>`).join("");
+}
+async function delRecent(i) { S.recent = await api().delete_recent(i); renderRecent(); }
+async function clearRecent() { S.recent = await api().clear_recent(); renderRecent(); }
+async function copyDiscord() {
+  if (await api().copy_for_discord()) showToast(S.lang === "en" ? "Copied for Discord!" : "Скопировано для Discord!", "success");
+}
+
+/* ── Trade Calc ── */
+async function addTrade(side) {
+  S.trade = await api().add_to_trade(side);
+  renderTrade(S.trade);
+  showToast(side === "give" ? (S.lang === "en" ? "Added to Give" : "Добавлено в Отдаю") : (S.lang === "en" ? "Added to Get" : "Добавлено в Получаю"), "success");
+}
+async function rmTrade(side, i) { S.trade = await api().remove_trade_item(side, i); renderTrade(S.trade); }
+async function clearTrade() { S.trade = await api().clear_trade(); renderTrade(S.trade); }
+async function copyTrade() { if (await api().copy_trade_summary()) showToast("Trade copied!", "success"); }
+
+function renderTrade(tr) {
+  if (!tr) return;
+  const v = document.getElementById("trade-verdict");
+  v.textContent = tr.verdict_text || t("tradeEmpty");
+  v.className = "trade-verdict " + (tr.verdict_kind || "");
+  document.getElementById("bal-marker").style.left = (tr.balance_pct ?? 50) + "%";
+  document.getElementById("give-sum").textContent = tr.give_sum;
+  document.getElementById("get-sum").textContent = tr.get_sum;
+
+  const bdg = document.getElementById("badge-trade");
+  const tot = tr.give.length + tr.get.length;
+  bdg.textContent = `${tr.give.length}v${tr.get.length}`;
+  bdg.classList.toggle("show", tot > 0);
+
+  const mk = (arr, side) => arr.map((x, i) => `
+    <div class="rec-row">
+      ${x.icon ? `<img src="${esc(x.icon)}" />` : ""}
+      <span class="rec-name">${esc(x.name)}</span>
+      <span class="rec-pr">${esc(x.disp)}</span>
+      <button class="rec-del" onclick="rmTrade('${side}',${i})">✕</button>
+    </div>`).join("") || `<div style="font-size:11px; color:var(--muted); padding:6px;">—</div>`;
+  document.getElementById("give-list").innerHTML = mk(tr.give, "give");
+  document.getElementById("get-list").innerHTML = mk(tr.get, "get");
+}
+
+/* ── Market Watch ── */
+function renderMarketWatch() {
+  const mw = S.marketWatch || { items: [], turp_cost: 2.5, updated_at: "" };
+  document.getElementById("mw-sub").textContent =
+    `Turpentine: ${mw.turp_cost} signs  •  ${mw.updated_at ? "Updated: " + mw.updated_at.slice(0,16).replace("T"," ") + " UTC" : "GitHub prices_live.json"}`;
+  const bdg = document.getElementById("badge-market");
+  bdg.textContent = mw.items.length;
+  bdg.classList.toggle("show", mw.items.length > 0);
+  const box = document.getElementById("mw-list");
+  if (!mw.items.length) {
+    box.innerHTML = `<div class="sec-card" style="color:var(--muted); font-size:12px;">${esc(t("mwEmpty"))}</div>`;
+    return;
+  }
+  box.innerHTML = mw.items.map(it => `
+    <div class="mw-card" onclick="switchTab('inspector'); api().select_item('${esc(it.key)}','Market Watch')">
+      ${it.icon ? `<img src="${esc(it.icon)}" />` : `<div style="width:32px;text-align:center;font-size:20px;">🐝</div>`}
+      <div style="flex:1; min-width:0;">
+        <div style="font-weight:700;">${esc(it.name)}</div>
+        <div style="font-size:11px; color:var(--muted);">${esc(it.note || it.category)}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-weight:800; color:${it.trend==='down'?'#f87171':(it.trend==='up'?'#4ade80':'var(--gold)')};">${esc(it.live_price)}</div>
+        <div style="font-size:10px; color:var(--muted);">Sheet: ${esc(it.sheet_price)}</div>
+      </div>
+    </div>`).join("");
+}
+
+/* ── Sticker Log ── */
+function renderStickerLog() {
+  const tbl = document.getElementById("log-tbl");
+  const hist = S.stickerLog || [];
+  let html = "<thead><tr><th>Sticker</th><th>Creator</th><th>Trades</th><th>Duped</th><th>Locked</th><th>Created</th></tr></thead><tbody>";
+  hist.forEach((m, i) => {
+    const fl = (m.duped === "true" || m.locked === "true");
+    html += `<tr style="cursor:pointer;${fl?'color:#fca5a5;':''}" onclick="selectLogEntry(${i})">
+      <td><b>${esc(m.sticker_name)}</b></td><td>${esc(m.creator)}</td><td>${esc(m.trades)}</td>
+      <td>${esc(m.duped)}</td><td>${esc(m.locked)}</td><td>${esc(m.created)}</td></tr>`;
+  });
+  tbl.innerHTML = html + "</tbody>";
+  if (S.selLog) showLogCard(S.selLog);
+}
+function selectLogEntry(i) { S.selLog = S.stickerLog[i]; showLogCard(S.selLog); }
+function showLogCard(m) {
+  if (!m) return;
+  document.getElementById("log-sel-name").textContent = `${m.sticker_name} (#${m.number})`;
+  const fields = [
+    ["Creator", m.creator], ["Display", m.display], ["Creator ID", m.creator_id],
+    ["Trades", m.trades], ["Duped", m.duped], ["Locked", m.locked],
+  ];
+  document.getElementById("log-kv-grid").innerHTML = fields.map(([k,v]) => `
+    <div class="log-kv"><div class="log-k">${esc(k)}</div>
+    <div class="log-v selectable" style="${(k==='Duped'||k==='Locked')&&v==='true'?'color:var(--red);':''}">${esc(v)}</div></div>`).join("");
+}
+function openSelRoblox() { if (S.selLog && S.selLog.creator_id) api().open_roblox_profile(S.selLog.creator_id); }
+async function exportLogCsv() {
+  const r = await api().export_sticker_csv();
+  showToast(r.ok ? "Exported CSV to Desktop!" : (r.msg || "Empty"), r.ok ? "success" : "warn");
+}
+async function clearLog() { S.stickerLog = await api().clear_sticker_log(); S.selLog = null; renderStickerLog(); }
+
+/* ── Desktop Shortcut Installer ── */
+async function installDesktop(relaunch=true) {
+  const r = await api().install_shortcuts(true, true, relaunch);
+  document.getElementById("install-banner").classList.remove("show");
+  showToast(r.relaunching ? "Installed! Launching from Desktop app…" : "Desktop & Start Menu shortcuts created!", "success");
+}
+async function dismissInstall() {
+  await api().dismiss_install_banner();
+  document.getElementById("install-banner").classList.remove("show");
+}
+async function removeDesktop() {
+  await api().remove_shortcuts();
+  showToast("Shortcuts removed", "info");
+}
+
+/* ── Settings, Guide, Hotkeys & Update Center ── */
+function openSettings(tab="settings") {
+  document.getElementById("modal-bg").classList.add("open");
+  switchModalTab(tab);
+  renderUpdateModal();
+}
+function openGuide() { openSettings("guide"); }
+function closeModal() { document.getElementById("modal-bg").classList.remove("open"); S.recordingHk = null; }
+function switchModalTab(tab) {
+  ["settings","updates","guide"].forEach(k => {
+    document.getElementById("mtab-" + k).classList.toggle("active", k === tab);
+    document.getElementById("mbody-" + k).style.display = (k === tab) ? "flex" : "none";
+  });
+}
+
+function recordHotkey(which) {
+  S.recordingHk = which;
+  document.getElementById(which === "snip" ? "hk-snip-btn" : "hk-scan-btn").textContent = "Press keys…";
+}
+document.addEventListener("keydown", async (e) => {
+  if (S.recordingHk) {
+    e.preventDefault();
+    if ([16,17,18,91,92].includes(e.keyCode)) return;
+    let mod = 0;
+    if (e.ctrlKey) mod |= 2;
+    if (e.altKey) mod |= 1;
+    if (e.shiftKey) mod |= 4;
+    if (mod === 0 && !(e.keyCode >= 112 && e.keyCode <= 123)) { showToast("Use Alt, Ctrl, or Shift with letters!", "warn"); return; }
+    const target = S.recordingHk; S.recordingHk = null;
+    const ns = target === "snip" ? {mod, vk: e.keyCode} : S.snipHk;
+    const nc = target === "scan" ? {mod, vk: e.keyCode} : S.scanHk;
+    const res = await api().save_hotkeys(ns.mod, ns.vk, nc.mod, nc.vk);
+    S.snipHk = res.snip_hotkey; S.scanHk = res.scan_hotkey;
+    updateHotkeyButtons(); updateStatusBar();
+    showToast("Hotkeys saved!", "success");
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && document.activeElement !== searchInp) {
+    e.preventDefault();
+    api().scan_clipboard();
+  }
+});
+async function resetHotkeys() {
+  const res = await api().reset_hotkeys();
+  S.snipHk = res.snip_hotkey; S.scanHk = res.scan_hotkey;
+  updateHotkeyButtons(); updateStatusBar();
+  showToast("Hotkeys reset (Alt+Q / Alt+X)", "info");
+}
+
+function renderUpdateModal(res) {
+  const info = res || S.updInfo;
+  const cfg = S.updateCfg || {};
+  document.getElementById("upd-info-box").innerHTML = `
+    <div class="set-row"><span>Version</span><b>v${esc(S.appVer || '16.0')} (Launcher v${esc(S.launcherVer || '3.0')})</b></div>
+    <div class="set-row"><span>GitHub Channel</span><b>${esc(cfg.github_repo || 'Not set')}</b></div>
+    <div class="set-row"><span>Google Drive Backup</span><b>${cfg.fallback_link ? 'Connected' : 'Not set'}</b></div>`;
+  document.getElementById("btn-upd-rb").style.display = S.canRollback ? "inline-flex" : "none";
+  document.getElementById("btn-upd-log").style.display = S.hasCrashLog ? "inline-flex" : "none";
+  const st = document.getElementById("upd-state-txt");
+  const cl = document.getElementById("upd-cl-box");
+  const bi = document.getElementById("btn-upd-inst");
+  if (info && ["core","exe","exe_manual"].includes(info.kind)) {
+    st.textContent = `Update ${info.kind==='exe'?'.exe ':''}v${info.version} ready (${info.source}${info.sha256_verified?' • SHA-256 ✓':''})`;
+    bi.style.display = "inline-flex";
+    cl.innerHTML = (info.changelog || []).map(x => `<div>✦ ${esc(x)}</div>`).join("") || "No release notes.";
+  } else if (info && info.kind === "up_to_date") {
+    st.textContent = `Up to date — v${S.appVer} (${info.source})`;
+    bi.style.display = "none";
+    cl.innerHTML = (info.changelog || []).map(x => `<div>✦ ${esc(x)}</div>`).join("") || "You have the latest version.";
+  } else if (info && info.kind === "error") {
+    st.textContent = `Check failed: ${info.source || 'offline'}`;
+    bi.style.display = "none";
+  } else {
+    st.textContent = "Click 'Check Now' to check GitHub & Google Drive.";
+    bi.style.display = "none";
+    cl.innerHTML = "<div>✦ Automatic background checks run every 2 hours with SHA-256 verification.</div>";
+  }
+}
+function checkUpdNow() {
+  document.getElementById("btn-upd-chk").textContent = "Checking…";
+  api().check_updates_now();
+}
+function openGhRel() {
+  if (S.updateCfg && S.updateCfg.github_repo) api().open_url(`https://github.com/${S.updateCfg.github_repo}/releases`);
+}
+async function rollbackVer() {
+  if (confirm("Rollback to the previous working version and restart?")) await api().rollback_version();
+}
+
+function showUpdateCountdown(info) {
+  S.updInfo = info;
+  const vp = document.getElementById("ver-pill");
+  vp.textContent = `⬆ v${info.version}`;
+  vp.classList.add("has-upd");
+  const bar = document.getElementById("update-banner");
+  bar.classList.add("show");
+  if (info.kind === "exe_manual") {
+    document.getElementById("update-banner-txt").textContent = `New .exe v${info.version} available — click Details`;
+    return;
+  }
+  S.updSec = 5;
+  clearInterval(S.updTimer);
+  const tick = () => {
+    if (S.updSec <= 0) { clearInterval(S.updTimer); api().apply_update_now(); return; }
+    document.getElementById("update-banner-txt").textContent =
+      `Update ${info.kind==='exe'?'.exe ':''}v${info.version} ready — restarting in ${S.updSec}s…`;
+    S.updSec--;
+  };
+  tick();
+  S.updTimer = setInterval(tick, 1000);
+}
+function pauseUpdAndOpen() { clearInterval(S.updTimer); openSettings("updates"); }
+function deferUpd() { clearInterval(S.updTimer); document.getElementById("update-banner").classList.remove("show"); api().defer_update(); }
+
+/* ── Live Events from Python ── */
+window.__onPyEvent = function(ev) {
+  if (!ev) return;
+  const { type, data } = ev;
+  if (type === "item_shown") renderItem(data);
+  else if (type === "status") updateStatusBar(data);
+  else if (type === "toast") showToast(data.msg, data.kind);
+  else if (type === "db_ready") {
+    S.dbCount = data.db_count;
+    renderQuickItems(data.quick_items);
+    updateStatusBar();
+  } else if (type === "refresh_done") {
+    S.dbCount = data.db_count; S.iconsCount = data.icons_count; updateStatusBar();
+  } else if (type === "live_prices_updated") {
+    S.marketWatch = data.market_watch; S.liveCount = data.live_count;
+    renderMarketWatch(); updateStatusBar();
+  } else if (type === "sticker_log") {
+    S.stickerLog = data.history; S.selLog = data.entry;
+    renderStickerLog();
+    const bl = document.getElementById("badge-log");
+    bl.textContent = (data.entry.duped === "true" || data.entry.locked === "true") ? "!" : "•";
+    bl.classList.add("show");
+  } else if (type === "update_ready") {
+    showUpdateCountdown(data);
+  } else if (type === "update_manual_result") {
+    document.getElementById("btn-upd-chk").textContent = t("updCheck");
+    renderUpdateModal(data);
+  }
+};
+
+/* ── Boot ── */
+window.addEventListener("pywebviewready", async () => {
+  const init = await api().get_init_state();
+  S.appVer = init.app_version; S.launcherVer = init.launcher_version;
+  S.lang = init.lang || "en"; S.theme = init.theme || "phoenix"; S.onTop = !!init.on_top;
+  S.dbCount = init.db_count; S.iconsCount = init.icons_count; S.liveCount = init.live_count;
+  S.ocrMode = init.ocr_mode; S.snipHk = init.snip_hotkey; S.scanHk = init.scan_hotkey;
+  S.updateCfg = init.update_cfg; S.canRollback = init.can_rollback; S.backupVer = init.backup_version;
+  S.hasCrashLog = init.has_crash_log; S.recent = init.recent || []; S.trade = init.trade;
+  S.marketWatch = init.market_watch; S.stickerLog = init.sticker_log || [];
+
+  document.body.setAttribute("data-theme", S.theme);
+  document.querySelectorAll("#theme-dots .t-dot").forEach(b => b.classList.toggle("active", b.dataset.t === S.theme));
+  document.getElementById("ver-pill").textContent = "v" + S.appVer;
+  document.getElementById("btn-ontop").classList.toggle("active", S.onTop);
+  document.getElementById("chk-hover").checked = !!init.hover;
+  document.getElementById("chk-debug").checked = !!init.scan_debug;
+  if (init.icon_uri) {
+    document.getElementById("app-logo").src = init.icon_uri;
+    document.getElementById("welcome-logo").src = init.icon_uri;
+  }
+  if (init.show_install_banner) document.getElementById("install-banner").classList.add("show");
+  renderQuickItems(init.quick_items);
+  renderRecent();
+  renderTrade(S.trade);
+  renderMarketWatch();
+  renderStickerLog();
+  applyI18n();
+});
+</script>
+</body>
+</html>
+"""
+
+
+def run_best_ui():
+    try:
+        import webview  # noqa: F401
+        PhoenixApp().run()
+        return
+    except Exception:
+        pass
     root = tk.Tk()
     BSSValueInspectorApp(root)
     root.mainloop()
+
+
+if __name__ == "__main__":
+    run_best_ui()

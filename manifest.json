@@ -1,26 +1,27 @@
 {
   "schema_version": 2,
-  "app_version": "15.0",
-  "launcher_version": "2.0",
-  "min_launcher_version": "1.0",
-  "released_at": "2026-12-14T00:39:19Z",
+  "app_version": "16.0",
+  "launcher_version": "3.0",
+  "min_launcher_version": "3.0",
+  "released_at": "2026-12-14T12:00:21Z",
   "changelog": [
-    "Improved 0-5 star Potential detector across Roblox light and Discord dark themes (fixes 5★ misread as 3★)",
-    "Per-slot Wax Type detection (Caustic / Hard / Soft / Swirled) with 5 interactive wax slots",
-    "Probability & Swirl EV calculator for 1/5 Caustic and partial-wax beequips",
-    "Live Market price overrides (prices_live.json) synced every 20 min + dynamic Turpentine cost",
-    "Clean English UI by default with instant EN/RU switcher in Settings & Copy for Discord button"
+    "Brand-new Discord Phoenix desktop UI powered by Windows WebView2 (4 Nitro-style themes, custom frameless titlebar, left icon rail)",
+    "Custom minimalist honeycomb app icon + 1-click Desktop & Start Menu shortcut installer",
+    "Real item icons in Search, Hero Card, Trade Calc, Market Watch & Mini Overlay",
+    "Interactive 5 gold stars, 5 clickable wax slots, and animated Caustic Gamble EV probability bar",
+    "New Market Watch tab for live price drops/spikes + instant Win32 snip overlay",
+    "Launcher v3.0 auto-upgrade support"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "260b534529b729812996f046b644bff3b8aebadb3be7cd2a006c110172b3dec1",
-    "size": 376356,
+    "sha256": "e6e0cdd59e19ef4c7952d8a5c4aa333ce0ff3b706af30882083897b2f45aa528",
+    "size": 538939,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "0860fb830527ac916d09015b44012c5992c4701547470aca2e4482224386e8f7",
-    "size": 12835764,
+    "sha256": "54aa62aafa069dceced329d5b17f320ff27e661a90e5fcd223180f2da1096ecc",
+    "size": 23979597,
     "url": ""
   }
 }
