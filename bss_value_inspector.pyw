@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.2"
+APP_VERSION = "1.3"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -94,7 +94,7 @@ AUTO_CHECK_INTERVAL = 3 * 3600    # Тихая автопроверка даты
 FULL_RESYNC_INTERVAL = 24 * 3600  # Полная пересверка раз в 24 часа (на случай, если дату забыли поменять)
 SHEET_ID = "1s442ZexdU2sBVeZSbAl3c6y3rht7o8MiQhaC0He-YDw"
 HTTP_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-TURP_COST = 2.5
+TURP_COST = 2.0
 
 LOG_DIR = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Roblox", "logs")
 LOG_PATTERN = re.compile(
@@ -379,6 +379,7 @@ LIVE_MARKET = {
     "turp_cost": TURP_COST,
     "wax_ev_config": dict(DEFAULT_WAX_EV_CFG),
     "overrides": {},
+    "unwaxed_overrides": {},
     "caustic_overrides": {},
 }
 
@@ -400,6 +401,11 @@ def apply_live_market_dict(data):
         if isinstance(data.get("overrides"), dict):
             LIVE_MARKET["overrides"] = {
                 norm_compact(k): v for k, v in data["overrides"].items()
+                if isinstance(v, dict) and not str(k).startswith("_")
+            }
+        if isinstance(data.get("unwaxed_overrides"), dict):
+            LIVE_MARKET["unwaxed_overrides"] = {
+                str(k).strip().lower(): v for k, v in data["unwaxed_overrides"].items()
                 if isinstance(v, dict) and not str(k).startswith("_")
             }
         if isinstance(data.get("caustic_overrides"), dict):
@@ -444,6 +450,15 @@ def get_live_override(item_key):
         return LIVE_MARKET.get("overrides", {}).get(norm_compact(item_key))
 
 
+def get_unwaxed_override(item_key, pot):
+    if not item_key:
+        return None
+    k = norm_compact(item_key)
+    with LIVE_MARKET_LOCK:
+        uo = LIVE_MARKET.get("unwaxed_overrides", {})
+        return uo.get(f"{k}:{pot}")
+
+
 def get_caustic_override(item_key, pot):
     if not item_key:
         return None
@@ -455,7 +470,11 @@ def get_caustic_override(item_key, pot):
 
 def get_live_override_count():
     with LIVE_MARKET_LOCK:
-        return len(LIVE_MARKET.get("overrides", {})) + len(LIVE_MARKET.get("caustic_overrides", {}))
+        return (
+            len(LIVE_MARKET.get("overrides", {}))
+            + len(LIVE_MARKET.get("unwaxed_overrides", {}))
+            + len(LIVE_MARKET.get("caustic_overrides", {}))
+        )
 
 
 def fetch_and_save_live_market(cfg):
@@ -4213,8 +4232,26 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         unw_entry = unw_map.get(pot)
 
     unw_lo = unw_hi = turp_lo = turp_hi = None
+    unw_live_note = ""
+    sheet_unw_str = ""
     if unw_entry and unw_entry[1] is not None:
         unw_lo, unw_hi = unw_entry[1], unw_entry[2]
+        sheet_unw_str = pretty_price(unw_entry[0], unw_lo, unw_hi)
+
+    # Проверяем живой рыночный оверрайд для Unwaxed биквипа (автоматически обновляет Unwaxed + Turpentine + Caustic EV!)
+    u_ov = get_unwaxed_override(item["key"], pot)
+    if u_ov and u_ov.get("low") is not None:
+        unw_lo = float(u_ov["low"])
+        unw_hi = float(u_ov.get("high", unw_lo))
+        unw_entry = (fmt_signs(unw_lo, unw_hi), unw_lo, unw_hi)
+        u_note = str(u_ov.get("note") or "")
+        unw_live_note = (
+            f"Live market" + (f" ({u_note})" if u_note else "") + (f" • Sheet: {sheet_unw_str}" if sheet_unw_str else "")
+            if CURRENT_LANG == "en"
+            else f"Живой рынок" + (f" ({u_note})" if u_note else "") + (f" • Таблица: {sheet_unw_str}" if sheet_unw_str else "")
+        )
+
+    if unw_lo is not None:
         turp_lo = max(0.0, round(unw_lo - turp_cost, 2))
         turp_hi = max(0.0, round(unw_hi - turp_cost, 2))
 
@@ -4222,10 +4259,10 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     if wax_mode == "unwaxed":
         stat_suffix = f" • {unw_stat_lbl}" if unw_stat_lbl else ""
         if unw_entry and unw_entry[1] is not None:
-            p_str = pretty_price(unw_entry[0], unw_lo, unw_hi)
+            p_str = fmt_signs(unw_lo, unw_hi) if unw_live_note else pretty_price(unw_entry[0], unw_lo, unw_hi)
             ck = price_color_key(unw_lo, unw_hi)
             return {
-                "stat_title": tr("unwaxed_title"),
+                "stat_title": (tr("unwaxed_title") + (" • LIVE" if unw_live_note else "")),
                 "stat_price_str": p_str, "stat_lo": unw_lo, "stat_hi": unw_hi, "stat_color_key": ck,
                 "show_turp": False, "turp_title": "", "turp_price_str": "",
                 "turp_lo": None, "turp_hi": None, "turp_color_key": "MUTED", "turp_better": False,
@@ -4233,7 +4270,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                 "price_str": p_str, "lo": unw_lo, "hi": unw_hi, "color_key": ck,
                 "mini_price": p_str, "trade_disp": p_str,
                 "why": f"{tr('unwaxed_title')} • {pot}★{stat_suffix}",
-                "extra": "Clean unwaxed beequip ready for waxing." if CURRENT_LANG == "en" else "Чистый предмет под вощение.",
+                "extra": unw_live_note or ("Clean unwaxed beequip ready for waxing." if CURRENT_LANG == "en" else "Чистый предмет под вощение."),
                 "label": f"Unwaxed {pot}★{stat_suffix}"[:34],
             }
         return {
@@ -10558,10 +10595,19 @@ class BSSPhoenixCTkApp:
         P = self.P
         with LIVE_MARKET_LOCK:
             ovs = dict(LIVE_MARKET.get("overrides", {}))
+            uovs = dict(LIVE_MARKET.get("unwaxed_overrides", {}))
             covs = dict(LIVE_MARKET.get("caustic_overrides", {}))
             upd = LIVE_MARKET.get("updated_at", "")
         self.mw_sub_var.set(f"Turpentine: {fmt_num(get_turp_cost())} signs  •  " + (f"Updated: {upd[:16].replace('T',' ')} UTC" if upd else "GitHub prices_live.json"))
         rows = []
+        for uk, uov in uovs.items():
+            parts = uk.split(":")
+            it = self.db.items.get(parts[0])
+            pot_tag = f" {parts[1]}★ Unwaxed" if len(parts) > 1 else " Unwaxed"
+            if it and uov.get("low") is not None:
+                sheet_u = it.get("unwaxed_by_pot", {}).get(int(parts[1])) if (len(parts) > 1 and parts[1].isdigit()) else None
+                sp = sheet_u[0] if sheet_u else "Sheet"
+                rows.append((it, fmt_signs(float(uov["low"]), float(uov.get("high", uov["low"]))), sp, str(uov.get("trend") or "down"), f"{pot_tag.strip()} • {uov.get('note') or 'Live'}"))
         for k, ov in ovs.items():
             it = self.db.items.get(k)
             if it and ov.get("low") is not None:

@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.2",
+  "app_version": "1.3",
   "launcher_version": "4.1",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-14T17:28:24Z",
+  "released_at": "2026-12-14T20:18:55Z",
   "changelog": [
-    "Guaranteed full exit when clicking X (zero leftover processes in Task Manager)"
+    "Market Watch tab now displays all live Cub, Voucher, Sticker & Beequip price shifts"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "7e08af5cdf268789fc6fc02ff3098de3eb9c8708b777158f4612e87fa3337691",
-    "size": 534316,
+    "sha256": "3f8158c5ee1f520067bc952d13fd30893a86c013a36a7387183b49c8643028bb",
+    "size": 536710,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "499f7b2485eabf1a678a82c7fb2896909d4a19e514c2b801e04154a6cfa6e437",
-    "size": 21229946,
+    "sha256": "4082615a18d5eae39680bfebb39d5b44ede2687128ef891e86b5b8963c0e3164",
+    "size": 21230327,
     "url": ""
   }
 }
