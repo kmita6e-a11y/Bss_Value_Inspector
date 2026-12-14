@@ -1,0 +1,358 @@
+# Вечный лаунчер BSS Value Inspector v2.0 (собирается в .exe 1 раз; умеет самообновлять и код, и сам .exe).
+# Внутри нет паролей, токенов и ключей — только публичные настройки источников обновлений (GitHub + резерв Google Диск).
+# При сбое новой версии кода на старте лаунчер пишет crash.log и сам откатывается на прошлую рабочую копию.
+
+import ast
+import base64
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import csv
+import ctypes
+import dataclasses
+from datetime import datetime, timezone
+import decimal
+import difflib
+import email
+import functools
+import glob
+import gzip
+import hashlib
+import hmac
+from html.parser import HTMLParser
+import http.client
+import importlib.util
+import io
+import itertools
+import json
+import logging
+import math
+import mimetypes
+import os
+import pathlib
+import queue
+import re
+import shutil
+import socket
+import sqlite3
+import ssl
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+import traceback
+import typing
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import webbrowser
+import xml.etree.ElementTree as ET
+import zipfile
+import zlib
+
+LAUNCHER_VERSION = "2.0"
+
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+APP_DIR = os.path.dirname(os.path.abspath(sys.executable if IS_FROZEN else __file__))
+BUNDLE_DIR = getattr(sys, "_MEIPASS", APP_DIR)
+
+DATA_DIR = os.path.join(
+    os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
+    "BSS_Value_Inspector",
+)
+try:
+    os.makedirs(DATA_DIR, exist_ok=True)
+except Exception:
+    DATA_DIR = APP_DIR
+
+CORE_PATH = os.path.join(DATA_DIR, "app_core.py")
+BACKUP_PATH = os.path.join(DATA_DIR, "app_core_backup.py")
+UPDATE_META_PATH = os.path.join(DATA_DIR, "update_meta.json")
+STAGING_DIR = os.path.join(DATA_DIR, "staging")
+CRASH_LOG_PATH = os.path.join(DATA_DIR, "crash.log")
+BUNDLED_CORE_PATH = os.path.join(BUNDLE_DIR, "bss_value_inspector.pyw")
+
+
+def _load_embedded_cfg():
+    cfg = {
+        "github_repo": "",
+        "github_branch": "main",
+        "update_link": "",
+        "manifest_url": "",
+    }
+    try:
+        import launcher_cfg
+        cfg["github_repo"] = str(getattr(launcher_cfg, "GITHUB_REPO", "") or "").strip()
+        cfg["github_branch"] = str(getattr(launcher_cfg, "GITHUB_BRANCH", "main") or "main").strip()
+        cfg["update_link"] = str(getattr(launcher_cfg, "UPDATE_LINK", "") or "").strip()
+        cfg["manifest_url"] = str(getattr(launcher_cfg, "MANIFEST_URL", "") or "").strip()
+    except Exception:
+        pass
+
+    # При запуске из исходников (не .exe) подхватываем update_config.json рядом с лаунчером
+    if not IS_FROZEN:
+        cfg_file = os.path.join(APP_DIR, "update_config.json")
+        if os.path.isfile(cfg_file):
+            try:
+                with open(cfg_file, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, dict):
+                    cfg["github_repo"] = cfg["github_repo"] or str(d.get("github_repo", "") or "").strip()
+                    cfg["github_branch"] = str(d.get("github_branch") or cfg["github_branch"] or "main").strip()
+                    cfg["update_link"] = cfg["update_link"] or str(d.get("fallback_link", "") or "").strip()
+                    cfg["manifest_url"] = cfg["manifest_url"] or str(d.get("manifest_url", "") or "").strip()
+            except Exception:
+                pass
+    return cfg
+
+
+def _parse_ver(v):
+    nums = [int(x) for x in re.findall(r"\d+", str(v or ""))]
+    return tuple(nums) if nums else (0,)
+
+
+def _ver_gt(a, b):
+    ta, tb = _parse_ver(a), _parse_ver(b)
+    n = max(len(ta), len(tb))
+    return (ta + (0,) * (n - len(ta))) > (tb + (0,) * (n - len(tb)))
+
+
+def _extract_const(code_text, name):
+    m = re.search(rf'^{re.escape(name)}\s*=\s*["\']([^"\']+)["\']', (code_text or "")[:8000], re.M)
+    return m.group(1).strip() if m else ""
+
+
+def _load_meta():
+    if os.path.isfile(UPDATE_META_PATH):
+        try:
+            with open(UPDATE_META_PATH, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict):
+                return d
+        except Exception:
+            pass
+    return {}
+
+
+def _patch_meta(updates):
+    """Атомарно обновляет только переданные поля в update_meta.json, не затирая остальные."""
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        cur = _load_meta()
+        cur.update(updates)
+        tmp = UPDATE_META_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cur, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, UPDATE_META_PATH)
+    except Exception:
+        pass
+
+
+def _append_crash_log(title, exc_text):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        entry = f"\n=== [{ts}] {title} ===\n{exc_text.rstrip()}\n"
+        # Ограничиваем размер лога (~256 КБ)
+        existing = ""
+        if os.path.isfile(CRASH_LOG_PATH):
+            try:
+                with open(CRASH_LOG_PATH, "r", encoding="utf-8", errors="replace") as f:
+                    existing = f.read()[-200_000:]
+            except Exception:
+                existing = ""
+        with open(CRASH_LOG_PATH, "w", encoding="utf-8") as f:
+            f.write(existing + entry)
+    except Exception:
+        pass
+
+
+def _cleanup_post_exe_update():
+    """Убирает временные файлы (.exe.old, старый staging), оставшиеся после самообновления .exe."""
+    if IS_FROZEN:
+        for suffix in (".old", ".bak"):
+            old_exe = sys.executable + suffix
+            if os.path.isfile(old_exe):
+                try:
+                    os.remove(old_exe)
+                except Exception:
+                    pass
+    if os.path.isdir(STAGING_DIR):
+        try:
+            for name in os.listdir(STAGING_DIR):
+                p = os.path.join(STAGING_DIR, name)
+                if os.path.isfile(p) and (name.endswith(".cmd") or name.endswith(".tmp") or name.endswith(".exe")):
+                    try:
+                        # Не трогаем совсем свежие файлы (< 30 сек), на случай параллельного апдейта
+                        if time.time() - os.path.getmtime(p) > 30:
+                            os.remove(p)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+
+def _read_valid_core(path):
+    if not path or not os.path.isfile(path):
+        return None, "", ""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            txt = f.read()
+        if "class BSSValueInspectorApp" not in txt:
+            return None, "", ""
+        ast.parse(txt)
+        ver = _extract_const(txt, "APP_VERSION")
+        min_lver = _extract_const(txt, "MIN_LAUNCHER_VERSION")
+        return txt, ver, min_lver
+    except Exception:
+        return None, "", ""
+
+
+def _build_namespace(filename_label, cfg):
+    return {
+        "__name__": "__main__",
+        "__file__": filename_label,
+        "BSS_LAUNCHER_ACTIVE": True,
+        "BSS_LAUNCHER_VERSION": LAUNCHER_VERSION,
+        "BSS_GITHUB_REPO": cfg["github_repo"],
+        "BSS_GITHUB_BRANCH": cfg["github_branch"],
+        "BSS_UPDATE_LINK": cfg["update_link"],
+        "BSS_MANIFEST_URL": cfg["manifest_url"],
+        "BSS_CORE_PATH": CORE_PATH,
+        "BSS_BACKUP_PATH": BACKUP_PATH,
+        "BSS_STAGING_DIR": STAGING_DIR,
+        "BSS_CRASH_LOG_PATH": CRASH_LOG_PATH,
+        "BSS_APP_STARTED": False,
+    }
+
+
+def _run_code(code_text, filename_label, cfg):
+    ns = _build_namespace(filename_label, cfg)
+    exec(compile(code_text, filename_label, "exec"), ns)
+    return ns
+
+
+def _mark_bad_version(ver):
+    if not ver:
+        return
+    meta = _load_meta()
+    bad = list(meta.get("bad_versions", []))
+    if ver not in bad:
+        bad.append(ver)
+    _patch_meta({"bad_versions": bad[-20:]})
+
+
+def _show_fatal_error(msg):
+    try:
+        r = tk.Tk()
+        r.withdraw()
+        messagebox.showerror("BSS Value Inspector — Ошибка запуска", msg)
+        r.destroy()
+    except Exception:
+        pass
+
+
+def main():
+    _cleanup_post_exe_update()
+
+    meta = _load_meta()
+    bad_vers = {str(v).strip() for v in meta.get("bad_versions", []) if v}
+    cfg = _load_embedded_cfg()
+    if not cfg["github_repo"]:
+        cfg["github_repo"] = str(meta.get("github_repo", "") or "").strip()
+    if not cfg["update_link"]:
+        cfg["update_link"] = str(meta.get("update_link", "") or "").strip()
+    if not cfg["manifest_url"]:
+        cfg["manifest_url"] = str(meta.get("manifest_url", "") or "").strip()
+
+    bundled_code, bundled_ver, _ = _read_valid_core(BUNDLED_CORE_PATH)
+    if not bundled_code:
+        bundled_code, bundled_ver, _ = _read_valid_core(os.path.join(APP_DIR, "bss_value_inspector.pyw"))
+
+    core_code, core_ver, core_min_lver = _read_valid_core(CORE_PATH)
+    backup_code, backup_ver, backup_min_lver = _read_valid_core(BACKUP_PATH)
+
+    # Проверяем совместимость с текущей версией лаунчера
+    core_compatible = not (core_min_lver and _ver_gt(core_min_lver, LAUNCHER_VERSION))
+    backup_compatible = not (backup_min_lver and _ver_gt(backup_min_lver, LAUNCHER_VERSION))
+
+    # Если принудительно запрошен откат из UI — уважаем его
+    prefer_core = bool(meta.get("force_use_core", False))
+    if prefer_core:
+        _patch_meta({"force_use_core": False})
+
+    # Выбираем самую свежую исправную версию (обновлённую из AppData или встроенную в .exe)
+    use_downloaded = (
+        bool(core_code)
+        and core_compatible
+        and (core_ver not in bad_vers)
+        and (prefer_core or (not bundled_code) or _ver_gt(core_ver, bundled_ver))
+    )
+
+    if use_downloaded:
+        ns = _build_namespace(CORE_PATH, cfg)
+        try:
+            exec(compile(core_code, CORE_PATH, "exec"), ns)
+            return
+        except Exception:
+            tb = traceback.format_exc()
+            _append_crash_log(f"Core v{core_ver} crash (started={ns.get('BSS_APP_STARTED')})", tb)
+            # Если скачанное обновление упало до запуска окна — автоматически откатываемся!
+            if not ns.get("BSS_APP_STARTED", False):
+                _mark_bad_version(core_ver)
+                try:
+                    if backup_code and backup_compatible and backup_ver not in bad_vers:
+                        shutil.copy2(BACKUP_PATH, CORE_PATH)
+                    elif os.path.isfile(CORE_PATH):
+                        os.remove(CORE_PATH)
+                except Exception:
+                    pass
+                fallback_code = (
+                    backup_code
+                    if (backup_code and backup_compatible and backup_ver not in bad_vers)
+                    else bundled_code
+                )
+                fallback_path = (
+                    BACKUP_PATH
+                    if (backup_code and backup_compatible and backup_ver not in bad_vers)
+                    else BUNDLED_CORE_PATH
+                )
+                if fallback_code:
+                    try:
+                        _run_code(fallback_code, fallback_path, cfg)
+                        return
+                    except Exception:
+                        tb2 = traceback.format_exc()
+                        _append_crash_log("Fallback crash", tb2)
+                        _show_fatal_error(
+                            f"Не удалось запустить приложение даже после отката.\n\nПодробности записаны в:\n{CRASH_LOG_PATH}"
+                        )
+                        return
+            _show_fatal_error(
+                f"Произошла непредвиденная ошибка (v{core_ver}).\n\nПодробности записаны в:\n{CRASH_LOG_PATH}"
+            )
+            return
+
+    try:
+        if bundled_code:
+            _run_code(bundled_code, BUNDLED_CORE_PATH, cfg)
+        elif backup_code and backup_compatible:
+            _run_code(backup_code, BACKUP_PATH, cfg)
+        else:
+            msg = "Не найден файл bss_value_inspector.pyw рядом с лаунчером."
+            _append_crash_log("Missing core", msg)
+            _show_fatal_error(msg)
+    except Exception:
+        tb = traceback.format_exc()
+        _append_crash_log(f"Bundled v{bundled_ver} crash", tb)
+        _show_fatal_error(
+            f"Ошибка запуска BSS Value Inspector (v{bundled_ver or '?'}).\n\nПодробности записаны в:\n{CRASH_LOG_PATH}"
+        )
+
+
+if __name__ == "__main__":
+    main()

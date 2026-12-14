@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "app_version": "14.0",
+  "launcher_version": "2.0",
+  "min_launcher_version": "1.0",
+  "released_at": "2026-12-14T00:09:31Z",
+  "changelog": [
+    "Умное автообновление через GitHub (manifest.json + SHA-256 + Releases)",
+    "Резервный канал обновлений через Google Диск",
+    "Самообновление самого .exe при выходе новой версии лаунчера",
+    "Центр обновлений в приложении: ручная проверка, список изменений и откат",
+    "Лаунчер v2.0 с краш-логом и расширенным набором модулей Python"
+  ],
+  "core": {
+    "file": "bss_value_inspector.pyw",
+    "sha256": "afa2331b6de4c76ad8ab2118fa0b59aae7725af27ca0bc01590f7069f9034a12",
+    "size": 326479,
+    "url": ""
+  },
+  "exe": {
+    "file": "BSS_Value_Inspector.exe",
+    "sha256": "944c056c420798ee6f820156e4ebe15826b98c907867f71ff00c20369d82890d",
+    "size": 12822432,
+    "url": ""
+  }
+}

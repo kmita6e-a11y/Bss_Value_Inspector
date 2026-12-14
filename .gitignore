@@ -1,0 +1,26 @@
+# PyInstaller / build artifacts
+build/
+dist/
+*.spec
+launcher_cfg.py
+
+# Compiled binaries & backups (публикуются через GitHub Releases, а не в git-историю)
+*.exe
+*.exe.old
+*.exe.bak
+
+# Python
+__pycache__/
+*.py[cod]
+*.tmp
+
+# Local caches / user data
+values_cache.json
+icon_urls_cache.json
+icon_signatures.json
+inspector_settings.json
+update_meta.json
+tabby_*.json
+icons/
+crash.log
+release_notes.md
