@@ -5,6 +5,9 @@
   "min_launcher_version": "4.1",
   "released_at": "2026-12-14T20:18:55Z",
   "changelog": [
+    "Updated 31 live market prices across Cubs, Vouchers, Hive Skins, Top Stickers & Toy Drum",
+    "Added unwaxed_overrides support — automatically updates Unwaxed, Turpentine, and Caustic EV prices together",
+    "Updated Turpentine cost to 2.0 signs to match live market",
     "Market Watch tab now displays all live Cub, Voucher, Sticker & Beequip price shifts"
   ],
   "core": {
