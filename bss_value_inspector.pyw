@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.4"
+APP_VERSION = "1.5"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -9716,6 +9716,7 @@ class BSSPhoenixCTkApp:
         # Potential Stars row
         r_pot = ctk.CTkFrame(self.bq_card, fg_color="transparent")
         r_pot.pack(fill="x", padx=12, pady=(10, 6))
+        self.r_pot = r_pot
         ctk.CTkLabel(r_pot, text=tr("lbl_pot"), text_color=P["MUTED"], font=(FONT, 11, "bold"), width=74, anchor="w").pack(side="left")
         self.star_zero_btn = ctk.CTkButton(
             r_pot, text="0★", width=36, height=30, corner_radius=7,
@@ -9796,6 +9797,7 @@ class BSSPhoenixCTkApp:
         # ── RECENT ITEMS CARD ──
         rec_card = ctk.CTkFrame(body, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
         rec_card.pack(fill="x", padx=6, pady=(6, 8))
+        self.rec_card = rec_card
         rh = ctk.CTkFrame(rec_card, fg_color="transparent")
         rh.pack(fill="x", padx=12, pady=(8, 4))
         ctk.CTkLabel(rh, text=tr("recent_hdr"), text_color=P["MUTED"], font=(FONT, 10, "bold")).pack(side="left")
@@ -10116,9 +10118,12 @@ class BSSPhoenixCTkApp:
         )
 
         self.welcome_card.pack_forget()
+        if self.hero_outer.winfo_manager() != "pack":
+            if self.rec_card.winfo_manager() == "pack":
+                self.hero_outer.pack(fill="x", padx=6, pady=(2, 8), before=self.rec_card)
+            else:
+                self.hero_outer.pack(fill="x", padx=6, pady=(2, 8))
         self._render_candidates()
-        if not self.hero_outer.winfo_ismapped():
-            self.hero_outer.pack(fill="x", padx=6, pady=(2, 8), before=self.insp_scroll.winfo_children()[-1])
 
         # Item icon
         self.hero_img_lbl.configure(image=None, text="🐝")
@@ -10131,7 +10136,7 @@ class BSSPhoenixCTkApp:
 
         if item["type"] == "beequip":
             self.btn_tbl.pack(side="right")
-            if not self.bq_card.winfo_ismapped():
+            if self.bq_card.winfo_manager() != "pack":
                 self.bq_card.pack(fill="x", padx=6, pady=(0, 8), after=self.hero_outer)
 
             req_rule = REQUIRED_ABILITY_RULES.get(item["key"])
@@ -10161,7 +10166,8 @@ class BSSPhoenixCTkApp:
 
             if req_rule:
                 self.req_ab_chk.configure(text=req_rule[1])
-                self.req_ab_bar.pack(fill="x", padx=12, pady=(10, 0), before=self.bq_card.winfo_children()[1])
+                if self.req_ab_bar.winfo_manager() != "pack":
+                    self.req_ab_bar.pack(fill="x", padx=12, pady=(10, 0), before=self.r_pot)
             else:
                 self.req_ab_bar.pack_forget()
 
@@ -10269,7 +10275,14 @@ class BSSPhoenixCTkApp:
                 fg_color=P["CARD"], hover_color=P["BLURPLE"], text_color=P["TEXT"], font=(FONT, 10, "bold"),
                 command=lambda it=c: self.show_item(it, source="Candidate", bq_info=self.last_ocr_bq_info, candidates=self.inferred_candidates),
             ).pack(side="left", padx=(0, 4))
-        self.cand_bar.pack(fill="x", padx=6, pady=(0, 6), before=self.hero_outer if self.hero_outer.winfo_ismapped() else self.welcome_card)
+        anchor = (
+            self.hero_outer if self.hero_outer.winfo_manager() == "pack"
+            else (self.welcome_card if self.welcome_card.winfo_manager() == "pack" else self.rec_card)
+        )
+        if anchor and anchor.winfo_manager() == "pack":
+            self.cand_bar.pack(fill="x", padx=6, pady=(0, 6), before=anchor)
+        else:
+            self.cand_bar.pack(fill="x", padx=6, pady=(0, 6))
 
     def _sync_wax_mode(self):
         used = sum(1 for s in self.bq_wax_slots if s)
@@ -10444,7 +10457,7 @@ class BSSPhoenixCTkApp:
             self.ev_price_var.set(wev["ev_str"])
             self.ev_prog.set(max(0.06, min(1.0, (wev.get("hit_pct") or 0) / 100.0)))
             self.ev_detail_var.set(wev["detail"])
-            if not self.ev_card.winfo_ismapped():
+            if self.ev_card.winfo_manager() != "pack":
                 self.ev_card.pack(fill="x", pady=(2, 6), before=self.why_strip)
         else:
             self.ev_card.pack_forget()
@@ -11031,7 +11044,7 @@ class BSSPhoenixCTkApp:
             )
             notes = "\n".join(f"✦ {x}" for x in (info.get("changelog") or [])) or ("Click 'Update' below to install." if en else "Нажмите «Обновить» ниже.")
             self.modal_upd_box.insert("1.0", notes)
-            if not self.btn_m_inst.winfo_ismapped():
+            if self.btn_m_inst.winfo_manager() != "pack":
                 self.btn_m_inst.pack(side="left", padx=(0, 6))
         elif info and info.get("kind") == "up_to_date":
             self.modal_upd_state.set(f"Up to date — v{APP_VERSION} ({info.get('source')})" if en else f"Установлена последняя версия v{APP_VERSION}")
@@ -11224,6 +11237,8 @@ class BSSPhoenixCTkApp:
         if self.ocr_busy or self.snip_active:
             return
         self.ocr_busy = True
+        if source != "Hover":
+            self._set_status("Scanning…" if CURRENT_LANG == "en" else "Сканирую…")
         cx, cy = get_cursor_pos()
         vx, vy, vw, vh = get_virtual_screen_rect()
         ar = (self.root.winfo_rootx(), self.root.winfo_rooty(), self.root.winfo_width(), self.root.winfo_height())
@@ -11237,9 +11252,10 @@ class BSSPhoenixCTkApp:
                 if it:
                     self.ev_queue.put(("ocr_match", (it, source, bq, co, cands)))
                 elif source != "Hover":
-                    self.ev_queue.put(("status", err or "Point at a card or use Snip"))
-            except Exception:
-                pass
+                    self.ev_queue.put(("status", err or ("Point at a card or use Scan Area" if CURRENT_LANG == "en" else "Наведите на карточку или используйте «Выделить»")))
+            except Exception as e:
+                if source != "Hover":
+                    self.ev_queue.put(("status", f"OCR Error: {e}"))
             finally:
                 self.ocr_busy = False
 
@@ -11474,7 +11490,7 @@ class BSSPhoenixCTkApp:
         self._show_update_banner()
 
     def _show_update_banner(self):
-        if not self.update_banner.winfo_ismapped():
+        if self.update_banner.winfo_manager() != "pack":
             self.update_banner.pack(side="top", fill="x", before=self.status_bar)
 
     def _pause_upd_open_details(self):
@@ -11577,66 +11593,74 @@ class BSSPhoenixCTkApp:
         had_ev = False
         try:
             while True:
-                kind, payload = self.ev_queue.get_nowait()
+                try:
+                    kind, payload = self.ev_queue.get_nowait()
+                except queue.Empty:
+                    break
                 had_ev = True
-                if kind == "status":
-                    self.status_var.set(payload)
-                elif kind == "hotkey":
-                    if payload == "SNIP":
-                        self.start_snip_scan()
-                    else:
-                        self.trigger_scan("Hotkey")
-                elif kind == "icon_img_ready":
-                    ikey, pil_im = payload
-                    cimg = self.ctk.CTkImage(light_image=pil_im, dark_image=pil_im, size=(46, 46))
-                    if len(self._img_cache_order) >= 25:
-                        old_k = self._img_cache_order.popleft()
-                        self._img_cache.pop(old_k, None)
-                    self._img_cache[ikey] = cimg
-                    self._img_cache_order.append(ikey)
-                    if self.current_item and self.current_item["key"] == ikey:
-                        self._apply_hero_img(cimg)
-                elif kind == "db_loaded":
-                    data, auto = payload
-                    self.db.load_from_dict(data)
-                    self._render_quick_items()
-                    if self.current_item and self.current_item["key"] in self.db.items:
-                        self.show_item(self.db.items[self.current_item["key"]], source="Updated", log_meta=self.current_log_meta, add_recent=False, preserve_state=True)
-                    self._set_status("Values updated!" if not auto else "Values auto-updated")
-                elif kind == "live_synced":
-                    ok, is_manual = payload
-                    if ok:
-                        self._render_market_watch()
-                        if self.current_item:
-                            self.show_item(self.current_item, source="Live", log_meta=self.current_log_meta, add_recent=False, preserve_state=True)
-                    if is_manual:
-                        self._set_status("Live market synced!" if ok else "Live sync failed")
-                    else:
+                try:
+                    if kind == "status":
+                        self.status_var.set(payload)
+                    elif kind == "hotkey":
+                        if payload == "SNIP":
+                            self.start_snip_scan()
+                        else:
+                            self.trigger_scan("Hotkey")
+                    elif kind == "icon_img_ready":
+                        ikey, pil_im = payload
+                        cimg = self.ctk.CTkImage(light_image=pil_im, dark_image=pil_im, size=(46, 46))
+                        if len(self._img_cache_order) >= 25:
+                            old_k = self._img_cache_order.popleft()
+                            self._img_cache.pop(old_k, None)
+                        self._img_cache[ikey] = cimg
+                        self._img_cache_order.append(ikey)
+                        if self.current_item and self.current_item["key"] == ikey:
+                            self._apply_hero_img(cimg)
+                    elif kind == "db_loaded":
+                        data, auto = payload
+                        self.db.load_from_dict(data)
+                        self._render_quick_items()
+                        if self.current_item and self.current_item["key"] in self.db.items:
+                            self.show_item(self.db.items[self.current_item["key"]], source="Updated", log_meta=self.current_log_meta, add_recent=False, preserve_state=True)
+                        self._set_status("Values updated!" if not auto else "Values auto-updated")
+                    elif kind == "live_synced":
+                        ok, is_manual = payload
+                        if ok:
+                            self._render_market_watch()
+                            if self.current_item:
+                                self.show_item(self.current_item, source="Live", log_meta=self.current_log_meta, add_recent=False, preserve_state=True)
+                        if is_manual:
+                            self._set_status("Live market synced!" if ok else "Live sync failed")
+                        else:
+                            self._set_status()
+                    elif kind == "refresh_done":
                         self._set_status()
-                elif kind == "refresh_done":
-                    self._set_status()
-                elif kind == "upd_ready":
-                    self._on_upd_ready(payload)
-                elif kind == "upd_manual":
-                    self._refresh_upd_modal(payload)
-                elif kind == "upd_apply_done":
-                    self._on_upd_apply_done(payload)
-                elif kind == "ocr_match":
-                    it, src, bq, co, cands = payload
-                    self.switch_tab("inspector")
-                    self.show_item(it, source=src, bq_info=bq, card_open=co, candidates=cands)
-                    self._set_status(f"{src}: {it['name']}")
-                elif kind == "log_sticker":
-                    self.classic_history.insert(0, payload)
-                    self.classic_history = self.classic_history[:250]
-                    self._render_log_table()
-                    it = self.db.find_exact_or_fuzzy(payload["sticker_name"], min_score=0.68)
-                    if it:
-                        self.show_item(it, source="Roblox Log", log_meta=payload)
-        except queue.Empty:
-            pass
-        if self._running:
-            self.root.after(100 if (had_ev or self.ocr_busy) else 300, self._poll_events)
+                    elif kind == "upd_ready":
+                        self._on_upd_ready(payload)
+                    elif kind == "upd_manual":
+                        self._refresh_upd_modal(payload)
+                    elif kind == "upd_apply_done":
+                        self._on_upd_apply_done(payload)
+                    elif kind == "ocr_match":
+                        it, src, bq, co, cands = payload
+                        self.switch_tab("inspector")
+                        self.show_item(it, source=src, bq_info=bq, card_open=co, candidates=cands)
+                        self._set_status(f"{src}: {it['name']}")
+                    elif kind == "log_sticker":
+                        self.classic_history.insert(0, payload)
+                        self.classic_history = self.classic_history[:250]
+                        self._render_log_table()
+                        it = self.db.find_exact_or_fuzzy(payload["sticker_name"], min_score=0.68)
+                        if it:
+                            self.show_item(it, source="Roblox Log", log_meta=payload)
+                except Exception as e:
+                    try:
+                        self._set_status(f"Error: {e}")
+                    except Exception:
+                        pass
+        finally:
+            if self._running:
+                self.root.after(100 if (had_ev or self.ocr_busy) else 300, self._poll_events)
 
 
 def run_best_ui():
