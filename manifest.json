@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.5",
+  "app_version": "1.6",
   "launcher_version": "4.1",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-14T20:57:28Z",
+  "released_at": "2026-12-14T21:02:18Z",
   "changelog": [
-    "Fixed infinite 'Scanning...' bug when scanning items with multiple candidates on startup|Hardened event queue polling so scans can never hang or stall|Improved Quick Scan status feedback and tab switching reliability"
+    "Added hover tooltips to all toolbar, sidebar, and mini-mode buttons (EN & RU)|Dynamic tooltip on the pin button showing whether Always on top is ON or OFF|Cleaned up download page and docs with clearer descriptions"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "5a4d3441b2f3cc1edbe1c17fc6a4b123ff658a19a3e1477a3370e0a9ae07dd8a",
-    "size": 546155,
+    "sha256": "2dad4c79d7ab7fa694bd59cad86486547b1a4ae64bd1ef14a7d95126a3f5a4cb",
+    "size": 553194,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "85c5a620aa07d8cad4d316ace863c08cca19a5a2659ac4a3872f02f0b7ac88c8",
-    "size": 21231946,
+    "sha256": "c0e0579e40eb53cc41ef6c2878cea623f618a42b7d4f62c0b9184dec49f9ef51",
+    "size": 21234182,
     "url": ""
   }
 }

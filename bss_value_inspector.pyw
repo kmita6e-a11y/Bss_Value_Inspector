@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.5"
+APP_VERSION = "1.6"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -9187,6 +9187,10 @@ class BSSPhoenixCTkApp:
         self._normal_geo = "630x750"
         self.raw_tbl_open = False
         self.settings_win = None
+        self._tip_win = None
+        self._tip_after = None
+        self._tip_hide_after = None
+        self._tip_owner = None
 
         self.current_item = None
         self.current_source = ""
@@ -9300,6 +9304,7 @@ class BSSPhoenixCTkApp:
                 ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)
             except Exception:
                 pass
+        self._hide_tooltip()
         try:
             if self.settings_win and self.settings_win.winfo_exists():
                 self.settings_win.destroy()
@@ -9435,6 +9440,10 @@ class BSSPhoenixCTkApp:
             command=lambda: self.open_settings_modal("updates"),
         )
         self.btn_ver_pill.pack(side="right", padx=8, pady=3)
+        self._add_tooltip(
+            self.btn_ver_pill,
+            "Check for updates & changelog" if en else "Проверить обновления и список изменений",
+        )
 
         # 4. Workspace: Left Discord Rail + Active Screen
         ws = ctk.CTkFrame(self.main_shell, fg_color=P["BG"], corner_radius=0)
@@ -9461,22 +9470,36 @@ class BSSPhoenixCTkApp:
             self.rail_btns[tid] = b
 
         # Bottom rail controls
-        ctk.CTkButton(
+        self.btn_settings_rail = ctk.CTkButton(
             self.rail, text="⚙", width=40, height=38, corner_radius=12,
             fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 16),
             command=lambda: self.open_settings_modal("settings"),
-        ).pack(side="bottom", pady=(0, 8))
-        ctk.CTkButton(
+        )
+        self.btn_settings_rail.pack(side="bottom", pady=(0, 8))
+        self._add_tooltip(
+            self.btn_settings_rail,
+            "Settings, themes, updates & uninstall" if en else "Настройки, темы, обновления и удаление",
+        )
+        self.btn_help_rail = ctk.CTkButton(
             self.rail, text="❓", width=40, height=38, corner_radius=12,
             fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 15),
             command=lambda: self.open_settings_modal("guide"),
-        ).pack(side="bottom", pady=(0, 6))
+        )
+        self.btn_help_rail.pack(side="bottom", pady=(0, 6))
+        self._add_tooltip(
+            self.btn_help_rail,
+            "Quick guide & hotkeys" if en else "Справка и горячие клавиши",
+        )
         self.btn_lang_rail = ctk.CTkButton(
             self.rail, text=CURRENT_LANG.upper(), width=40, height=32, corner_radius=10,
             fg_color=P["CARD"], hover_color=P["BLURPLE"], text_color=P["GOLD"], font=(FONT, 11, "bold"),
             command=self.toggle_language,
         )
         self.btn_lang_rail.pack(side="bottom", pady=(0, 6))
+        self._add_tooltip(
+            self.btn_lang_rail,
+            "Switch language (EN / RU)" if en else "Переключить язык (EN / RU)",
+        )
 
         # Main Screen Container
         self.screen_area = ctk.CTkFrame(ws, fg_color=P["BG"], corner_radius=0)
@@ -9528,6 +9551,10 @@ class BSSPhoenixCTkApp:
             command=self.start_snip_scan,
         )
         self.btn_snip.pack(side="left", padx=(0, 5))
+        self._add_tooltip(
+            self.btn_snip,
+            "Drag a box around any item card on screen" if en else "Обвести мышкой любую карточку предмета на экране",
+        )
 
         self.btn_scan = ctk.CTkButton(
             cmd, text="⚡ Quick Scan" if en else "⚡ Скан", height=34, width=92, corner_radius=9,
@@ -9535,6 +9562,10 @@ class BSSPhoenixCTkApp:
             command=lambda: self.trigger_scan("Scan"),
         )
         self.btn_scan.pack(side="left", padx=(0, 5))
+        self._add_tooltip(
+            self.btn_scan,
+            f"Quickly scan around your mouse cursor ({scan_lbl})" if en else f"Быстро просканировать область вокруг курсора ({scan_lbl})",
+        )
 
         self.btn_refresh = ctk.CTkButton(
             cmd, text="↻", height=34, width=34, corner_radius=9,
@@ -9542,6 +9573,10 @@ class BSSPhoenixCTkApp:
             command=self._on_refresh_click,
         )
         self.btn_refresh.pack(side="left", padx=(0, 4))
+        self._add_tooltip(
+            self.btn_refresh,
+            "Refresh prices & live market" if en else "Обновить цены и живой рынок",
+        )
 
         self.btn_ontop = ctk.CTkButton(
             cmd, text="📌", height=34, width=34, corner_radius=9,
@@ -9550,12 +9585,25 @@ class BSSPhoenixCTkApp:
             command=self._toggle_on_top,
         )
         self.btn_ontop.pack(side="left", padx=(0, 4))
+        self._add_tooltip(
+            self.btn_ontop,
+            lambda: (
+                ("Always on top: ON — click to unpin" if self.on_top else "Always on top: OFF — click to pin above game")
+                if CURRENT_LANG == "en"
+                else ("Поверх всех окон: ВКЛ — нажмите, чтобы открепить" if self.on_top else "Поверх всех окон: ВЫКЛ — закрепить поверх игры")
+            ),
+        )
 
-        ctk.CTkButton(
+        self.btn_mini = ctk.CTkButton(
             cmd, text="◱", height=34, width=34, corner_radius=9,
             fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 13),
             command=lambda: self.toggle_mini_mode(True),
-        ).pack(side="left")
+        )
+        self.btn_mini.pack(side="left")
+        self._add_tooltip(
+            self.btn_mini,
+            "Mini mode — compact floating bar" if en else "Мини-режим — компактная полоска поверх экрана",
+        )
 
         # Scrollable body
         self.insp_scroll = ctk.CTkScrollableFrame(
@@ -9951,11 +9999,134 @@ class BSSPhoenixCTkApp:
         en = (CURRENT_LANG == "en")
         self.btn_mini_snip = ctk.CTkButton(self.mini_shell, text=f"Scan {snip_lbl}" if en else f"Скан {snip_lbl}", width=86, height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=self.start_snip_scan)
         self.btn_mini_snip.pack(side="left", padx=(0, 5))
-        ctk.CTkButton(self.mini_shell, text="↗", width=32, height=30, corner_radius=8, fg_color=P["CARD"], hover_color=P["HOVER"], font=(FONT, 13, "bold"), command=lambda: self.toggle_mini_mode(False)).pack(side="left", padx=(0, 8))
+        self.btn_mini_expand = ctk.CTkButton(self.mini_shell, text="↗", width=32, height=30, corner_radius=8, fg_color=P["CARD"], hover_color=P["HOVER"], font=(FONT, 13, "bold"), command=lambda: self.toggle_mini_mode(False))
+        self.btn_mini_expand.pack(side="left", padx=(0, 8))
+        self._add_tooltip(
+            self.btn_mini_expand,
+            "Expand back to full window" if en else "Развернуть обратно в полное окно",
+        )
+
+    # ───────────── LIGHTWEIGHT HOVER TOOLTIPS (0% IDLE CPU) ─────────────
+    def _add_tooltip(self, widget, text_or_fn):
+        targets = [widget]
+        for attr in ("_canvas", "_text_label", "_image_label"):
+            sub = getattr(widget, attr, None)
+            if sub is not None:
+                targets.append(sub)
+
+        def on_enter(_e=None):
+            if self._tip_hide_after:
+                try:
+                    self.root.after_cancel(self._tip_hide_after)
+                except Exception:
+                    pass
+                self._tip_hide_after = None
+            if self._tip_owner is widget and self._tip_win and self._tip_win.winfo_exists():
+                return
+            if self._tip_after:
+                try:
+                    self.root.after_cancel(self._tip_after)
+                except Exception:
+                    pass
+            self._tip_owner = widget
+            self._tip_after = self.root.after(220, lambda w=widget, tf=text_or_fn: self._show_tooltip(w, tf))
+
+        def on_leave(_e=None):
+            if self._tip_hide_after:
+                try:
+                    self.root.after_cancel(self._tip_hide_after)
+                except Exception:
+                    pass
+            self._tip_hide_after = self.root.after(60, lambda w=widget: self._maybe_hide_tooltip(w))
+
+        def on_click(_e=None):
+            self._hide_tooltip()
+
+        for t in targets:
+            try:
+                t.bind("<Enter>", on_enter, add="+")
+                t.bind("<Leave>", on_leave, add="+")
+                t.bind("<ButtonPress-1>", on_click, add="+")
+            except Exception:
+                pass
+
+    def _pointer_inside(self, widget):
+        try:
+            if not widget or not widget.winfo_exists() or not widget.winfo_ismapped():
+                return False
+            px, py = self.root.winfo_pointerxy()
+            wx, wy = widget.winfo_rootx(), widget.winfo_rooty()
+            ww, wh = widget.winfo_width(), widget.winfo_height()
+            return wx <= px <= wx + ww and wy <= py <= wy + wh
+        except Exception:
+            return False
+
+    def _maybe_hide_tooltip(self, widget):
+        self._tip_hide_after = None
+        if not self._pointer_inside(widget):
+            self._hide_tooltip()
+
+    def _show_tooltip(self, widget, text_or_fn):
+        self._tip_after = None
+        if not self._running or not self._pointer_inside(widget):
+            return
+        txt = text_or_fn() if callable(text_or_fn) else str(text_or_fn or "")
+        if not txt:
+            return
+        self._hide_tooltip()
+        try:
+            P = self.P
+            tw = tk.Toplevel(self.root)
+            tw.overrideredirect(True)
+            tw.attributes("-topmost", True)
+            tw.configure(bg=P["BORDER"])
+            lbl = tk.Label(
+                tw, text=txt, bg="#111214", fg=P["TEXT"],
+                font=(FONT, 9), padx=8, pady=4, justify="left",
+            )
+            lbl.pack(padx=1, pady=1)
+            tw.update_idletasks()
+            tw_w, tw_h = tw.winfo_reqwidth(), tw.winfo_reqheight()
+            wx, wy = widget.winfo_rootx(), widget.winfo_rooty()
+            ww, wh = widget.winfo_width(), widget.winfo_height()
+            vx, vy, vw, vh = get_virtual_screen_rect()
+            x = wx + (ww - tw_w) // 2
+            y = wy + wh + 6
+            if x + tw_w > vx + vw - 8:
+                x = vx + vw - tw_w - 8
+            if x < vx + 8:
+                x = vx + 8
+            if y + tw_h > vy + vh - 8:
+                y = wy - tw_h - 6
+            tw.geometry(f"+{int(x)}+{int(y)}")
+            self._tip_win = tw
+            self._tip_owner = widget
+        except Exception:
+            self._hide_tooltip()
+
+    def _hide_tooltip(self):
+        for attr in ("_tip_after", "_tip_hide_after"):
+            aid = getattr(self, attr, None)
+            if aid:
+                try:
+                    self.root.after_cancel(aid)
+                except Exception:
+                    pass
+                setattr(self, attr, None)
+        tw = getattr(self, "_tip_win", None)
+        if tw:
+            try:
+                if tw.winfo_exists():
+                    tw.destroy()
+            except Exception:
+                pass
+        self._tip_win = None
+        self._tip_owner = None
 
     # ───────────── NAVIGATION, MINI, THEME & LANGUAGE ─────────────
     def switch_tab(self, tab):
         P = self.P
+        self._hide_tooltip()
         self._hide_suggest()
         self._hide_trade_suggest()
         self.active_tab = tab
@@ -10011,6 +10182,7 @@ class BSSPhoenixCTkApp:
         self._rebuild_ui()
 
     def _rebuild_ui(self):
+        self._hide_tooltip()
         saved_item = self.current_item
         saved_src = self.current_source
         saved_meta = self.current_log_meta
