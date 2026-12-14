@@ -1,4 +1,4 @@
-# Вечный лаунчер BSS Value Inspector v3.0 (WebView2 Discord Phoenix + Pillow + фирменная иконка + самообновление .exe).
+# Вечный лаунчер BSS Value Inspector v4.0 (ультра-лёгкий CustomTkinter + Pillow, ~50 МБ RAM, Single-Instance Mutex).
 # Внутри нет паролей, токенов и ключей — только публичные настройки источников обновлений (GitHub + резерв Google Диск).
 # При сбое новой версии кода на старте лаунчер пишет crash.log и сам откатывается на прошлую рабочую копию.
 
@@ -54,24 +54,83 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 
-# Явные импорты для PyInstaller: WebView2 UI (pywebview) + Pillow (иконки и OCR)
+# Явные импорты для PyInstaller: ультра-лёгкий CustomTkinter + Pillow (БЕЗ тяжёлого WebView2/Chromium!)
 try:
-    import webview  # noqa: F401
+    import customtkinter as ctk  # noqa: F401
 except Exception:
-    webview = None
+    ctk = None
 
 try:
     from PIL import Image, ImageDraw, ImageGrab  # noqa: F401
 except Exception:
     Image = None
 
-LAUNCHER_VERSION = "3.0"
+LAUNCHER_VERSION = "4.0"
 
 # Задаём AppUserModelID чтобы Windows Taskbar показывал нашу фирменную иконку
 try:
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BSSValueInspector.Desktop.16")
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BSSValueInspector.Desktop.17")
 except Exception:
     pass
+
+_SINGLE_INSTANCE_MUTEX = None
+
+
+def _acquire_single_instance_or_focus():
+    """Гарантирует, что запущена только 1 копия программы. При повторном клике поднимает уже открытое окно."""
+    global _SINGLE_INSTANCE_MUTEX
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        k32.CloseHandle.restype = ctypes.c_bool
+        h = k32.CreateMutexW(None, True, "Local\\BSS_Value_Inspector_SingleInstance_v4")
+        err = ctypes.get_last_error()
+        if err == 183:  # ERROR_ALREADY_EXISTS
+            if h:
+                k32.CloseHandle(h)
+            _focus_existing_window()
+            return False
+        _SINGLE_INSTANCE_MUTEX = h
+    except Exception:
+        pass
+    return True
+
+
+def _release_single_instance_mutex():
+    global _SINGLE_INSTANCE_MUTEX
+    if _SINGLE_INSTANCE_MUTEX:
+        try:
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.ReleaseMutex.argtypes = [ctypes.c_void_p]
+            k32.CloseHandle.argtypes = [ctypes.c_void_p]
+            k32.ReleaseMutex(_SINGLE_INSTANCE_MUTEX)
+            k32.CloseHandle(_SINGLE_INSTANCE_MUTEX)
+        except Exception:
+            pass
+        _SINGLE_INSTANCE_MUTEX = None
+
+
+def _focus_existing_window():
+    try:
+        u32 = ctypes.windll.user32
+        ENUM_PROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_ssize_t)
+        buf = ctypes.create_unicode_buffer(256)
+
+        def cb(hwnd, _lp):
+            if u32.IsWindowVisible(hwnd):
+                u32.GetWindowTextW(hwnd, buf, 256)
+                if "BSS Value Inspector" in buf.value:
+                    u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                    u32.SetForegroundWindow(hwnd)
+                    return False
+            return True
+
+        u32.EnumWindows(ENUM_PROC(cb), 0)
+    except Exception:
+        pass
+
 
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if IS_FROZEN else __file__))
@@ -246,6 +305,7 @@ def _build_namespace(filename_label, cfg):
         "BSS_CRASH_LOG_PATH": CRASH_LOG_PATH,
         "BSS_APP_ICON_ICO": ICON_ICO_PATH if os.path.isfile(ICON_ICO_PATH) else "",
         "BSS_APP_ICON_PNG": ICON_PNG_PATH if os.path.isfile(ICON_PNG_PATH) else "",
+        "BSS_RELEASE_MUTEX": _release_single_instance_mutex,
         "BSS_APP_STARTED": False,
     }
 
@@ -277,6 +337,9 @@ def _show_fatal_error(msg):
 
 
 def main():
+    if not _acquire_single_instance_or_focus():
+        return
+
     _cleanup_post_exe_update()
 
     meta = _load_meta()

@@ -26,8 +26,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install PyInstaller, pywebview & Pillow
-        run: python -m pip install --upgrade pip pyinstaller pywebview pillow
+      - name: Install PyInstaller, CustomTkinter & Pillow
+        run: python -m pip install --upgrade pip pyinstaller customtkinter pillow
 
       - name: Configure GitHub repo in update_config.json
         shell: pwsh

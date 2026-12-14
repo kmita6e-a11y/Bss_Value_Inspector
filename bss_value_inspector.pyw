@@ -31,8 +31,8 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "16.0"
-MIN_LAUNCHER_VERSION = "3.0"
+APP_VERSION = "17.0"
+MIN_LAUNCHER_VERSION = "4.0"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
 UPDATE_LINK = "https://drive.google.com/file/d/1EAXxBvvCeUd4qJOpWzRVwhGiSXbuvrTD/view?usp=sharing"
@@ -2816,13 +2816,15 @@ def check_and_stage_update(cfg, cur_version, cur_launcher_ver, core_path, backup
             if repo:
                 exe_urls.append(f"https://github.com/{repo}/releases/latest/download/{exe_file}")
 
-            # 1A. Проверяем, нужно ли обновить сам .exe лаунчер
+            # 1A. Проверяем, нужно ли обновить сам .exe лаунчер (с защитой от зацикливания!)
             need_exe_mandatory = bool(min_lver and is_newer_version(min_lver, cur_launcher_ver))
             need_exe_optional = bool(remote_lver and is_newer_version(remote_lver, cur_launcher_ver) and exe_urls)
             if IS_FROZEN and (need_exe_mandatory or need_exe_optional):
                 target_tag = remote_ver or remote_lver
+                meta_disk = load_update_meta()
+                already_tried = (str(meta_disk.get("attempted_exe_ver", "")).strip() == str(target_tag).strip())
                 if target_tag not in bad_set:
-                    if not _dir_is_writable(os.path.dirname(os.path.abspath(sys.executable))):
+                    if already_tried or not _dir_is_writable(os.path.dirname(os.path.abspath(sys.executable))):
                         return {
                             "kind": "exe_manual",
                             "version": remote_ver or cur_version,
@@ -2993,7 +2995,13 @@ def _clean_restart_env():
 
 
 def restart_current_process():
-    """Чистый перезапуск .exe / .pyw с очисткой временных переменных PyInstaller."""
+    """Чистый перезапуск .exe / .pyw с освобождением Single-Instance Mutex и очисткой переменных PyInstaller."""
+    rel = globals().get("BSS_RELEASE_MUTEX")
+    if callable(rel):
+        try:
+            rel()
+        except Exception:
+            pass
     clean_env = _clean_restart_env()
     if IS_FROZEN:
         cmd = [sys.executable]
@@ -3003,41 +3011,56 @@ def restart_current_process():
     subprocess.Popen(cmd, env=clean_env, close_fds=True)
 
 
-def apply_staged_exe_update_and_restart(staged_exe_path):
+def apply_staged_exe_update_and_restart(staged_exe_path, target_version=""):
     """
-    Безопасно подменяет текущий .exe после завершения процесса и запускает новую версию.
-    Если замена не удалась — автоматически возвращает старый .exe на место.
+    Пуленепробиваемо подменяет текущий .exe после завершения ВСЕХ процессов PyInstaller (--onefile)
+    и запускает новую версию. Пишет attempted_exe_ver до рестарта, чтобы исключить бесконечный цикл.
     """
     if not (IS_FROZEN and staged_exe_path and os.path.isfile(staged_exe_path)):
-        raise RuntimeError("Нет подготовленного .exe файла для обновления.")
+        raise RuntimeError("No staged .exe found for update.")
+    if target_version:
+        patch_update_meta({"attempted_exe_ver": str(target_version).strip()})
+    rel = globals().get("BSS_RELEASE_MUTEX")
+    if callable(rel):
+        try:
+            rel()
+        except Exception:
+            pass
     target_exe = os.path.abspath(sys.executable)
+    exe_name = os.path.basename(target_exe)
     old_exe = target_exe + ".old"
     os.makedirs(STAGING_DIR, exist_ok=True)
     bat_path = os.path.join(STAGING_DIR, f"apply_exe_update_{os.getpid()}.cmd")
-    pid = os.getpid()
     script = (
         "@echo off\r\n"
         "setlocal\r\n"
-        f'set "PID={pid}"\r\n'
+        f'set "EXENAME={exe_name}"\r\n'
         f'set "SRC={staged_exe_path}"\r\n'
         f'set "DST={target_exe}"\r\n'
         f'set "BAK={old_exe}"\r\n'
         "set /a TRIES=0\r\n"
         ":waitloop\r\n"
-        'tasklist /FI "PID eq %PID%" 2>nul | find "%PID%" >nul\r\n'
+        'tasklist /FI "IMAGENAME eq %EXENAME%" 2>nul | find /I "%EXENAME%" >nul\r\n'
         "if errorlevel 1 goto swap\r\n"
         "set /a TRIES+=1\r\n"
-        "if %TRIES% GEQ 25 goto swap\r\n"
+        "if %TRIES% GEQ 20 goto swap\r\n"
         "ping -n 2 127.0.0.1 >nul\r\n"
         "goto waitloop\r\n"
         ":swap\r\n"
+        "set /a SW=0\r\n"
+        ":swaptry\r\n"
         'if exist "%BAK%" del /F /Q "%BAK%" >nul 2>&1\r\n'
         'move /Y "%DST%" "%BAK%" >nul 2>&1\r\n'
         'copy /Y "%SRC%" "%DST%" >nul 2>&1\r\n'
-        "if errorlevel 1 (\r\n"
-        '  if exist "%BAK%" move /Y "%BAK%" "%DST%" >nul 2>&1\r\n'
-        "  goto launch\r\n"
+        "if not errorlevel 1 goto donecopy\r\n"
+        "set /a SW+=1\r\n"
+        "if %SW% LSS 4 (\r\n"
+        "  ping -n 2 127.0.0.1 >nul\r\n"
+        "  goto swaptry\r\n"
         ")\r\n"
+        'if exist "%BAK%" if not exist "%DST%" move /Y "%BAK%" "%DST%" >nul 2>&1\r\n'
+        "goto launch\r\n"
+        ":donecopy\r\n"
         'del /F /Q "%SRC%" >nul 2>&1\r\n'
         ":launch\r\n"
         'start "" "%DST%"\r\n'
@@ -8755,225 +8778,111 @@ def _load_icon_url_map():
     return out
 
 
-class PhoenixBridge:
-    """JS ↔ Python API для Discord Phoenix WebView2 UI."""
+# ═════════════════════════════════════════════════════════════════════════════
+#  v17.0 — ULTRA-LIGHT DISCORD PHOENIX UI (CustomTkinter + Pillow, ~50 MB RAM)
+# ═════════════════════════════════════════════════════════════════════════════
 
-    def __init__(self, app):
-        self.app = app
-
-    # ── Window Controls ──
-    def win_minimize(self):
-        if self.app.window:
-            self.app.window.minimize()
-
-    def win_toggle_maximize(self):
-        if not self.app.window:
-            return False
-        if self.app._is_maximized:
-            self.app.window.restore()
-            self.app._is_maximized = False
-        else:
-            self.app.window.maximize()
-            self.app._is_maximized = True
-        return self.app._is_maximized
-
-    def win_close(self):
-        self.app.shutdown()
-
-    def set_on_top(self, enabled):
-        self.app.on_top = bool(enabled)
-        if self.app.window:
-            try:
-                self.app.window.on_top = self.app.on_top
-            except Exception:
-                pass
-        return self.app.on_top
-
-    def set_mini_mode(self, mini):
-        return self.app.set_mini_mode(bool(mini))
-
-    # ── Initial State & Search ──
-    def get_init_state(self):
-        return self.app.build_init_payload()
-
-    def search_items(self, query):
-        return self.app.search_items(query)
-
-    def select_item(self, key, source="Search"):
-        return self.app.select_item_by_key(key, source=source)
-
-    def select_recent(self, idx):
-        return self.app.select_recent(int(idx))
-
-    def delete_recent(self, idx):
-        return self.app.delete_recent(int(idx))
-
-    def clear_recent(self):
-        return self.app.clear_recent()
-
-    # ── Beequip Controls ──
-    def update_beequip(self, pot, wax_slots, sub_idx, row_idx, col_idx, unw_stat_idx, req_ab):
-        return self.app.update_beequip_state(
-            int(pot), list(wax_slots), int(sub_idx), int(row_idx), int(col_idx), int(unw_stat_idx), bool(req_ab)
-        )
-
-    def copy_for_discord(self):
-        return self.app.copy_current_for_discord()
-
-    # ── Scanning ──
-    def start_snip(self):
-        threading.Thread(target=self.app.start_snip_scan, daemon=True).start()
-        return True
-
-    def start_scan(self):
-        self.app.trigger_scan("Scan")
-        return True
-
-    def scan_clipboard(self):
-        self.app.trigger_clipboard_scan()
-        return True
-
-    def set_hover(self, enabled):
-        self.app.set_hover(bool(enabled))
-        return self.app.hover_enabled
-
-    # ── Trade Calculator ──
-    def add_to_trade(self, side):
-        return self.app.add_current_to_trade(str(side))
-
-    def remove_trade_item(self, side, idx):
-        return self.app.remove_trade_item(str(side), int(idx))
-
-    def clear_trade(self):
-        return self.app.clear_trade()
-
-    def copy_trade_summary(self):
-        return self.app.copy_trade_summary()
-
-    # ── Sticker Log ──
-    def open_roblox_profile(self, creator_id):
-        try:
-            webbrowser.open(f"https://www.roblox.com/users/{int(creator_id)}/profile")
-        except Exception:
-            pass
-        return True
-
-    def copy_text(self, text):
-        return self.app.copy_to_clipboard(str(text or ""))
-
-    def clear_sticker_log(self):
-        self.app.classic_history.clear()
-        return []
-
-    def export_sticker_csv(self):
-        return self.app.export_sticker_csv()
-
-    # ── Market Watch & Refresh ──
-    def get_market_watch(self):
-        return self.app.build_market_watch()
-
-    def refresh_db(self, force=False):
-        self.app.start_db_refresh(force=bool(force), auto=False)
-        self.app.start_live_prices_sync(manual=True)
-        return True
-
-    def sync_live_prices(self):
-        self.app.start_live_prices_sync(manual=True)
-        return True
-
-    # ── Settings, Language, Themes, Hotkeys ──
-    def set_language(self, lang):
-        return self.app.set_language(str(lang))
-
-    def set_theme(self, theme_id):
-        return self.app.set_phoenix_theme(str(theme_id))
-
-    def set_scan_debug(self, enabled):
-        self.app.settings["scan_debug"] = bool(enabled)
-        save_settings(self.app.settings)
-        if self.app.current_item and self.app.current_item["type"] == "beequip":
-            self.app.push_current_item()
-        return self.app.settings["scan_debug"]
-
-    def save_hotkeys(self, snip_mod, snip_vk, scan_mod, scan_vk):
-        return self.app.apply_hotkeys(int(snip_mod), int(snip_vk), int(scan_mod), int(scan_vk))
-
-    def reset_hotkeys(self):
-        s = DEFAULT_SETTINGS["snip_hotkey"]
-        c = DEFAULT_SETTINGS["scan_hotkey"]
-        return self.app.apply_hotkeys(s["mod"], s["vk"], c["mod"], c["vk"])
-
-    # ── Desktop Shortcut Installer ──
-    def install_shortcuts(self, desktop=True, start_menu=True, relaunch=True):
-        res = install_app_and_shortcuts(create_desktop=bool(desktop), create_start_menu=bool(start_menu))
-        self.app.settings["install_dismissed"] = True
-        save_settings(self.app.settings)
-        if relaunch and res.get("should_relaunch"):
-            threading.Timer(0.6, self.app.relaunch_installed_exe, args=(res["installed_exe"],)).start()
-        return {"ok": True, "status": get_install_status(), "relaunching": bool(relaunch and res.get("should_relaunch"))}
-
-    def dismiss_install_banner(self):
-        self.app.settings["install_dismissed"] = True
-        save_settings(self.app.settings)
-        return True
-
-    def remove_shortcuts(self):
-        res = uninstall_shortcuts()
-        return {"ok": res["ok"], "status": get_install_status()}
-
-    # ── Updates & Diagnostics ──
-    def check_updates_now(self):
-        self.app.start_app_update_check(manual=True)
-        return True
-
-    def apply_update_now(self):
-        self.app.restart_now_for_update()
-        return True
-
-    def defer_update(self):
-        self.app.defer_update()
-        return True
-
-    def rollback_version(self):
-        return self.app.rollback_and_restart()
-
-    def open_url(self, url):
-        if str(url or "").startswith("https://"):
-            webbrowser.open(url)
-        return True
-
-    def open_crash_log(self):
-        if os.path.isfile(CRASH_LOG_PATH):
-            try:
-                os.startfile(CRASH_LOG_PATH)
-            except Exception:
-                pass
-        return True
+PHOENIX_THEMES = {
+    "phoenix": {
+        "name": "Phoenix Dark",
+        "RAIL": "#0f1013", "SIDEBAR": "#18191d", "BG": "#1e1f24",
+        "CARD": "#25272e", "CARD_ALT": "#2b2e37", "HOVER": "#343844",
+        "BORDER": "#323540", "TEXT": "#f2f3f5", "MUTED": "#949ba4",
+        "BLURPLE": "#5865f2", "BLURPLE_H": "#4752c4",
+        "GOLD": "#f5b942", "GOLD_BG": "#342c1c",
+        "PURPLE": "#c084fc", "PURPLE_BG": "#2c213a",
+        "GREEN": "#23a55a", "GREEN_BG": "#1b3326",
+        "RED": "#f23f43", "RED_BG": "#3b1f23",
+        "CYAN": "#38bdf8",
+    },
+    "onyx": {
+        "name": "Onyx AMOLED",
+        "RAIL": "#060709", "SIDEBAR": "#0d0e12", "BG": "#121318",
+        "CARD": "#181a21", "CARD_ALT": "#1f222b", "HOVER": "#282c38",
+        "BORDER": "#252834", "TEXT": "#f2f3f5", "MUTED": "#8b93a1",
+        "BLURPLE": "#5865f2", "BLURPLE_H": "#4752c4",
+        "GOLD": "#f5b942", "GOLD_BG": "#2b2314",
+        "PURPLE": "#c084fc", "PURPLE_BG": "#231930",
+        "GREEN": "#23a55a", "GREEN_BG": "#14291e",
+        "RED": "#f23f43", "RED_BG": "#30171b",
+        "CYAN": "#38bdf8",
+    },
+    "honey": {
+        "name": "Honey Amber",
+        "RAIL": "#100d0a", "SIDEBAR": "#18130e", "BG": "#1f1913",
+        "CARD": "#282018", "CARD_ALT": "#31271d", "HOVER": "#3d3124",
+        "BORDER": "#3e3226", "TEXT": "#f7f1e8", "MUTED": "#a69887",
+        "BLURPLE": "#f59e0b", "BLURPLE_H": "#d97706",
+        "GOLD": "#fcd34d", "GOLD_BG": "#3a2e18",
+        "PURPLE": "#d8b4fe", "PURPLE_BG": "#302138",
+        "GREEN": "#4ade80", "GREEN_BG": "#1d3323",
+        "RED": "#fb7185", "RED_BG": "#3b1f24",
+        "CYAN": "#38bdf8",
+    },
+    "blurple": {
+        "name": "Midnight Blurple",
+        "RAIL": "#0d0f1a", "SIDEBAR": "#141729", "BG": "#191d33",
+        "CARD": "#212642", "CARD_ALT": "#282e4f", "HOVER": "#323961",
+        "BORDER": "#343b63", "TEXT": "#eef2ff", "MUTED": "#94a0c4",
+        "BLURPLE": "#6366f1", "BLURPLE_H": "#4f46e5",
+        "GOLD": "#fbbf24", "GOLD_BG": "#332a1b",
+        "PURPLE": "#c084fc", "PURPLE_BG": "#2b2144",
+        "GREEN": "#34d399", "GREEN_BG": "#18332c",
+        "RED": "#f87171", "RED_BG": "#3a1f28",
+        "CYAN": "#38bdf8",
+    },
+}
 
 
-class PhoenixApp:
-    """Главный контроллер v16.0 для Discord Phoenix WebView2 UI."""
+def _hex_to_colorref(hex_str):
+    h = str(hex_str or "#0f1013").lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return r | (g << 8) | (b << 16)
 
-    def __init__(self):
+
+def _apply_dwm_dark_titlebar(win, caption_hex="#0f1013", text_hex="#f2f3f5"):
+    """Красит нативный системный заголовок Windows 10/11 в цвет Discord Phoenix (плавный drag + мгновенное закрытие)."""
+    try:
+        win.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+        dwm = ctypes.windll.dwmapi
+        val_dark = ctypes.c_int(1)
+        for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE
+            dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val_dark), ctypes.sizeof(val_dark))
+        cap_col = ctypes.c_uint(_hex_to_colorref(caption_hex))
+        txt_col = ctypes.c_uint(_hex_to_colorref(text_hex))
+        dwm.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(cap_col), ctypes.sizeof(cap_col))
+        dwm.DwmSetWindowAttribute(hwnd, 36, ctypes.byref(txt_col), ctypes.sizeof(txt_col))
+    except Exception:
+        pass
+
+
+class BSSPhoenixCTkApp:
+    """Ультра-лёгкий Discord Phoenix интерфейс на CustomTkinter + Pillow (~50 MB RAM, 0% idle CPU)."""
+
+    def __init__(self, root):
+        import customtkinter as ctk
         global CURRENT_LANG
+        self.ctk = ctk
+        self.root = root
         self.settings = load_settings()
         CURRENT_LANG = "ru" if self.settings.get("lang") == "ru" else "en"
-        self.phoenix_theme = self.settings.get("phoenix_theme") or "phoenix"
+        self.theme_id = self.settings.get("phoenix_theme") or "phoenix"
+        if self.theme_id not in PHOENIX_THEMES:
+            self.theme_id = "phoenix"
+        self.P = PHOENIX_THEMES[self.theme_id]
+
         self.db = ValueDatabase()
         self.icon_matcher = IconMatcher()
         self.icon_url_map = _load_icon_url_map()
         load_live_market_cache()
+        self.ev_queue = queue.Queue()
 
-        self.window = None
-        self.bridge = PhoenixBridge(self)
-        self._is_maximized = False
-        self._is_mini = False
-        self._normal_size = (640, 760)
-        self.on_top = True
-        self.hover_enabled = False
-        self.hover_event = threading.Event()
+        self._img_cache = {}
+        self._img_cache_order = deque(maxlen=40)
+        self._logo_img = self._load_logo_ctk(42)
+
         self._running = True
-
         self.rapid_ocr = None
         self.rapid_init_done = False
         self.ocr_busy = False
@@ -8987,7 +8896,18 @@ class PhoenixApp:
         self.update_check_busy = False
         self.pending_update_info = None
         self.update_dismissed = False
+        self.update_countdown = 0
+        self.update_timer_id = None
         self._hk_thread_id = None
+
+        self.on_top = True
+        self.hover_enabled = False
+        self.hover_event = threading.Event()
+        self.active_tab = "inspector"
+        self.is_mini = False
+        self._normal_geo = "630x750"
+        self.raw_tbl_open = False
+        self.settings_win = None
 
         self.current_item = None
         self.current_source = ""
@@ -8995,7 +8915,7 @@ class PhoenixApp:
         self.current_eval = None
         self.last_ocr_bq_info = None
         self.inferred_candidates = []
-        self.last_extra_warn = None
+        self.last_extra_warn = ""
 
         self.bq_pot = 3
         self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
@@ -9011,174 +8931,877 @@ class PhoenixApp:
         self.trade_give = []
         self.trade_get = []
         self.classic_history = []
+        self.sel_log_meta = None
         self.ocr_mode_name = "Fast OCR" if RAPID_OCR_LIBS else "Windows OCR"
 
-    def _emit(self, kind, payload=None):
-        if not self.window or not self._running:
-            return
+        self._configure_root()
+        self._build_ui()
+        self._load_initial_db()
+
+        self._init_log_positions()
+        threading.Thread(target=self._log_watcher, daemon=True).start()
+        self._start_hotkey_thread()
+        threading.Thread(target=self._hover_worker, daemon=True).start()
+
+        self.root.bind("<Control-v>", lambda _e: self._on_ctrl_v())
+        self.root.bind("<Control-V>", lambda _e: self._on_ctrl_v())
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        globals()["BSS_APP_STARTED"] = True
+        # Очищаем attempted_exe_ver после успешного запуска новой версии лаунчера
+        meta_patch = {}
+        if self.update_meta.get("attempted_exe_ver") == APP_VERSION:
+            meta_patch["attempted_exe_ver"] = ""
+        if self.update_cfg.get("github_repo") and self.update_meta.get("github_repo") != self.update_cfg["github_repo"]:
+            meta_patch["github_repo"] = self.update_cfg["github_repo"]
+            meta_patch["github_branch"] = self.update_cfg["github_branch"]
+        if self.effective_update_link and self.update_meta.get("update_link") != self.effective_update_link:
+            meta_patch["update_link"] = self.effective_update_link
+        if meta_patch:
+            self.update_meta.update(meta_patch)
+            patch_update_meta(meta_patch)
+
+        self.root.after(150, self._poll_events)
+        if self.update_cfg.get("github_repo"):
+            self.root.after(1600, self._start_live_prices_sync)
+        if LAUNCHER_ACTIVE and (self.update_cfg.get("github_repo") or self.update_cfg.get("manifest_url") or self.effective_update_link):
+            self.root.after(3500, self._start_app_update_check)
+
+    def _load_logo_ctk(self, size=42):
         try:
-            js = f"window.__onPyEvent && window.__onPyEvent({json.dumps({'type': kind, 'data': payload}, ensure_ascii=False)})"
-            self.window.evaluate_js(js)
+            from PIL import Image
+            if APP_ICON_PNG and os.path.isfile(APP_ICON_PNG):
+                im = Image.open(APP_ICON_PNG).convert("RGBA")
+                return self.ctk.CTkImage(light_image=im, dark_image=im, size=(size, size))
         except Exception:
             pass
+        return None
+
+    def _configure_root(self):
+        self.ctk.set_appearance_mode("dark")
+        self.root.title(f"BSS Value Inspector v{APP_VERSION}")
+        self.root.geometry(self._normal_geo)
+        self.root.minsize(540, 600)
+        self.root.configure(fg_color=self.P["RAIL"])
+        self.root.attributes("-topmost", self.on_top)
+        if APP_ICON_ICO and os.path.isfile(APP_ICON_ICO):
+            try:
+                self.root.iconbitmap(APP_ICON_ICO)
+            except Exception:
+                pass
+        _apply_dwm_dark_titlebar(self.root, self.P["RAIL"], self.P["TEXT"])
+        self._apply_ttk_dark_style()
+
+    def _apply_ttk_dark_style(self):
+        P = self.P
+        st = ttk.Style()
+        try:
+            st.theme_use("clam")
+        except Exception:
+            pass
+        st.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        st.configure(
+            "Treeview", background=P["SIDEBAR"], fieldbackground=P["SIDEBAR"],
+            foreground=P["TEXT"], rowheight=24, borderwidth=0, relief="flat", font=(FONT, 9),
+        )
+        st.configure(
+            "Treeview.Heading", background=P["CARD_ALT"], foreground=P["MUTED"],
+            relief="flat", borderwidth=0, font=(FONT, 8, "bold"), padding=(6, 4),
+        )
+        st.map("Treeview", background=[("selected", P["HOVER"])], foreground=[("selected", P["GOLD"])])
+
+    def _on_close(self):
+        self._running = False
+        if self._hk_thread_id:
+            try:
+                ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)
+            except Exception:
+                pass
+        rel = globals().get("BSS_RELEASE_MUTEX")
+        if callable(rel):
+            try:
+                rel()
+            except Exception:
+                pass
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+        os._exit(0)
 
     def _icon_for_key(self, key):
         nk = re.sub(r"[^a-z0-9_]+", "", str(key or "").lower())
         return self.icon_url_map.get(nk, "")
 
-    def _sync_wax_mode(self):
-        used = sum(1 for s in self.bq_wax_slots if s)
-        self.bq_waxes_num = used
-        self.bq_wax_mode = "unwaxed" if used == 0 else ("waxed" if used >= 5 else "partial")
+    def _request_item_icon_async(self, item_key, url):
+        if not url:
+            return
+        if item_key in self._img_cache:
+            self._apply_hero_img(self._img_cache[item_key])
+            return
 
-    def copy_to_clipboard(self, text):
+        def worker():
+            try:
+                from PIL import Image
+                raw = _http_get_bytes(url, APP_VERSION, max_bytes=1024 * 1024, timeout=8)
+                if not raw:
+                    return
+                im = Image.open(io.BytesIO(raw)).convert("RGBA")
+                self.ev_queue.put(("icon_img_ready", (item_key, im)))
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply_hero_img(self, ctk_img):
         try:
-            r = tk.Tk()
-            r.withdraw()
-            r.clipboard_clear()
-            r.clipboard_append(text)
-            r.update()
-            r.destroy()
+            if hasattr(self, "hero_img_lbl") and self.hero_img_lbl.winfo_exists():
+                self.hero_img_lbl.configure(image=ctk_img, text="")
+        except Exception:
+            pass
+
+    def _copy_text(self, text):
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(text)
+            self.root.update()
             return True
         except Exception:
-            try:
-                p = subprocess.Popen(["clip"], stdin=subprocess.PIPE, creationflags=0x08000000)
-                p.communicate(text.encode("utf-16-le"))
-                return True
-            except Exception:
-                return False
+            return False
 
-    def build_init_payload(self):
+    # ───────────── BUILD DISCORD PHOENIX UI ─────────────
+    def _build_ui(self):
+        ctk = self.ctk
+        P = self.P
+        en = (CURRENT_LANG == "en")
+        snip_lbl = self.settings["snip_hotkey"]["label"]
+        scan_lbl = self.settings["scan_hotkey"]["label"]
+
+        # Main full container (hidden in Mini mode)
+        self.main_shell = ctk.CTkFrame(self.root, fg_color=P["RAIL"], corner_radius=0)
+        self.main_shell.pack(fill="both", expand=True)
+
+        # 1. Install Desktop Shortcut Banner (only when frozen & not installed/pinned yet)
         inst = get_install_status()
-        show_install = (
+        show_inst = (
             inst["is_frozen"]
             and (not inst["installed_in_appdata"] or not inst["has_desktop_shortcut"])
             and not bool(self.settings.get("install_dismissed", False))
         )
-        return {
-            "app_version": APP_VERSION,
-            "launcher_version": LAUNCHER_VERSION,
-            "lang": CURRENT_LANG,
-            "theme": self.phoenix_theme,
-            "icon_uri": _get_app_icon_data_uri(),
-            "on_top": self.on_top,
-            "hover": self.hover_enabled,
-            "scan_debug": bool(self.settings.get("scan_debug", False)),
-            "snip_hotkey": self.settings["snip_hotkey"],
-            "scan_hotkey": self.settings["scan_hotkey"],
-            "ocr_mode": self.ocr_mode_name,
-            "db_count": len(self.db.items),
-            "icons_count": len(self.icon_matcher.sigs),
-            "live_count": get_live_override_count(),
-            "turp_cost": get_turp_cost(),
-            "update_cfg": self.update_cfg,
-            "can_rollback": can_rollback_core(),
-            "backup_version": get_backup_version(),
-            "has_crash_log": os.path.isfile(CRASH_LOG_PATH),
-            "install_status": inst,
-            "show_install_banner": show_install,
-            "pending_update": self.pending_update_info,
-            "recent": self.recent_list,
-            "trade": self.build_trade_payload(),
-            "market_watch": self.build_market_watch(),
-            "sticker_log": self.classic_history[:120],
-            "quick_items": self._build_quick_items(),
-        }
+        self.install_banner = ctk.CTkFrame(self.main_shell, fg_color="#232852", corner_radius=0, height=34)
+        ctk.CTkLabel(
+            self.install_banner,
+            text="📌 Pin BSS Value Inspector to your Desktop & Start Menu?" if en else "📌 Создать ярлык на Рабочем столе и в меню Пуск?",
+            text_color="#e0e7ff", font=(FONT, 11, "bold"),
+        ).pack(side="left", padx=12, pady=5)
+        ctk.CTkButton(
+            self.install_banner, text="✕", width=26, height=22, corner_radius=6,
+            fg_color="transparent", hover_color=P["HOVER"], text_color=P["MUTED"],
+            command=self._dismiss_install_banner,
+        ).pack(side="right", padx=(2, 8), pady=5)
+        ctk.CTkButton(
+            self.install_banner, text="Install & Pin" if en else "Установить", width=96, height=24, corner_radius=7,
+            fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], text_color="#fff", font=(FONT, 11, "bold"),
+            command=lambda: self._run_install_shortcuts(relaunch=True),
+        ).pack(side="right", padx=4, pady=5)
+        if show_inst:
+            self.install_banner.pack(side="top", fill="x")
 
-    def _build_quick_items(self):
-        picks = ["smileysticker", "toydrum", "candyring", "pinecone", "cubbuddyvoucher", "bearbeevoucher"]
-        out = []
-        for k in picks:
-            it = self.db.items.get(k)
-            if it:
-                out.append({
-                    "key": it["key"], "name": it["name"], "category": tr_cat(it["category"]),
-                    "type": it["type"], "icon": self._icon_for_key(it["key"]),
-                    "price": it.get("price_pretty") or ("Beequip" if it["type"] == "beequip" else "—"),
-                })
-        return out
+        # 2. Auto-Update Countdown Banner
+        self.update_banner = ctk.CTkFrame(self.main_shell, fg_color=P["GREEN_BG"], corner_radius=0, height=34)
+        self.update_msg_var = tk.StringVar(value="")
+        ctk.CTkLabel(
+            self.update_banner, textvariable=self.update_msg_var,
+            text_color="#dcfce7", font=(FONT, 11, "bold"),
+        ).pack(side="left", padx=12, pady=5)
+        ctk.CTkButton(
+            self.update_banner, text=tr("upd_later"), width=64, height=24, corner_radius=7,
+            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 11, "bold"),
+            command=self._defer_update,
+        ).pack(side="right", padx=(3, 8), pady=5)
+        ctk.CTkButton(
+            self.update_banner, text=tr("upd_details"), width=64, height=24, corner_radius=7,
+            fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"),
+            command=self._pause_upd_open_details,
+        ).pack(side="right", padx=3, pady=5)
+        ctk.CTkButton(
+            self.update_banner, text=tr("upd_now"), width=62, height=24, corner_radius=7,
+            fg_color=P["GREEN"], hover_color="#1d8f4d", text_color="#fff", font=(FONT, 11, "bold"),
+            command=self._restart_now_for_update,
+        ).pack(side="right", padx=3, pady=5)
 
-    def search_items(self, query):
-        q = str(query or "").strip()
-        if not q:
-            return self._build_quick_items()
-        res = self.db.search(q, limit=10)
-        out = []
-        for it in res:
-            ov = get_live_override(it["key"])
-            pr = fmt_signs(float(ov["low"]), float(ov.get("high", ov["low"]))) if (ov and ov.get("low") is not None) else (
-                it.get("price_pretty") if it["type"] != "beequip" else "Beequip"
+        # 3. Bottom Status Bar
+        self.status_bar = ctk.CTkFrame(self.main_shell, fg_color=P["RAIL"], corner_radius=0, height=26)
+        self.status_bar.pack(side="bottom", fill="x")
+        self.status_var = tk.StringVar(value="Loading values…" if en else "Загрузка базы…")
+        ctk.CTkLabel(
+            self.status_bar, textvariable=self.status_var,
+            text_color=P["MUTED"], font=(FONT, 10), anchor="w",
+        ).pack(side="left", padx=12, pady=3)
+        self.btn_ver_pill = ctk.CTkButton(
+            self.status_bar, text=f"v{APP_VERSION}", width=58, height=20, corner_radius=9,
+            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 10, "bold"),
+            command=lambda: self.open_settings_modal("updates"),
+        )
+        self.btn_ver_pill.pack(side="right", padx=8, pady=3)
+
+        # 4. Workspace: Left Discord Rail + Active Screen
+        ws = ctk.CTkFrame(self.main_shell, fg_color=P["BG"], corner_radius=0)
+        ws.pack(side="top", fill="both", expand=True)
+
+        self.rail = ctk.CTkFrame(ws, fg_color=P["RAIL"], width=56, corner_radius=0)
+        self.rail.pack(side="left", fill="y")
+        self.rail.pack_propagate(False)
+
+        self.rail_btns = {}
+        for tid, ico in [("inspector", "🔍"), ("trade", "🤝"), ("market", "📈"), ("log", "📜")]:
+            b = ctk.CTkButton(
+                self.rail, text=ico, width=40, height=40, corner_radius=12,
+                fg_color=P["CARD"], hover_color=P["BLURPLE"], text_color=P["TEXT"],
+                font=(FONT, 16), command=lambda k=tid: self.switch_tab(k),
             )
-            out.append({
-                "key": it["key"], "name": it["name"], "category": tr_cat(it["category"]),
-                "type": it["type"], "icon": self._icon_for_key(it["key"]),
-                "price": pr, "trend": (ov.get("trend", "") if ov else ""),
-            })
-        return out
+            b.pack(pady=(8, 0))
+            self.rail_btns[tid] = b
 
-    def build_market_watch(self):
-        items = []
-        with LIVE_MARKET_LOCK:
-            ovs = dict(LIVE_MARKET.get("overrides", {}))
-            covs = dict(LIVE_MARKET.get("caustic_overrides", {}))
-            upd = LIVE_MARKET.get("updated_at", "")
-        for k, ov in ovs.items():
-            it = self.db.items.get(k)
-            if not it or ov.get("low") is None:
-                continue
-            lo = float(ov["low"])
-            hi = float(ov.get("high", lo))
-            items.append({
-                "key": it["key"], "name": it["name"], "category": tr_cat(it["category"]),
-                "icon": self._icon_for_key(it["key"]),
-                "live_price": fmt_signs(lo, hi),
-                "sheet_price": it.get("price_pretty", "—"),
-                "trend": str(ov.get("trend") or "stable"),
-                "demand": str(ov.get("demand") or it.get("demand") or "—"),
-                "note": str(ov.get("note") or ""),
-                "kind": "market",
-            })
-        for ck, cov in covs.items():
-            base_k = ck.split(":")[0]
-            pot_s = ck.split(":")[1] if ":" in ck else ""
-            it = self.db.items.get(base_k)
-            if not it or cov.get("low") is None:
-                continue
-            lo = float(cov["low"])
-            hi = float(cov.get("high", lo))
-            items.append({
-                "key": it["key"], "name": f"{it['name']} ({pot_s}★ 1/5 Caustic)" if pot_s else f"{it['name']} (1/5 Caustic)",
-                "category": "Caustic EV",
-                "icon": self._icon_for_key(it["key"]),
-                "live_price": fmt_signs(lo, hi),
-                "sheet_price": "1/5 Caustic",
-                "trend": "up",
-                "demand": "Overpay",
-                "note": str(cov.get("note") or ""),
-                "kind": "caustic",
-            })
-        return {"updated_at": upd, "turp_cost": get_turp_cost(), "items": items}
+        # Bottom rail controls
+        ctk.CTkButton(
+            self.rail, text="⚙", width=40, height=38, corner_radius=12,
+            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 16),
+            command=lambda: self.open_settings_modal("settings"),
+        ).pack(side="bottom", pady=(0, 8))
+        ctk.CTkButton(
+            self.rail, text="❓", width=40, height=38, corner_radius=12,
+            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 15),
+            command=lambda: self.open_settings_modal("guide"),
+        ).pack(side="bottom", pady=(0, 6))
+        self.btn_lang_rail = ctk.CTkButton(
+            self.rail, text=CURRENT_LANG.upper(), width=40, height=32, corner_radius=10,
+            fg_color=P["CARD"], hover_color=P["BLURPLE"], text_color=P["GOLD"], font=(FONT, 11, "bold"),
+            command=self.toggle_language,
+        )
+        self.btn_lang_rail.pack(side="bottom", pady=(0, 6))
 
-    def select_item_by_key(self, key, source="Search"):
-        it = self.db.items.get(key)
-        if not it:
-            return None
-        return self.show_item(it, source=source)
+        # Main Screen Container
+        self.screen_area = ctk.CTkFrame(ws, fg_color=P["BG"], corner_radius=0)
+        self.screen_area.pack(side="left", fill="both", expand=True)
 
+        self.views = {}
+        self._build_inspector_view(snip_lbl, scan_lbl)
+        self._build_trade_view()
+        self._build_market_view()
+        self._build_log_view()
+        self._build_mini_shell(snip_lbl)
+
+        # Floating search suggestions popup
+        self.suggest_frame = ctk.CTkFrame(self.root, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BORDER"], corner_radius=10)
+        self.suggest_items = []
+
+        self.switch_tab(self.active_tab)
+
+    def _build_inspector_view(self, snip_lbl, scan_lbl):
+        ctk = self.ctk
+        P = self.P
+        en = (CURRENT_LANG == "en")
+
+        wrap = ctk.CTkFrame(self.screen_area, fg_color=P["BG"], corner_radius=0)
+        self.views["inspector"] = wrap
+
+        # Command bar (pinned at top)
+        cmd = ctk.CTkFrame(wrap, fg_color=P["BG"], corner_radius=0)
+        cmd.pack(fill="x", padx=12, pady=(10, 6))
+
+        self.search_var = tk.StringVar()
+        self.search_entry = ctk.CTkEntry(
+            cmd, textvariable=self.search_var, height=34, corner_radius=9,
+            fg_color=P["SIDEBAR"], border_color=P["BORDER"], border_width=1,
+            text_color=P["TEXT"], placeholder_text_color=P["MUTED"],
+            placeholder_text="Search sticker, beequip, voucher…" if en else "Поиск стикера, биквипа, ваучера…",
+            font=(FONT, 12),
+        )
+        self.search_entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.search_entry.bind("<KeyRelease>", self._on_search_change)
+        self.search_entry.bind("<Return>", self._on_search_enter)
+        self.search_entry.bind("<Escape>", lambda _e: self._hide_suggest())
+
+        self.btn_snip = ctk.CTkButton(
+            cmd, text=f"✂ Snip ({snip_lbl})" if en else f"✂ Рамка ({snip_lbl})",
+            height=34, width=112, corner_radius=9,
+            fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], text_color="#fff", font=(FONT, 12, "bold"),
+            command=self.start_snip_scan,
+        )
+        self.btn_snip.pack(side="left", padx=(0, 5))
+
+        self.btn_scan = ctk.CTkButton(
+            cmd, text="⚡ Scan" if en else "⚡ Скан", height=34, width=68, corner_radius=9,
+            fg_color=P["GOLD"], hover_color="#e0a62e", text_color="#111214", font=(FONT, 12, "bold"),
+            command=lambda: self.trigger_scan("Scan"),
+        )
+        self.btn_scan.pack(side="left", padx=(0, 5))
+
+        self.btn_refresh = ctk.CTkButton(
+            cmd, text="↻", height=34, width=34, corner_radius=9,
+            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 14, "bold"),
+            command=self._on_refresh_click,
+        )
+        self.btn_refresh.pack(side="left", padx=(0, 4))
+
+        self.btn_ontop = ctk.CTkButton(
+            cmd, text="📌", height=34, width=34, corner_radius=9,
+            fg_color=P["BLURPLE"] if self.on_top else P["CARD"], hover_color=P["BLURPLE_H"],
+            text_color="#fff" if self.on_top else P["MUTED"], font=(FONT, 13),
+            command=self._toggle_on_top,
+        )
+        self.btn_ontop.pack(side="left", padx=(0, 4))
+
+        ctk.CTkButton(
+            cmd, text="◱", height=34, width=34, corner_radius=9,
+            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 13),
+            command=lambda: self.toggle_mini_mode(True),
+        ).pack(side="left")
+
+        # Scrollable body
+        self.insp_scroll = ctk.CTkScrollableFrame(
+            wrap, fg_color=P["BG"], scrollbar_button_color=P["CARD_ALT"],
+            scrollbar_button_hover_color=P["HOVER"], corner_radius=0,
+        )
+        self.insp_scroll.pack(fill="both", expand=True, padx=6, pady=(0, 4))
+        body = self.insp_scroll
+
+        # Candidate strip
+        self.cand_bar = ctk.CTkFrame(body, fg_color="#232852", border_width=1, border_color=P["BLURPLE"], corner_radius=10)
+        self.cand_inner = ctk.CTkFrame(self.cand_bar, fg_color="transparent")
+        self.cand_inner.pack(fill="x", padx=8, pady=6)
+
+        # Welcome Onboarding Card
+        self.welcome_card = ctk.CTkFrame(body, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=14)
+        self.welcome_card.pack(fill="x", padx=6, pady=(2, 8))
+        wh = ctk.CTkFrame(self.welcome_card, fg_color="transparent")
+        wh.pack(fill="x", padx=14, pady=(14, 10))
+        if self._logo_img:
+            ctk.CTkLabel(wh, image=self._logo_img, text="").pack(side="left", padx=(0, 12))
+        wt = ctk.CTkFrame(wh, fg_color="transparent")
+        wt.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(
+            wt, text="Ready to inspect values" if en else "Готов к оценке предметов",
+            text_color=P["TEXT"], font=(FONT, 16, "bold"), anchor="w",
+        ).pack(fill="x")
+        ctk.CTkLabel(
+            wt, text="Works in Roblox, Discord & BSSTRADES — zero lag (~50 MB RAM)" if en else "Работает в Roblox, Discord и BSSTRADES — ~50 МБ RAM",
+            text_color=P["MUTED"], font=(FONT, 11), anchor="w",
+        ).pack(fill="x")
+
+        tiles = ctk.CTkFrame(self.welcome_card, fg_color="transparent")
+        tiles.pack(fill="x", padx=14, pady=(0, 10))
+        for ci, (ico, ttl, sub, fn) in enumerate([
+            ("✂️", f"Snip ({snip_lbl})" if en else f"Рамка ({snip_lbl})", "Drag any card" if en else "Обведи карточку", self.start_snip_scan),
+            ("📋", "Paste (Ctrl+V)" if en else "Вставить (Ctrl+V)", "Image or text" if en else "Скрин или текст", self._on_ctrl_v),
+            ("🔍", "Search" if en else "Поиск", "Type item name" if en else "Введи название", lambda: self.search_entry.focus_set()),
+        ]):
+            tiles.grid_columnconfigure(ci, weight=1, uniform="ob")
+            tcard = ctk.CTkButton(
+                tiles, text=f"{ico}  {ttl}\n{sub}", height=60, corner_radius=10,
+                fg_color=P["SIDEBAR"], hover_color=P["HOVER"], border_width=1, border_color=P["BORDER"],
+                text_color=P["TEXT"], font=(FONT, 11, "bold"), command=fn,
+            )
+            tcard.grid(row=0, column=ci, sticky="ew", padx=(0 if ci == 0 else 6, 0))
+
+        self.quick_wrap = ctk.CTkFrame(self.welcome_card, fg_color="transparent")
+        self.quick_wrap.pack(fill="x", padx=14, pady=(0, 12))
+
+        # ── DISCORD EMBED HERO CARD ──
+        self.hero_outer = ctk.CTkFrame(body, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+        self.hero_accent = ctk.CTkFrame(self.hero_outer, fg_color=P["GOLD"], width=5, corner_radius=4)
+        self.hero_accent.pack(side="left", fill="y", padx=(4, 0), pady=6)
+
+        hero = ctk.CTkFrame(self.hero_outer, fg_color="transparent")
+        hero.pack(side="left", fill="both", expand=True, padx=12, pady=10)
+
+        htop = ctk.CTkFrame(hero, fg_color="transparent")
+        htop.pack(fill="x")
+        thumb_box = ctk.CTkFrame(htop, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BORDER"], width=54, height=54, corner_radius=11)
+        thumb_box.pack(side="left", padx=(0, 12))
+        thumb_box.pack_propagate(False)
+        self.hero_img_lbl = ctk.CTkLabel(thumb_box, text="🐝", font=(FONT, 22), text_color=P["GOLD"])
+        self.hero_img_lbl.pack(expand=True)
+
+        hmeta = ctk.CTkFrame(htop, fg_color="transparent")
+        hmeta.pack(side="left", fill="x", expand=True)
+        self.c_meta_var = tk.StringVar(value="")
+        ctk.CTkLabel(hmeta, textvariable=self.c_meta_var, text_color=P["MUTED"], font=(FONT, 10, "bold"), anchor="w").pack(fill="x")
+        self.c_name_var = tk.StringVar(value="")
+        ctk.CTkLabel(hmeta, textvariable=self.c_name_var, text_color=P["TEXT"], font=(FONT, 18, "bold"), anchor="w").pack(fill="x")
+        self.c_badge_var = tk.StringVar(value="")
+        self.c_badge_lbl = ctk.CTkLabel(hmeta, textvariable=self.c_badge_var, text_color=P["GOLD"], font=(FONT, 11, "bold"), anchor="w")
+        self.c_badge_lbl.pack(fill="x")
+
+        # Value tiles row
+        vrow = ctk.CTkFrame(hero, fg_color="transparent")
+        vrow.pack(fill="x", pady=(8, 6))
+        vrow.grid_columnconfigure(0, weight=5)
+        vrow.grid_columnconfigure(1, weight=4)
+
+        self.tile1 = ctk.CTkFrame(vrow, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BORDER"], corner_radius=10)
+        self.tile1.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        self.t1_lbl_var = tk.StringVar(value="VALUE")
+        ctk.CTkLabel(self.tile1, textvariable=self.t1_lbl_var, text_color=P["MUTED"], font=(FONT, 9, "bold"), anchor="w").pack(fill="x", padx=10, pady=(7, 0))
+        self.t1_val_var = tk.StringVar(value="—")
+        self.t1_val_lbl = ctk.CTkLabel(self.tile1, textvariable=self.t1_val_var, text_color=P["GOLD"], font=(FONT, 20, "bold"), anchor="w")
+        self.t1_val_lbl.pack(fill="x", padx=10, pady=(0, 2))
+        self.t1_sub_var = tk.StringVar(value="")
+        ctk.CTkLabel(self.tile1, textvariable=self.t1_sub_var, text_color=P["MUTED"], font=(FONT, 10), anchor="w").pack(fill="x", padx=10, pady=(0, 7))
+
+        self.tile2 = ctk.CTkFrame(vrow, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BORDER"], corner_radius=10)
+        self.tile2.grid(row=0, column=1, sticky="nsew")
+        self.t2_lbl_var = tk.StringVar(value="DEMAND")
+        self.t2_lbl = ctk.CTkLabel(self.tile2, textvariable=self.t2_lbl_var, text_color=P["MUTED"], font=(FONT, 9, "bold"), anchor="w")
+        self.t2_lbl.pack(fill="x", padx=10, pady=(7, 0))
+        self.t2_val_var = tk.StringVar(value="—")
+        self.t2_val_lbl = ctk.CTkLabel(self.tile2, textvariable=self.t2_val_var, text_color=P["TEXT"], font=(FONT, 15, "bold"), anchor="w")
+        self.t2_val_lbl.pack(fill="x", padx=10, pady=(2, 2))
+        self.t2_prog = ctk.CTkProgressBar(self.tile2, height=6, corner_radius=4, fg_color=P["CARD"], progress_color=P["GOLD"])
+        self.t2_sub_var = tk.StringVar(value="")
+        ctk.CTkLabel(self.tile2, textvariable=self.t2_sub_var, text_color=P["MUTED"], font=(FONT, 10), anchor="w").pack(fill="x", padx=10, pady=(0, 6))
+
+        # Purple Caustic Gamble EV Card
+        self.ev_card = ctk.CTkFrame(hero, fg_color=P["PURPLE_BG"], border_width=1, border_color=P["PURPLE"], corner_radius=10)
+        ev_top = ctk.CTkFrame(self.ev_card, fg_color="transparent")
+        ev_top.pack(fill="x", padx=10, pady=(7, 2))
+        self.ev_badge_var = tk.StringVar(value="")
+        ctk.CTkLabel(ev_top, textvariable=self.ev_badge_var, text_color="#e9d5ff", font=(FONT, 11, "bold"), anchor="w").pack(side="left")
+        self.ev_price_var = tk.StringVar(value="")
+        ctk.CTkLabel(ev_top, textvariable=self.ev_price_var, text_color=P["PURPLE"], font=(FONT, 15, "bold"), anchor="e").pack(side="right")
+        self.ev_prog = ctk.CTkProgressBar(self.ev_card, height=7, corner_radius=4, fg_color="#181224", progress_color=P["PURPLE"])
+        self.ev_prog.pack(fill="x", padx=10, pady=(2, 3))
+        self.ev_detail_var = tk.StringVar(value="")
+        ctk.CTkLabel(self.ev_card, textvariable=self.ev_detail_var, text_color="#d8b4fe", font=(FONT, 10), anchor="w", justify="left", wraplength=480).pack(fill="x", padx=10, pady=(0, 7))
+
+        # Breakdown strip
+        self.why_strip = ctk.CTkFrame(hero, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BORDER"], corner_radius=8)
+        self.why_strip.pack(fill="x", pady=(2, 8))
+        self.why_main_var = tk.StringVar(value="")
+        self.why_main_lbl = ctk.CTkLabel(self.why_strip, textvariable=self.why_main_var, text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w", justify="left", wraplength=480)
+        self.why_main_lbl.pack(fill="x", padx=10, pady=(6, 1))
+        self.why_extra_var = tk.StringVar(value="")
+        ctk.CTkLabel(self.why_strip, textvariable=self.why_extra_var, text_color=P["MUTED"], font=(FONT, 10), anchor="w", justify="left", wraplength=480).pack(fill="x", padx=10, pady=(0, 6))
+
+        # Action row
+        arow = ctk.CTkFrame(hero, fg_color="transparent")
+        arow.pack(fill="x")
+        ctk.CTkButton(arow, text=tr("btn_give"), height=28, width=76, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"), command=lambda: self.add_current_to_trade("give")).pack(side="left", padx=(0, 5))
+        ctk.CTkButton(arow, text=tr("btn_get"), height=28, width=76, corner_radius=7, fg_color=P["GOLD"], hover_color="#e0a62e", text_color="#111214", font=(FONT, 11, "bold"), command=lambda: self.add_current_to_trade("get")).pack(side="left", padx=(0, 5))
+        ctk.CTkButton(arow, text=tr("btn_copy"), height=28, width=82, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"), command=self.copy_current_for_discord).pack(side="left")
+        self.btn_tbl = ctk.CTkButton(arow, text=tr("btn_tbl_show"), height=28, width=86, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 11, "bold"), command=self.toggle_raw_table)
+        self.btn_tbl.pack(side="right")
+
+        # Raw Table (collapsible inside hero)
+        self.raw_tbl_wrap = ctk.CTkFrame(hero, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BORDER"], corner_radius=8, height=160)
+        self.raw_tbl_wrap.pack_propagate(False)
+        self.raw_tree = ttk.Treeview(self.raw_tbl_wrap, show="headings", height=5)
+        r_vsb = ttk.Scrollbar(self.raw_tbl_wrap, orient="vertical", command=self.raw_tree.yview)
+        r_hsb = ttk.Scrollbar(self.raw_tbl_wrap, orient="horizontal", command=self.raw_tree.xview)
+        self.raw_tree.configure(yscrollcommand=r_vsb.set, xscrollcommand=r_hsb.set)
+        r_vsb.pack(side="right", fill="y")
+        r_hsb.pack(side="bottom", fill="x")
+        self.raw_tree.pack(fill="both", expand=True, padx=3, pady=3)
+
+        # ── BEEQUIP CONFIGURATOR CARD ──
+        self.bq_card = ctk.CTkFrame(body, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+
+        self.req_ab_var = tk.BooleanVar(value=False)
+        self.req_ab_bar = ctk.CTkFrame(self.bq_card, fg_color=P["GOLD_BG"], corner_radius=8)
+        self.req_ab_chk = ctk.CTkCheckBox(
+            self.req_ab_bar, text="", variable=self.req_ab_var, command=self._recalc_beequip,
+            fg_color=P["GOLD"], hover_color="#e0a62e", checkmark_color="#111", text_color=P["GOLD"], font=(FONT, 11, "bold"),
+        )
+        self.req_ab_chk.pack(anchor="w", padx=10, pady=6)
+
+        # Potential Stars row
+        r_pot = ctk.CTkFrame(self.bq_card, fg_color="transparent")
+        r_pot.pack(fill="x", padx=12, pady=(10, 6))
+        ctk.CTkLabel(r_pot, text=tr("lbl_pot"), text_color=P["MUTED"], font=(FONT, 11, "bold"), width=74, anchor="w").pack(side="left")
+        self.star_zero_btn = ctk.CTkButton(
+            r_pot, text="0★", width=36, height=30, corner_radius=7,
+            fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 11, "bold"),
+            command=lambda: self._set_pot(0),
+        )
+        self.star_zero_btn.pack(side="left", padx=(0, 4))
+        self.star_btns = []
+        for p in range(1, 6):
+            sb = ctk.CTkButton(
+                r_pot, text="★", width=36, height=30, corner_radius=7,
+                fg_color=P["SIDEBAR"], hover_color=P["GOLD_BG"], text_color="#4b5563", font=(FONT, 16, "bold"),
+                command=lambda pv=p: self._set_pot(pv),
+            )
+            sb.pack(side="left", padx=(0, 4))
+            self.star_btns.append(sb)
+        self.pot_readout = tk.StringVar(value="3/5★")
+        ctk.CTkLabel(r_pot, textvariable=self.pot_readout, text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="left", padx=6)
+
+        # Wax presets row
+        r_pre = ctk.CTkFrame(self.bq_card, fg_color="transparent")
+        r_pre.pack(fill="x", padx=12, pady=(0, 5))
+        ctk.CTkLabel(r_pre, text=tr("lbl_waxes"), text_color=P["MUTED"], font=(FONT, 11, "bold"), width=74, anchor="w").pack(side="left")
+        self.preset_btns = {}
+        for pk, plbl, pcmd in [
+            ("unwaxed", tr("wax_unw"), lambda: self._set_wax_preset("unwaxed")),
+            ("partial", f"🟣 {tr('wax_1c')}", lambda: self._set_wax_preset("1caustic")),
+            ("waxed", tr("wax_5"), lambda: self._set_wax_preset("waxed")),
+        ]:
+            pb = ctk.CTkButton(
+                r_pre, text=plbl, height=26, width=96, corner_radius=13,
+                fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 11, "bold"),
+                command=pcmd,
+            )
+            pb.pack(side="left", padx=(0, 5))
+            self.preset_btns[pk] = pb
+
+        # 5 Interactive Wax Slots
+        r_sl = ctk.CTkFrame(self.bq_card, fg_color="transparent")
+        r_sl.pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkLabel(r_sl, text="Click slot" if en else "Слоты", text_color=P["MUTED"], font=(FONT, 10), width=74, anchor="w").pack(side="left")
+        slots_grid = ctk.CTkFrame(r_sl, fg_color="transparent")
+        slots_grid.pack(side="left", fill="x", expand=True)
+        self.wax_slot_btns = []
+        for idx in range(5):
+            slots_grid.grid_columnconfigure(idx, weight=1, uniform="ws")
+            wb = ctk.CTkButton(
+                slots_grid, text="+ Empty", height=32, corner_radius=8,
+                fg_color=P["SIDEBAR"], hover_color=P["HOVER"], border_width=1, border_color=P["BORDER"],
+                text_color=P["MUTED"], font=(FONT, 10, "bold"),
+                command=lambda i=idx: self._cycle_wax_slot(i),
+            )
+            wb.grid(row=0, column=idx, sticky="ew", padx=(0 if idx == 0 else 4, 0))
+            wb.bind("<Button-3>", lambda _e, i=idx: self._clear_wax_slot(i))
+            self.wax_slot_btns.append(wb)
+
+        # Stat OptionMenus
+        self.stat_box = ctk.CTkFrame(self.bq_card, fg_color="transparent")
+        self.stat_box.pack(fill="x", padx=12, pady=(0, 10))
+        self.opt_rows = {}
+        for key_id, lbl_k, cb_fn in [
+            ("sub", "lbl_variant", self._on_sub_opt),
+            ("row", "lbl_cond", self._on_row_opt),
+            ("col", "lbl_stat", self._on_col_opt),
+            ("unw", "lbl_unw_stat", self._on_unw_opt),
+        ]:
+            rf = ctk.CTkFrame(self.stat_box, fg_color="transparent")
+            ctk.CTkLabel(rf, text=tr(lbl_k), text_color=P["MUTED"], font=(FONT, 11, "bold"), width=74, anchor="w").pack(side="left")
+            om = ctk.CTkOptionMenu(
+                rf, values=["—"], height=30, corner_radius=8,
+                fg_color=P["SIDEBAR"], button_color=P["CARD_ALT"], button_hover_color=P["HOVER"],
+                dropdown_fg_color=P["SIDEBAR"], dropdown_hover_color=P["HOVER"], text_color=P["TEXT"],
+                font=(FONT, 11, "bold"), command=cb_fn,
+            )
+            om.pack(side="left", fill="x", expand=True)
+            self.opt_rows[key_id] = (rf, om)
+
+        # ── RECENT ITEMS CARD ──
+        rec_card = ctk.CTkFrame(body, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+        rec_card.pack(fill="x", padx=6, pady=(6, 8))
+        rh = ctk.CTkFrame(rec_card, fg_color="transparent")
+        rh.pack(fill="x", padx=12, pady=(8, 4))
+        ctk.CTkLabel(rh, text=tr("recent_hdr"), text_color=P["MUTED"], font=(FONT, 10, "bold")).pack(side="left")
+        ctk.CTkButton(rh, text=tr("clear"), width=56, height=22, corner_radius=6, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 10, "bold"), command=self._clear_recent).pack(side="right")
+        self.recent_box = ctk.CTkFrame(rec_card, fg_color="transparent")
+        self.recent_box.pack(fill="x", padx=10, pady=(0, 8))
+        self._render_recent()
+
+    def _build_trade_view(self):
+        ctk = self.ctk
+        P = self.P
+        en = (CURRENT_LANG == "en")
+        v = ctk.CTkFrame(self.screen_area, fg_color=P["BG"], corner_radius=0)
+        self.views["trade"] = v
+
+        top = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+        top.pack(fill="x", padx=12, pady=(10, 8))
+        tr1 = ctk.CTkFrame(top, fg_color="transparent")
+        tr1.pack(fill="x", padx=12, pady=(10, 6))
+        self.trade_verdict_var = tk.StringVar(value=tr("trade_init"))
+        self.trade_verdict_lbl = ctk.CTkLabel(tr1, textvariable=self.trade_verdict_var, text_color=P["GOLD"], font=(FONT, 14, "bold"), anchor="w")
+        self.trade_verdict_lbl.pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(tr1, text="📋 Copy" if en else "📋 Копировать", width=86, height=28, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], font=(FONT, 11, "bold"), command=self.copy_trade_summary).pack(side="right", padx=(6, 0))
+        ctk.CTkButton(tr1, text=tr("trade_reset"), width=62, height=28, corner_radius=7, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 11, "bold"), command=self.clear_trade).pack(side="right")
+
+        self.trade_prog = ctk.CTkProgressBar(top, height=9, corner_radius=5, fg_color=P["RED_BG"], progress_color=P["GOLD"])
+        self.trade_prog.set(0.5)
+        self.trade_prog.pack(fill="x", padx=12, pady=(0, 10))
+
+        cols = ctk.CTkFrame(v, fg_color="transparent")
+        cols.pack(fill="both", expand=True, padx=12, pady=(0, 8))
+        cols.grid_columnconfigure(0, weight=1, uniform="tc")
+        cols.grid_columnconfigure(1, weight=1, uniform="tc")
+        cols.grid_rowconfigure(0, weight=1)
+
+        self.give_sum_var = tk.StringVar(value="0 signs")
+        self.get_sum_var = tk.StringVar(value="0 signs")
+        self.give_box = self._make_trade_col(cols, 0, tr("trade_give"), P["RED"], self.give_sum_var)
+        self.get_box = self._make_trade_col(cols, 1, tr("trade_get"), P["GREEN"], self.get_sum_var)
+
+    def _make_trade_col(self, parent, col_i, title, accent, sum_var):
+        ctk = self.ctk
+        P = self.P
+        card = ctk.CTkFrame(parent, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+        card.grid(row=0, column=col_i, sticky="nsew", padx=(0 if col_i == 0 else 6, 0))
+        ctk.CTkFrame(card, fg_color=accent, height=3, corner_radius=2).pack(fill="x", padx=10, pady=(6, 0))
+        hdr = ctk.CTkFrame(card, fg_color="transparent")
+        hdr.pack(fill="x", padx=10, pady=(6, 4))
+        ctk.CTkLabel(hdr, text=title, text_color=accent, font=(FONT, 11, "bold")).pack(side="left")
+        ctk.CTkLabel(hdr, textvariable=sum_var, text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="right")
+        sf = ctk.CTkScrollableFrame(card, fg_color="transparent")
+        sf.pack(fill="both", expand=True, padx=6, pady=(0, 8))
+        return sf
+
+    def _build_market_view(self):
+        ctk = self.ctk
+        P = self.P
+        en = (CURRENT_LANG == "en")
+        v = ctk.CTkFrame(self.screen_area, fg_color=P["BG"], corner_radius=0)
+        self.views["market"] = v
+
+        hdr = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+        hdr.pack(fill="x", padx=12, pady=(10, 8))
+        hl = ctk.CTkFrame(hdr, fg_color="transparent")
+        hl.pack(side="left", padx=12, pady=10, fill="x", expand=True)
+        ctk.CTkLabel(hl, text="Live Market Watch" if en else "Живой рынок (Market Watch)", text_color=P["TEXT"], font=(FONT, 15, "bold"), anchor="w").pack(fill="x")
+        self.mw_sub_var = tk.StringVar(value="")
+        ctk.CTkLabel(hl, textvariable=self.mw_sub_var, text_color=P["MUTED"], font=(FONT, 11), anchor="w").pack(fill="x")
+        ctk.CTkButton(hdr, text="↻ Sync Live" if en else "↻ Обновить", width=96, height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=lambda: self._start_live_prices_sync(manual=True)).pack(side="right", padx=12)
+
+        self.mw_scroll = ctk.CTkScrollableFrame(v, fg_color="transparent")
+        self.mw_scroll.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        self._render_market_watch()
+
+    def _build_log_view(self):
+        ctk = self.ctk
+        P = self.P
+        en = (CURRENT_LANG == "en")
+        v = ctk.CTkFrame(self.screen_area, fg_color=P["BG"], corner_radius=0)
+        self.views["log"] = v
+
+        card = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+        card.pack(fill="x", padx=12, pady=(10, 8))
+        top = ctk.CTkFrame(card, fg_color="transparent")
+        top.pack(fill="x", padx=12, pady=(10, 6))
+        self.log_title_var = tk.StringVar(value="Click any sticker in Roblox…" if en else "Кликните стикер в Roblox…")
+        ctk.CTkLabel(top, textvariable=self.log_title_var, text_color=P["TEXT"], font=(FONT, 14, "bold")).pack(side="left")
+        ctk.CTkButton(top, text=tr("clear"), width=56, height=24, corner_radius=6, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 10, "bold"), command=self._clear_log).pack(side="right", padx=(4, 0))
+        ctk.CTkButton(top, text="CSV", width=46, height=24, corner_radius=6, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], font=(FONT, 10, "bold"), command=self._export_log_csv).pack(side="right", padx=(4, 0))
+        ctk.CTkButton(top, text=tr("roblox_profile"), width=98, height=24, corner_radius=6, fg_color=P["GOLD"], hover_color="#e0a62e", text_color="#111", font=(FONT, 10, "bold"), command=self._open_sel_roblox).pack(side="right")
+
+        self.log_info_var = tk.StringVar(value="Creator: —  •  Trades: —  •  Duped: —  •  Locked: —")
+        ctk.CTkLabel(card, textvariable=self.log_info_var, text_color=P["MUTED"], font=(FONT, 11), anchor="w", wraplength=510).pack(fill="x", padx=12, pady=(0, 10))
+
+        tcard = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+        tcard.pack(fill="both", expand=True, padx=12, pady=(0, 8))
+        cols = ("sticker_name", "creator", "trades", "duped", "locked", "created")
+        self.log_tree = ttk.Treeview(tcard, columns=cols, show="headings")
+        for cid, lbl, w in [("sticker_name", "Sticker", 145), ("creator", "Creator", 110), ("trades", "Trades", 52), ("duped", "Duped", 55), ("locked", "Locked", 55), ("created", "Created", 120)]:
+            self.log_tree.heading(cid, text=lbl, anchor="w")
+            self.log_tree.column(cid, width=w, minwidth=45, anchor="w")
+        self.log_tree.tag_configure("flagged", foreground=P["RED"])
+        self.log_tree.bind("<<TreeviewSelect>>", self._on_log_select)
+        l_vsb = ttk.Scrollbar(tcard, orient="vertical", command=self.log_tree.yview)
+        self.log_tree.configure(yscrollcommand=l_vsb.set)
+        l_vsb.pack(side="right", fill="y", pady=6, padx=(0, 4))
+        self.log_tree.pack(fill="both", expand=True, padx=(6, 0), pady=6)
+
+    def _build_mini_shell(self, snip_lbl):
+        ctk = self.ctk
+        P = self.P
+        self.mini_shell = ctk.CTkFrame(self.root, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BLURPLE"], corner_radius=0)
+        left = ctk.CTkFrame(self.mini_shell, fg_color="transparent")
+        left.pack(side="left", fill="both", expand=True, padx=10, pady=6)
+        self.mini_title_var = tk.StringVar(value=tr("ready"))
+        ctk.CTkLabel(left, textvariable=self.mini_title_var, text_color=P["TEXT"], font=(FONT, 12, "bold"), anchor="w").pack(fill="x")
+        self.mini_sub_var = tk.StringVar(value=f"{snip_lbl} snip • Ctrl+V paste")
+        ctk.CTkLabel(left, textvariable=self.mini_sub_var, text_color=P["MUTED"], font=(FONT, 10), anchor="w").pack(fill="x")
+        self.mini_price_var = tk.StringVar(value="—")
+        ctk.CTkLabel(self.mini_shell, textvariable=self.mini_price_var, text_color=P["GOLD"], font=(FONT, 14, "bold")).pack(side="left", padx=8)
+        self.btn_mini_snip = ctk.CTkButton(self.mini_shell, text=f"✂ {snip_lbl}", width=74, height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=self.start_snip_scan)
+        self.btn_mini_snip.pack(side="left", padx=(0, 5))
+        ctk.CTkButton(self.mini_shell, text="↗", width=32, height=30, corner_radius=8, fg_color=P["CARD"], hover_color=P["HOVER"], font=(FONT, 13, "bold"), command=lambda: self.toggle_mini_mode(False)).pack(side="left", padx=(0, 8))
+
+    # ───────────── NAVIGATION, MINI, THEME & LANGUAGE ─────────────
+    def switch_tab(self, tab):
+        P = self.P
+        self.active_tab = tab
+        for k, f in self.views.items():
+            if k == tab:
+                f.pack(fill="both", expand=True)
+            else:
+                f.pack_forget()
+        for k, b in self.rail_btns.items():
+            b.configure(fg_color=P["BLURPLE"] if k == tab else P["CARD"])
+        if tab == "market":
+            self._render_market_watch()
+
+    def _toggle_on_top(self):
+        P = self.P
+        self.on_top = not self.on_top
+        self.root.attributes("-topmost", self.on_top)
+        self.btn_ontop.configure(
+            fg_color=P["BLURPLE"] if self.on_top else P["CARD"],
+            text_color="#fff" if self.on_top else P["MUTED"],
+        )
+
+    def toggle_mini_mode(self, mini):
+        self.is_mini = bool(mini)
+        if self.is_mini:
+            self._normal_geo = self.root.geometry()
+            self.main_shell.pack_forget()
+            self.mini_shell.pack(fill="both", expand=True)
+            self.root.minsize(380, 58)
+            self.root.geometry("450x64")
+            self.root.attributes("-topmost", True)
+        else:
+            self.mini_shell.pack_forget()
+            self.main_shell.pack(fill="both", expand=True)
+            self.root.minsize(540, 600)
+            self.root.geometry(self._normal_geo)
+            self.root.attributes("-topmost", self.on_top)
+
+    def toggle_language(self):
+        global CURRENT_LANG
+        CURRENT_LANG = "ru" if CURRENT_LANG == "en" else "en"
+        self.settings["lang"] = CURRENT_LANG
+        save_settings(self.settings)
+        self._rebuild_ui()
+
+    def set_phoenix_theme(self, tid):
+        if tid not in PHOENIX_THEMES:
+            return
+        self.theme_id = tid
+        self.P = PHOENIX_THEMES[tid]
+        self.settings["phoenix_theme"] = tid
+        save_settings(self.settings)
+        self._rebuild_ui()
+
+    def _rebuild_ui(self):
+        saved_item = self.current_item
+        saved_src = self.current_source
+        saved_meta = self.current_log_meta
+        saved_cands = list(self.inferred_candidates)
+        if self.settings_win and self.settings_win.winfo_exists():
+            self.settings_win.destroy()
+        for w in self.root.winfo_children():
+            w.destroy()
+        self.root.configure(fg_color=self.P["RAIL"])
+        _apply_dwm_dark_titlebar(self.root, self.P["RAIL"], self.P["TEXT"])
+        self._apply_ttk_dark_style()
+        self._build_ui()
+        self._render_quick_items()
+        self._render_trade()
+        self._render_log_table()
+        if saved_item:
+            self.show_item(saved_item, source=saved_src, log_meta=saved_meta, add_recent=False, preserve_state=True, candidates=saved_cands)
+        if self.pending_update_info and not self.update_dismissed:
+            self._show_update_banner()
+        self._set_status()
+
+    # ───────────── SEARCH & QUICK ITEMS ─────────────
+    def _render_quick_items(self):
+        if not (hasattr(self, "quick_wrap") and self.quick_wrap.winfo_exists()):
+            return
+        for w in self.quick_wrap.winfo_children():
+            w.destroy()
+        P = self.P
+        ctk = self.ctk
+        picks = ["smileysticker", "toydrum", "candyring", "pinecone", "cubbuddyvoucher", "bearbeevoucher"]
+        found = [self.db.items[k] for k in picks if k in self.db.items]
+        if not found:
+            return
+        ctk.CTkLabel(self.quick_wrap, text="POPULAR ITEMS" if CURRENT_LANG == "en" else "ПОПУЛЯРНЫЕ ПРЕДМЕТЫ", text_color=P["MUTED"], font=(FONT, 9, "bold"), anchor="w").pack(fill="x", pady=(0, 4))
+        row = ctk.CTkFrame(self.quick_wrap, fg_color="transparent")
+        row.pack(fill="x")
+        for it in found[:4]:
+            ctk.CTkButton(
+                row, text=it["name"], height=26, corner_radius=7,
+                fg_color=P["SIDEBAR"], hover_color=P["HOVER"], border_width=1, border_color=P["BORDER"],
+                text_color=P["TEXT"], font=(FONT, 11, "bold"),
+                command=lambda item=it: self.show_item(item, source="Quick"),
+            ).pack(side="left", padx=(0, 5))
+
+    def _on_search_change(self, _e=None):
+        q = self.search_var.get().strip()
+        if not q:
+            self._hide_suggest()
+            return
+        res = self.db.search(q, limit=8)
+        self.suggest_items = res
+        if not res:
+            self._hide_suggest()
+            return
+        for w in self.suggest_frame.winfo_children():
+            w.destroy()
+        P = self.P
+        ctk = self.ctk
+        for it in res:
+            pr = it["price_pretty"] if it["type"] != "beequip" else "Beequip"
+            ov = get_live_override(it["key"])
+            if ov and ov.get("low") is not None:
+                pr = fmt_signs(float(ov["low"]), float(ov.get("high", ov["low"])))
+            b = ctk.CTkButton(
+                self.suggest_frame, text=f"{it['name']}   •   {tr_cat(it['category'])}   ({pr})",
+                height=30, corner_radius=6, anchor="w",
+                fg_color="transparent", hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"),
+                command=lambda item=it: self._pick_suggest(item),
+            )
+            b.pack(fill="x", padx=4, pady=1)
+        x = self.search_entry.winfo_rootx() - self.root.winfo_rootx()
+        y = self.search_entry.winfo_rooty() - self.root.winfo_rooty() + self.search_entry.winfo_height() + 4
+        w = max(280, self.search_entry.winfo_width())
+        self.suggest_frame.place(x=x, y=y, width=w)
+        self.suggest_frame.lift()
+
+    def _on_search_enter(self, _e=None):
+        if self.suggest_items:
+            self._pick_suggest(self.suggest_items[0])
+
+    def _pick_suggest(self, item):
+        self._hide_suggest()
+        self.search_var.set("")
+        self.show_item(item, source="Search")
+
+    def _hide_suggest(self):
+        try:
+            self.suggest_frame.place_forget()
+        except Exception:
+            pass
+
+    # ───────────── SHOW ITEM & BEEQUIP CONTROLS ─────────────
     def show_item(self, item, source="Search", log_meta=None, bq_info=None, card_open=True,
                   add_recent=True, preserve_state=False, candidates=None):
+        P = self.P
         self.current_item = item
         self.current_source = source
         self.current_log_meta = log_meta
         self.last_ocr_bq_info = bq_info
         self.inferred_candidates = candidates or []
-        self.last_extra_warn = None if card_open else (
-            "Stats not visible in screenshot — pick them manually below."
-            if CURRENT_LANG == "en"
-            else "На скрине не видны статы — выберите их вручную ниже."
+        self.last_extra_warn = "" if card_open else (
+            "Stats not visible — select them manually below." if CURRENT_LANG == "en"
+            else "Статы не видны на скрине — выберите вручную ниже."
         )
 
+        self.welcome_card.pack_forget()
+        self._render_candidates()
+        if not self.hero_outer.winfo_ismapped():
+            self.hero_outer.pack(fill="x", padx=6, pady=(2, 8), before=self.insp_scroll.winfo_children()[-1])
+
+        # Item icon
+        self.hero_img_lbl.configure(image=None, text="🐝")
+        iurl = self._icon_for_key(item["key"])
+        if iurl:
+            self._request_item_icon_async(item["key"], iurl)
+
+        self.c_meta_var.set(f"{tr_cat(item['category']).upper()}  •  {source.upper()}")
+        self.c_name_var.set(item["name"])
+
         if item["type"] == "beequip":
+            self.btn_tbl.pack(side="right")
+            if not self.bq_card.winfo_ismapped():
+                self.bq_card.pack(fill="x", padx=6, pady=(0, 8), after=self.hero_outer)
+
             req_rule = REQUIRED_ABILITY_RULES.get(item["key"])
             if not preserve_state:
                 if bq_info:
@@ -9187,8 +9810,7 @@ class PhoenixApp:
                     if w == 0:
                         self.bq_wax_slots = ["", "", "", "", ""]
                     elif w is not None and 1 <= w <= 4:
-                        filled = (wtypes + ["hard"] * 5)[:w]
-                        self.bq_wax_slots = filled + [""] * (5 - w)
+                        self.bq_wax_slots = (wtypes + ["hard"] * 5)[:w] + [""] * (5 - w)
                     else:
                         self.bq_wax_slots = (wtypes + ["hard"] * 5)[:5]
                     self._sync_wax_mode()
@@ -9203,260 +9825,780 @@ class PhoenixApp:
                     self.bq_pot = 3
                     self.bq_sub_idx = self.bq_row_idx = self.bq_col_idx = self.bq_unw_stat_idx = 0
                     self.bq_req_ab = False if req_rule else True
+                self.req_ab_var.set(self.bq_req_ab)
 
-        payload = self._build_current_item_payload()
-        if add_recent and self.current_eval:
-            self._push_recent(item, self.current_eval["price_str"], self.current_eval["label"], payload.get("state"))
-            payload["recent"] = self.recent_list
-        self._emit("item_shown", payload)
-        return payload
+            if req_rule:
+                self.req_ab_chk.configure(text=req_rule[1])
+                self.req_ab_bar.pack(fill="x", padx=12, pady=(10, 0), before=self.bq_card.winfo_children()[1])
+            else:
+                self.req_ab_bar.pack_forget()
 
-    def update_beequip_state(self, pot, wax_slots, sub_idx, row_idx, col_idx, unw_stat_idx, req_ab):
-        if not self.current_item or self.current_item["type"] != "beequip":
-            return None
-        self.bq_pot = max(0, min(5, pot))
-        self.bq_wax_slots = [str(x or "").lower() for x in (wax_slots + [""] * 5)[:5]]
+            self._populate_beequip_dropdowns(item)
+            self._fill_raw_table(item)
+            self._recalc_beequip()
+            if add_recent and self.current_eval:
+                st = {
+                    "pot": self.bq_pot, "wax_slots": list(self.bq_wax_slots),
+                    "sub": self.bq_sub_idx, "row": self.bq_row_idx, "col": self.bq_col_idx,
+                    "unw_stat": self.bq_unw_stat_idx, "req_ab": self.req_ab_var.get(),
+                }
+                self._push_recent(item, self.current_eval["price_str"], self.current_eval["label"], st)
+        else:
+            self.bq_card.pack_forget()
+            self.ev_card.pack_forget()
+            self.raw_tbl_wrap.pack_forget()
+            self.raw_tbl_open = False
+            self.btn_tbl.pack_forget()
+
+            ov = get_live_override(item["key"])
+            disp_lo, disp_hi, disp_price, disp_dem = item["low"], item["high"], item["price_pretty"], item["demand"]
+            trend_txt, live_note, is_live = "", "", False
+            if ov and ov.get("low") is not None:
+                is_live = True
+                disp_lo = float(ov["low"])
+                disp_hi = float(ov.get("high", disp_lo))
+                disp_price = fmt_signs(disp_lo, disp_hi)
+                if ov.get("demand"):
+                    disp_dem = str(ov["demand"])
+                td = str(ov.get("trend") or "").lower()
+                trend_txt = tr("trend_down") if td == "down" else (tr("trend_up") if td == "up" else (tr("trend_stable") if td == "stable" else ""))
+                live_note = str(ov.get("note") or "")
+
+            flagged = bool(log_meta and (log_meta["duped"] == "true" or log_meta["locked"] == "true"))
+            ck = "RED" if flagged else price_color_key(disp_lo, disp_hi)
+            col_map = {"GOLD": P["GOLD"], "GREEN": P["GREEN"], "PURPLE": P["PURPLE"], "RED": P["RED"], "TEXT": P["TEXT"], "MUTED": P["MUTED"]}
+            self.hero_accent.configure(fg_color=col_map.get(ck, P["GOLD"]))
+
+            badges = []
+            if is_live:
+                badges.append("LIVE MARKET")
+            if trend_txt:
+                badges.append(trend_txt)
+            if flagged:
+                badges.append("⚠ DUPED / LOCKED")
+            self.c_badge_var.set("  •  ".join(badges))
+            self.c_badge_lbl.configure(text_color=P["RED"] if flagged else (P["CYAN"] if is_live else P["GOLD"]))
+
+            self.t1_lbl_var.set("LIVE MARKET VALUE" if is_live else "VALUE")
+            self.t1_val_var.set(disp_price)
+            self.t1_val_lbl.configure(text_color=col_map.get(ck, P["GOLD"]))
+            self.t1_sub_var.set(f"Sheet: {item['price_pretty']}" if is_live else "")
+
+            dem_txt, dem_ck = pretty_demand(disp_dem)
+            self.tile2.configure(fg_color=P["SIDEBAR"], border_color=P["BORDER"])
+            self.t2_lbl_var.set(tr("demand").upper())
+            self.t2_lbl.configure(text_color=P["MUTED"])
+            self.t2_val_var.set(dem_txt)
+            self.t2_val_lbl.configure(text_color=col_map.get(dem_ck, P["MUTED"]))
+            dm = re.match(r"(\d+(?:\.\d+)?)\s*/\s*10", str(disp_dem or ""))
+            if dm:
+                dv = min(1.0, float(dm.group(1)) / 10.0)
+                self.t2_prog.set(dv)
+                self.t2_prog.configure(progress_color=col_map.get(dem_ck, P["GOLD"]))
+                self.t2_prog.pack(fill="x", padx=10, pady=(2, 4))
+            else:
+                self.t2_prog.pack_forget()
+            self.t2_sub_var.set("")
+
+            self.current_eval = {
+                "price_str": disp_price, "trade_disp": disp_price,
+                "lo": disp_lo, "hi": disp_hi, "label": tr_cat(item["category"]),
+            }
+
+            if log_meta:
+                self.why_main_var.set(f"Creator: {log_meta['creator']} • Trades: {log_meta['trades']}" + (" • FLAGGED!" if flagged else " • Clean"))
+                self.why_main_lbl.configure(text_color=P["RED"] if flagged else P["GREEN"])
+                self.why_extra_var.set(f"Created: {log_meta['created']} UTC" + (f" • {live_note}" if live_note else ""))
+            else:
+                self.why_main_var.set(f"{tr_cat(item['category'])} — {disp_price}")
+                self.why_main_lbl.configure(text_color=P["TEXT"])
+                self.why_extra_var.set(live_note or ("Click a sticker in Roblox to check creator & Duped/Locked flags." if CURRENT_LANG == "en" else "Кликните стикер в Roblox для проверки создателя и Duped/Locked."))
+
+            self.mini_title_var.set(item["name"])
+            self.mini_sub_var.set(f"{tr_cat(item['category'])} • {dem_txt}")
+            self.mini_price_var.set(disp_price)
+            if add_recent:
+                self._push_recent(item, disp_price, tr_cat(item["category"]))
+
+    def _render_candidates(self):
+        for w in self.cand_inner.winfo_children():
+            w.destroy()
+        if len(self.inferred_candidates) <= 1:
+            self.cand_bar.pack_forget()
+            return
+        ctk = self.ctk
+        P = self.P
+        ctk.CTkLabel(self.cand_inner, text="Similar matches:" if CURRENT_LANG == "en" else "Похожие варианты:", text_color="#a5b4fc", font=(FONT, 10, "bold")).pack(anchor="w", pady=(0, 4))
+        row = ctk.CTkFrame(self.cand_inner, fg_color="transparent")
+        row.pack(fill="x")
+        for c in self.inferred_candidates[:5]:
+            ctk.CTkButton(
+                row, text=c["name"], height=24, corner_radius=7,
+                fg_color=P["CARD"], hover_color=P["BLURPLE"], text_color=P["TEXT"], font=(FONT, 10, "bold"),
+                command=lambda it=c: self.show_item(it, source="Candidate", bq_info=self.last_ocr_bq_info, candidates=self.inferred_candidates),
+            ).pack(side="left", padx=(0, 4))
+        self.cand_bar.pack(fill="x", padx=6, pady=(0, 6), before=self.hero_outer if self.hero_outer.winfo_ismapped() else self.welcome_card)
+
+    def _sync_wax_mode(self):
+        used = sum(1 for s in self.bq_wax_slots if s)
+        self.bq_waxes_num = used
+        self.bq_wax_mode = "unwaxed" if used == 0 else ("waxed" if used >= 5 else "partial")
+
+    def _set_pot(self, p):
+        self.bq_pot = p
+        self._recalc_beequip()
+
+    def _set_wax_preset(self, pre):
+        if pre == "unwaxed":
+            self.bq_wax_slots = ["", "", "", "", ""]
+        elif pre == "1caustic":
+            self.bq_wax_slots = ["caustic", "", "", "", ""]
+        else:
+            self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
         self._sync_wax_mode()
-        if sub_idx != self.bq_sub_idx:
-            self.bq_sub_idx = max(0, sub_idx)
-            self.bq_row_idx = 0
-            self.bq_col_idx = 0
+        self._recalc_beequip()
+
+    def _cycle_wax_slot(self, idx):
+        order = ["", "caustic", "hard", "soft", "swirled"]
+        cur = self.bq_wax_slots[idx]
+        self.bq_wax_slots[idx] = order[(order.index(cur) + 1) % len(order)] if cur in order else ""
+        self._sync_wax_mode()
+        self._recalc_beequip()
+
+    def _clear_wax_slot(self, idx):
+        self.bq_wax_slots[idx] = ""
+        self._sync_wax_mode()
+        self._recalc_beequip()
+
+    def _populate_beequip_dropdowns(self, item):
+        subs = item.get("subtables", [])
+        self._sub_vals = [s["title"] for s in subs]
+        if len(self._sub_vals) > 1:
+            self.bq_sub_idx = min(self.bq_sub_idx, len(self._sub_vals) - 1)
+            self.opt_rows["sub"][1].configure(values=self._sub_vals)
+            self.opt_rows["sub"][1].set(self._sub_vals[self.bq_sub_idx])
         else:
-            self.bq_sub_idx = max(0, sub_idx)
-            self.bq_row_idx = max(0, row_idx)
-            self.bq_col_idx = max(0, col_idx)
-        self.bq_unw_stat_idx = max(0, unw_stat_idx)
-        self.bq_req_ab = bool(req_ab)
-        payload = self._build_current_item_payload()
-        self._emit("item_shown", payload)
-        return payload
+            self.bq_sub_idx = 0
+        self._populate_row_col_opts(item)
+        um = item.get("unwaxed_matrix")
+        self._unw_vals = [expand_stat_readable(s) for s in um["stats"]] if (um and um.get("stats")) else []
+        if self._unw_vals:
+            self.bq_unw_stat_idx = min(self.bq_unw_stat_idx, len(self._unw_vals) - 1)
+            self.opt_rows["unw"][1].configure(values=self._unw_vals)
+            self.opt_rows["unw"][1].set(self._unw_vals[self.bq_unw_stat_idx])
 
-    def push_current_item(self):
-        if self.current_item:
-            self._emit("item_shown", self._build_current_item_payload())
+    def _populate_row_col_opts(self, item):
+        subs = item.get("subtables", [])
+        self._row_vals, self._col_vals = [], []
+        if subs:
+            sub = subs[min(self.bq_sub_idx, len(subs) - 1)]
+            self._row_vals = [expand_stat_readable(r[0]) for r in sub["rows"]]
+            self._col_vals = [expand_stat_readable(c) for c in sub["cols"]]
+            if len(self._row_vals) > 1:
+                self.bq_row_idx = min(self.bq_row_idx, len(self._row_vals) - 1)
+                self.opt_rows["row"][1].configure(values=self._row_vals)
+                self.opt_rows["row"][1].set(self._row_vals[self.bq_row_idx])
+            else:
+                self.bq_row_idx = 0
+            if len(self._col_vals) > 1:
+                self.bq_col_idx = min(self.bq_col_idx, len(self._col_vals) - 1)
+                self.opt_rows["col"][1].configure(values=self._col_vals)
+                self.opt_rows["col"][1].set(self._col_vals[self.bq_col_idx])
+            else:
+                self.bq_col_idx = 0
 
-    def _build_current_item_payload(self):
-        item = self.current_item
-        if not item:
-            return None
-        cands_out = [
-            {"key": c["key"], "name": c["name"], "icon": self._icon_for_key(c["key"]), "category": tr_cat(c["category"])}
-            for c in self.inferred_candidates[:6]
-        ]
+    def _on_sub_opt(self, val):
+        if val in self._sub_vals:
+            self.bq_sub_idx = self._sub_vals.index(val)
+            self.bq_row_idx = self.bq_col_idx = 0
+            self._populate_row_col_opts(self.current_item)
+            self._recalc_beequip()
 
-        if item["type"] == "beequip":
-            subs = item.get("subtables", [])
-            self.bq_sub_idx = min(self.bq_sub_idx, max(0, len(subs) - 1)) if subs else 0
-            sub_opts = [s["title"] for s in subs]
-            row_opts, col_opts = [], []
-            if subs:
-                sub = subs[self.bq_sub_idx]
-                row_opts = [expand_stat_readable(r[0]) for r in sub["rows"]]
-                col_opts = [expand_stat_readable(c) for c in sub["cols"]]
-                self.bq_row_idx = min(self.bq_row_idx, max(0, len(row_opts) - 1))
-                self.bq_col_idx = min(self.bq_col_idx, max(0, len(col_opts) - 1))
+    def _on_row_opt(self, val):
+        if val in self._row_vals:
+            self.bq_row_idx = self._row_vals.index(val)
+            self._recalc_beequip()
 
-            um = item.get("unwaxed_matrix")
-            unw_opts = [expand_stat_readable(s) for s in um["stats"]] if (um and um.get("stats")) else []
-            self.bq_unw_stat_idx = min(self.bq_unw_stat_idx, max(0, len(unw_opts) - 1)) if unw_opts else 0
+    def _on_col_opt(self, val):
+        if val in self._col_vals:
+            self.bq_col_idx = self._col_vals.index(val)
+            self._recalc_beequip()
 
-            ev = evaluate_beequip(
-                item, self.bq_wax_mode, self.bq_pot,
-                self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx,
-                waxes_count=self.bq_waxes_num, has_req_ability=self.bq_req_ab,
-                unw_stat_idx=self.bq_unw_stat_idx, wax_slots=self.bq_wax_slots,
-            )
-            self.current_eval = ev
-            req_rule = REQUIRED_ABILITY_RULES.get(item["key"])
-            ocr_tags = self.last_ocr_bq_info["tags"] if self.last_ocr_bq_info else []
-            debug_txt = ""
-            if self.settings.get("scan_debug") and self.last_ocr_bq_info:
-                d = self.last_ocr_bq_info
-                debug_txt = f"pot={d.get('pot')} waxes={d.get('waxes')} types={d.get('wax_types')} hb={d.get('hb_stats')} abs={sorted(d.get('abilities') or [])}"
+    def _on_unw_opt(self, val):
+        if val in self._unw_vals:
+            self.bq_unw_stat_idx = self._unw_vals.index(val)
+            self._recalc_beequip()
 
-            state = {
-                "pot": self.bq_pot, "wax_slots": list(self.bq_wax_slots),
-                "wax_mode": self.bq_wax_mode, "waxes_num": self.bq_waxes_num,
-                "sub": self.bq_sub_idx, "row": self.bq_row_idx, "col": self.bq_col_idx,
-                "unw_stat": self.bq_unw_stat_idx, "req_ab": self.bq_req_ab,
-            }
-            return {
-                "key": item["key"], "name": item["name"], "type": "beequip",
-                "category": tr_cat(item["category"]), "source": self.current_source,
-                "icon": self._icon_for_key(item["key"]),
-                "candidates": cands_out,
-                "eval": ev,
-                "state": state,
-                "req_rule_text": req_rule[1] if req_rule else "",
-                "sub_opts": sub_opts, "row_opts": row_opts, "col_opts": col_opts, "unw_opts": unw_opts,
-                "raw_rows": item.get("raw_rows", [])[:45],
-                "ocr_tags": ocr_tags, "extra_warn": self.last_extra_warn or "", "debug_txt": debug_txt,
-                "turp_cost": get_turp_cost(),
-                "recent": self.recent_list,
-            }
+    def _refresh_bq_visuals(self):
+        P = self.P
+        self.star_zero_btn.configure(fg_color=P["BLURPLE"] if self.bq_pot == 0 else P["SIDEBAR"], text_color="#fff" if self.bq_pot == 0 else P["MUTED"])
+        for i, sb in enumerate(self.star_btns, start=1):
+            lit = (i <= self.bq_pot)
+            sb.configure(fg_color=P["GOLD_BG"] if lit else P["SIDEBAR"], text_color=P["GOLD"] if lit else "#4b5563")
+        self.pot_readout.set(f"{self.bq_pot}/5★")
 
-        # Non-beequip (Sticker / Cub / Hive Skin / Voucher)
-        ov = get_live_override(item["key"])
-        disp_lo, disp_hi = item["low"], item["high"]
-        disp_price = item["price_pretty"]
-        disp_dem = item["demand"]
-        trend = ""
-        live_note = ""
-        is_live = False
-        if ov and ov.get("low") is not None:
-            is_live = True
-            disp_lo = float(ov["low"])
-            disp_hi = float(ov.get("high", disp_lo))
-            disp_price = fmt_signs(disp_lo, disp_hi)
-            if ov.get("demand"):
-                disp_dem = str(ov["demand"])
-            trend = str(ov.get("trend") or "")
-            live_note = str(ov.get("note") or "")
+        for pk, pb in self.preset_btns.items():
+            act = (pk == self.bq_wax_mode)
+            bg = (P["PURPLE"] if pk == "partial" else P["GOLD"]) if act else P["SIDEBAR"]
+            pb.configure(fg_color=bg, text_color="#111" if act else P["MUTED"])
 
-        dem_txt, dem_ck = pretty_demand(disp_dem)
-        dem_num = 0.0
-        dm = re.match(r"(\d+(?:\.\d+)?)\s*/\s*10", str(disp_dem or ""))
-        if dm:
-            dem_num = float(dm.group(1))
-
-        self.current_eval = {
-            "price_str": disp_price, "trade_disp": disp_price,
-            "lo": disp_lo, "hi": disp_hi, "label": tr_cat(item["category"]),
-            "color_key": price_color_key(disp_lo, disp_hi),
+        styles = {
+            "": ("+ Empty", P["SIDEBAR"], P["BORDER"], P["MUTED"]),
+            "caustic": ("🟣 Caustic", P["PURPLE_BG"], P["PURPLE"], "#f3e8ff"),
+            "hard": ("🟠 Hard", "#3a2514", "#f97316", "#ffedd5"),
+            "soft": ("🟡 Soft", "#353115", "#facc15", "#fef9c3"),
+            "swirled": ("🔵 Swirl", "#142a3a", P["CYAN"], "#e0f2fe"),
+            "other": ("🟢 Wax", P["GREEN_BG"], P["GREEN"], "#dcfce7"),
         }
-        return {
-            "key": item["key"], "name": item["name"], "type": item["type"],
-            "category": tr_cat(item["category"]), "source": self.current_source,
-            "icon": self._icon_for_key(item["key"]),
-            "candidates": cands_out,
-            "price_str": disp_price, "sheet_price": item["price_pretty"],
-            "color_key": price_color_key(disp_lo, disp_hi),
-            "is_live": is_live, "trend": trend, "live_note": live_note,
-            "demand_text": dem_txt, "demand_color": dem_ck, "demand_num": dem_num,
-            "log_meta": self.current_log_meta,
-            "recent": self.recent_list,
-        }
+        for i, wb in enumerate(self.wax_slot_btns):
+            wt = self.bq_wax_slots[i] if i < len(self.bq_wax_slots) else ""
+            lbl, bg, brd, fg = styles.get(wt, styles["other"])
+            wb.configure(text=lbl, fg_color=bg, border_color=brd, text_color=fg)
 
-    def _push_recent(self, item, price_str, info_str, state=None):
-        entry = {
-            "key": item["key"], "name": item["name"], "price": price_str, "info": info_str,
-            "icon": self._icon_for_key(item["key"]), "state": state,
-        }
-        if self.recent_list and self.recent_list[0]["key"] == item["key"]:
-            self.recent_list[0] = entry
+        is_unw = (self.bq_wax_mode == "unwaxed")
+        for k, show in [
+            ("sub", (not is_unw) and len(getattr(self, "_sub_vals", [])) > 1),
+            ("row", (not is_unw) and len(getattr(self, "_row_vals", [])) > 1),
+            ("col", (not is_unw) and len(getattr(self, "_col_vals", [])) > 1),
+            ("unw", is_unw and len(getattr(self, "_unw_vals", [])) > 0),
+        ]:
+            rf = self.opt_rows[k][0]
+            if show:
+                rf.pack(fill="x", pady=(0, 4))
+            else:
+                rf.pack_forget()
+
+    def _recalc_beequip(self):
+        if not self.current_item or self.current_item["type"] != "beequip":
+            return
+        P = self.P
+        self._refresh_bq_visuals()
+        ev = evaluate_beequip(
+            self.current_item, self.bq_wax_mode, self.bq_pot,
+            self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx,
+            waxes_count=self.bq_waxes_num, has_req_ability=self.req_ab_var.get(),
+            unw_stat_idx=self.bq_unw_stat_idx, wax_slots=self.bq_wax_slots,
+        )
+        self.current_eval = ev
+        col_map = {"GOLD": P["GOLD"], "GREEN": P["GREEN"], "PURPLE": P["PURPLE"], "RED": P["RED"], "TEXT": P["TEXT"], "MUTED": P["MUTED"]}
+        tier_col = P["PURPLE"] if ev.get("wax_ev") else (P["GREEN"] if ev["turp_better"] else col_map.get(ev["color_key"], P["GOLD"]))
+        self.hero_accent.configure(fg_color=tier_col)
+
+        c_cnt = sum(1 for s in self.bq_wax_slots if s == "caustic")
+        stars = "★" * self.bq_pot + "☆" * (5 - self.bq_pot)
+        self.c_badge_var.set(f"{stars}   •   {self.bq_waxes_num}/5" + (f" ({c_cnt} Caustic)" if c_cnt else ""))
+        self.c_badge_lbl.configure(text_color=P["PURPLE"] if c_cnt else P["GOLD"])
+
+        self.t1_lbl_var.set(ev["stat_title"])
+        self.t1_val_var.set(ev["stat_price_str"])
+        self.t1_val_lbl.configure(text_color=col_map.get(ev["stat_color_key"], P["GOLD"]))
+        self.t1_sub_var.set("")
+
+        self.t2_prog.pack_forget()
+        if ev["show_turp"]:
+            self.tile2.grid(row=0, column=1, sticky="nsew")
+            self.tile2.configure(fg_color=P["GREEN_BG"] if ev["turp_better"] else P["SIDEBAR"], border_color=P["GREEN"] if ev["turp_better"] else P["BORDER"])
+            self.t2_lbl_var.set(ev["turp_title"])
+            self.t2_lbl.configure(text_color=P["GREEN"] if ev["turp_better"] else P["MUTED"])
+            self.t2_val_var.set(ev["turp_price_str"])
+            self.t2_val_lbl.configure(text_color=col_map.get(ev["turp_color_key"], P["MUTED"]))
+            self.t2_sub_var.set(f"Turp: {fmt_num(get_turp_cost())}s")
         else:
-            self.recent_list.insert(0, entry)
-            self.recent_list = self.recent_list[:20]
+            self.tile2.grid_forget()
 
-    def select_recent(self, idx):
-        if not (0 <= idx < len(self.recent_list)):
-            return None
-        rec = self.recent_list[idx]
-        it = self.db.items.get(rec["key"])
-        if not it:
-            return None
-        st = rec.get("state")
-        if st and it["type"] == "beequip":
-            self.bq_pot = st.get("pot", 3)
-            self.bq_wax_slots = list(st.get("wax_slots") or ["hard"] * 5)[:5]
-            self._sync_wax_mode()
-            self.bq_sub_idx = st.get("sub", 0)
-            self.bq_row_idx = st.get("row", 0)
-            self.bq_col_idx = st.get("col", 0)
-            self.bq_unw_stat_idx = st.get("unw_stat", 0)
-            self.bq_req_ab = bool(st.get("req_ab", False))
-            return self.show_item(it, source="Recent", add_recent=False, preserve_state=True)
-        return self.show_item(it, source="Recent", add_recent=False)
+        wev = ev.get("wax_ev")
+        if wev:
+            self.ev_badge_var.set(wev["badge"])
+            self.ev_price_var.set(wev["ev_str"])
+            self.ev_prog.set(max(0.06, min(1.0, (wev.get("hit_pct") or 0) / 100.0)))
+            self.ev_detail_var.set(wev["detail"])
+            if not self.ev_card.winfo_ismapped():
+                self.ev_card.pack(fill="x", pady=(2, 6), before=self.why_strip)
+        else:
+            self.ev_card.pack_forget()
 
-    def delete_recent(self, idx):
-        if 0 <= idx < len(self.recent_list):
-            self.recent_list.pop(idx)
-        return self.recent_list
+        self.why_main_var.set(ev["why"])
+        self.why_main_lbl.configure(text_color=P["TEXT"])
+        ex = [ev["extra"]]
+        if self.last_extra_warn:
+            ex.append(self.last_extra_warn)
+        elif self.last_ocr_bq_info and self.last_ocr_bq_info.get("tags"):
+            ex.append("OCR: " + " • ".join(self.last_ocr_bq_info["tags"]))
+        if self.settings.get("scan_debug") and self.last_ocr_bq_info:
+            d = self.last_ocr_bq_info
+            ex.append(f"[DEBUG] pot={d.get('pot')} waxes={d.get('waxes')} types={d.get('wax_types')}")
+        self.why_extra_var.set("\n".join(ex))
 
-    def clear_recent(self):
-        self.recent_list.clear()
-        return []
+        self.mini_title_var.set(f"{self.current_item['name']} ({self.bq_pot}★)")
+        self.mini_sub_var.set(wev["badge"] if wev else ev["why"])
+        self.mini_price_var.set(ev["mini_price"])
+
+    def toggle_raw_table(self):
+        self.raw_tbl_open = not self.raw_tbl_open
+        if self.raw_tbl_open:
+            self.raw_tbl_wrap.pack(fill="x", pady=(8, 0))
+            self.btn_tbl.configure(text=tr("btn_tbl_hide"))
+        else:
+            self.raw_tbl_wrap.pack_forget()
+            self.btn_tbl.configure(text=tr("btn_tbl_show"))
+
+    def _fill_raw_table(self, item):
+        self.raw_tree.delete(*self.raw_tree.get_children())
+        rows = item.get("raw_rows", [])
+        if not rows:
+            return
+        max_c = max(len(r) for r in rows)
+        cids = [f"c{i}" for i in range(max_c)]
+        self.raw_tree["columns"] = cids
+        hdr = rows[0] + [""] * (max_c - len(rows[0]))
+        for i, cid in enumerate(cids):
+            ht = hdr[i] or f"#{i + 1}"
+            self.raw_tree.heading(cid, text=ht, anchor="w")
+            self.raw_tree.column(cid, width=max(60, min(130, len(ht) * 8 + 14)), minwidth=46, anchor="w", stretch=False)
+        for r in rows[1:45]:
+            self.raw_tree.insert("", "end", values=r + [""] * (max_c - len(r)))
 
     def copy_current_for_discord(self):
         if not self.current_item or not self.current_eval:
-            return False
-        it = self.current_item
-        ev = self.current_eval
+            return
+        it, ev = self.current_item, self.current_eval
         if it["type"] == "beequip":
-            used = sum(1 for s in self.bq_wax_slots if s)
             c_cnt = sum(1 for s in self.bq_wax_slots if s == "caustic")
-            wax_desc = "0/5 Unwaxed" if used == 0 else (f"{used}/5 ({c_cnt} Caustic)" if c_cnt else f"{used}/5 Waxed")
-            line = f"{it['name']} • {self.bq_pot}★ • {wax_desc} • Est: {ev['trade_disp']}"
+            wd = "0/5 Unwaxed" if self.bq_waxes_num == 0 else (f"{self.bq_waxes_num}/5 ({c_cnt} Caustic)" if c_cnt else f"{self.bq_waxes_num}/5 Waxed")
+            line = f"{it['name']} • {self.bq_pot}★ • {wd} • Est: {ev['trade_disp']}"
             if ev.get("wax_ev"):
                 line += f" ({ev['wax_ev']['hit_pct']}% Swirl odds, {ev['wax_ev']['rem']} slots left)"
         else:
             line = f"{it['name']} • Est: {ev['trade_disp']}"
-        return self.copy_to_clipboard(line)
+        if self._copy_text(line):
+            self._set_status(tr("copied"))
 
-    # ── Trade Calc ──
-    def build_trade_payload(self):
-        g_lo = sum(x["low"] for x in self.trade_give)
-        g_hi = sum(x["high"] for x in self.trade_give)
-        r_lo = sum(x["low"] for x in self.trade_get)
-        r_hi = sum(x["high"] for x in self.trade_get)
-        g_mid, r_mid = (g_lo + g_hi) / 2.0, (r_lo + r_hi) / 2.0
-        diff = r_mid - g_mid
-        pct = (diff / g_mid * 100.0) if g_mid > 0 else 0.0
-        total_mid = g_mid + r_mid
-        # balance 0..100 (50 = fair, >50 = win, <50 = lose)
-        bal = 50.0 if total_mid <= 0.001 else max(6.0, min(94.0, (r_mid / total_mid) * 100.0))
-        if not self.trade_give and not self.trade_get:
-            verdict_kind, verdict_text = "empty", ""
-        elif abs(diff) <= max(0.25, g_mid * 0.05):
-            verdict_kind = "fair"
-            verdict_text = "FAIR — Even trade" if CURRENT_LANG == "en" else "FAIR — Ровный трейд"
-        elif diff > 0:
-            verdict_kind = "win"
-            verdict_text = f"WIN (+{fmt_num(diff)} signs / +{pct:.0f}%)"
+    # ───────────── RECENT, TRADE, MARKET WATCH, STICKER LOG ─────────────
+    def _push_recent(self, item, price_str, info_str, state=None):
+        entry = {"item": item, "price": price_str, "info": info_str, "state": state}
+        if self.recent_list and self.recent_list[0]["item"]["key"] == item["key"]:
+            self.recent_list[0] = entry
         else:
-            verdict_kind = "lose"
-            verdict_text = f"LOSE ({fmt_num(diff)} signs / {pct:.0f}%)"
-        return {
-            "give": self.trade_give, "get": self.trade_get,
-            "give_sum": fmt_signs(g_lo, g_hi), "get_sum": fmt_signs(r_lo, r_hi),
-            "verdict_kind": verdict_kind, "verdict_text": verdict_text, "balance_pct": round(bal, 1),
-        }
+            self.recent_list.insert(0, entry)
+            self.recent_list = self.recent_list[:15]
+        self._render_recent()
+
+    def _render_recent(self):
+        for w in self.recent_box.winfo_children():
+            w.destroy()
+        ctk = self.ctk
+        P = self.P
+        if not self.recent_list:
+            ctk.CTkLabel(self.recent_box, text="No recent scans yet." if CURRENT_LANG == "en" else "Пока нет недавних сканов.", text_color=P["MUTED"], font=(FONT, 11)).pack(anchor="w", padx=4, pady=4)
+            return
+        for idx, rec in enumerate(self.recent_list):
+            row = ctk.CTkFrame(self.recent_box, fg_color=P["SIDEBAR"], corner_radius=8, height=30)
+            row.pack(fill="x", pady=2)
+            ctk.CTkButton(
+                row, text=f"{rec['item']['name']}   •   {rec['info']}", anchor="w", height=28, corner_radius=7,
+                fg_color="transparent", hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"),
+                command=lambda i=idx: self._select_recent(i),
+            ).pack(side="left", fill="x", expand=True, padx=(4, 2))
+            ctk.CTkLabel(row, text=rec["price"], text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="left", padx=6)
+            ctk.CTkButton(row, text="✕", width=24, height=24, corner_radius=6, fg_color="transparent", hover_color=P["RED_BG"], text_color=P["MUTED"], font=(FONT, 10), command=lambda i=idx: self._del_recent(i)).pack(side="right", padx=3)
+
+    def _select_recent(self, idx):
+        if not (0 <= idx < len(self.recent_list)):
+            return
+        rec = self.recent_list[idx]
+        st = rec.get("state")
+        if st and rec["item"]["type"] == "beequip":
+            self.bq_pot = st.get("pot", 3)
+            self.bq_wax_slots = list(st.get("wax_slots") or ["hard"] * 5)[:5]
+            self._sync_wax_mode()
+            self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx = st.get("sub", 0), st.get("row", 0), st.get("col", 0)
+            self.bq_unw_stat_idx = st.get("unw_stat", 0)
+            self.req_ab_var.set(bool(st.get("req_ab", False)))
+            self.show_item(rec["item"], source="Recent", add_recent=False, preserve_state=True)
+        else:
+            self.show_item(rec["item"], source="Recent", add_recent=False)
+
+    def _del_recent(self, idx):
+        if 0 <= idx < len(self.recent_list):
+            self.recent_list.pop(idx)
+            self._render_recent()
+
+    def _clear_recent(self):
+        self.recent_list.clear()
+        self._render_recent()
 
     def add_current_to_trade(self, side):
         if not self.current_item or not self.current_eval:
-            return self.build_trade_payload()
+            return
         ev = self.current_eval
         lo = ev["lo"] if ev["lo"] is not None else 0.0
         hi = ev["hi"] if ev["hi"] is not None else lo
-        name = self.current_item["name"]
-        if self.current_item["type"] == "beequip":
-            name = f"{name} ({ev['label']})"
-        rec = {
-            "name": name, "low": lo, "high": hi,
-            "disp": ev["trade_disp"], "icon": self._icon_for_key(self.current_item["key"]),
-        }
-        (self.trade_give if side == "give" else self.trade_get).append(rec)
-        return self.build_trade_payload()
+        nm = f"{self.current_item['name']} ({ev['label']})" if self.current_item["type"] == "beequip" else self.current_item["name"]
+        (self.trade_give if side == "give" else self.trade_get).append({"name": nm, "low": lo, "high": hi, "disp": ev["trade_disp"]})
+        self._render_trade()
+        self._set_status(("Added to Give" if side == "give" else "Added to Get") if CURRENT_LANG == "en" else ("Добавлено в Отдаю" if side == "give" else "Добавлено в Получаю"))
 
-    def remove_trade_item(self, side, idx):
+    def _rm_trade(self, side, idx):
         arr = self.trade_give if side == "give" else self.trade_get
         if 0 <= idx < len(arr):
             arr.pop(idx)
-        return self.build_trade_payload()
+            self._render_trade()
 
     def clear_trade(self):
         self.trade_give.clear()
         self.trade_get.clear()
-        return self.build_trade_payload()
+        self._render_trade()
 
     def copy_trade_summary(self):
-        tp = self.build_trade_payload()
-        g_txt = ", ".join(f"{x['name']} ({x['disp']})" for x in self.trade_give) or "Nothing"
-        r_txt = ", ".join(f"{x['name']} ({x['disp']})" for x in self.trade_get) or "Nothing"
-        line = f"Give [{tp['give_sum']}]: {g_txt}  ⇄  Get [{tp['get_sum']}]: {r_txt}  |  {tp['verdict_text']}"
-        return self.copy_to_clipboard(line)
+        g = ", ".join(f"{x['name']} ({x['disp']})" for x in self.trade_give) or "Nothing"
+        r = ", ".join(f"{x['name']} ({x['disp']})" for x in self.trade_get) or "Nothing"
+        if self._copy_text(f"Give [{self.give_sum_var.get()}]: {g}  ⇄  Get [{self.get_sum_var.get()}]: {r}  |  {self.trade_verdict_var.get()}"):
+            self._set_status("Trade copied!" if CURRENT_LANG == "en" else "Трейд скопирован!")
 
-    # ── OCR, Snip, Clipboard, Hover ──
+    def _render_trade(self):
+        P = self.P
+        ctk = self.ctk
+        g_lo, g_hi = sum(x["low"] for x in self.trade_give), sum(x["high"] for x in self.trade_give)
+        r_lo, r_hi = sum(x["low"] for x in self.trade_get), sum(x["high"] for x in self.trade_get)
+        self.give_sum_var.set(fmt_signs(g_lo, g_hi))
+        self.get_sum_var.set(fmt_signs(r_lo, r_hi))
+        g_mid, r_mid = (g_lo + g_hi) / 2.0, (r_lo + r_hi) / 2.0
+        tot = g_mid + r_mid
+        self.trade_prog.set(0.5 if tot <= 0.001 else max(0.05, min(0.95, r_mid / tot)))
+
+        if not self.trade_give and not self.trade_get:
+            self.trade_verdict_var.set(tr("trade_init"))
+            self.trade_verdict_lbl.configure(text_color=P["GOLD"])
+            self.trade_prog.configure(progress_color=P["GOLD"])
+        else:
+            diff = r_mid - g_mid
+            pct = (diff / g_mid * 100.0) if g_mid > 0 else 0.0
+            if abs(diff) <= max(0.25, g_mid * 0.05):
+                self.trade_verdict_var.set("FAIR — Even trade" if CURRENT_LANG == "en" else "FAIR — Ровный трейд")
+                self.trade_verdict_lbl.configure(text_color=P["GOLD"])
+                self.trade_prog.configure(progress_color=P["GOLD"])
+            elif diff > 0:
+                self.trade_verdict_var.set(f"WIN (+{fmt_num(diff)} signs / +{pct:.0f}%)")
+                self.trade_verdict_lbl.configure(text_color=P["GREEN"])
+                self.trade_prog.configure(progress_color=P["GREEN"])
+            else:
+                self.trade_verdict_var.set(f"LOSE ({fmt_num(diff)} signs / {pct:.0f}%)")
+                self.trade_verdict_lbl.configure(text_color=P["RED"])
+                self.trade_prog.configure(progress_color=P["RED"])
+
+        for box, arr, side in [(self.give_box, self.trade_give, "give"), (self.get_box, self.trade_get, "get")]:
+            for w in box.winfo_children():
+                w.destroy()
+            for i, x in enumerate(arr):
+                r = ctk.CTkFrame(box, fg_color=P["SIDEBAR"], corner_radius=7)
+                r.pack(fill="x", pady=2)
+                ctk.CTkLabel(r, text=x["name"], text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w").pack(side="left", padx=8, pady=5, fill="x", expand=True)
+                ctk.CTkLabel(r, text=x["disp"], text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="left", padx=4)
+                ctk.CTkButton(r, text="✕", width=22, height=22, corner_radius=5, fg_color="transparent", hover_color=P["RED_BG"], text_color=P["MUTED"], font=(FONT, 10), command=lambda s=side, idx=i: self._rm_trade(s, idx)).pack(side="right", padx=3)
+
+    def _render_market_watch(self):
+        for w in self.mw_scroll.winfo_children():
+            w.destroy()
+        ctk = self.ctk
+        P = self.P
+        with LIVE_MARKET_LOCK:
+            ovs = dict(LIVE_MARKET.get("overrides", {}))
+            covs = dict(LIVE_MARKET.get("caustic_overrides", {}))
+            upd = LIVE_MARKET.get("updated_at", "")
+        self.mw_sub_var.set(f"Turpentine: {fmt_num(get_turp_cost())} signs  •  " + (f"Updated: {upd[:16].replace('T',' ')} UTC" if upd else "GitHub prices_live.json"))
+        rows = []
+        for k, ov in ovs.items():
+            it = self.db.items.get(k)
+            if it and ov.get("low") is not None:
+                rows.append((it, fmt_signs(float(ov["low"]), float(ov.get("high", ov["low"]))), it["price_pretty"], str(ov.get("trend") or ""), str(ov.get("note") or "")))
+        for ck, cov in covs.items():
+            it = self.db.items.get(ck.split(":")[0])
+            if it and cov.get("low") is not None:
+                rows.append((it, fmt_signs(float(cov["low"]), float(cov.get("high", cov["low"]))), "1/5 Caustic", "up", str(cov.get("note") or "")))
+        if not rows:
+            ctk.CTkLabel(
+                self.mw_scroll,
+                text="No active live overrides right now — all values track the main Value Sheet." if CURRENT_LANG == "en" else "Сейчас активных ручных правок цен нет — все цены берутся из основной таблицы.",
+                text_color=P["MUTED"], font=(FONT, 12), wraplength=480,
+            ).pack(padx=12, pady=16)
+            return
+        for it, lp, sp, td, note in rows:
+            col = P["RED"] if td == "down" else (P["GREEN"] if td == "up" else P["GOLD"])
+            card = ctk.CTkFrame(self.mw_scroll, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=10)
+            card.pack(fill="x", padx=4, pady=4)
+            ctk.CTkButton(
+                card, text=f"{it['name']}   ({note or tr_cat(it['category'])})", anchor="w",
+                fg_color="transparent", hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 12, "bold"),
+                command=lambda item=it: (self.switch_tab("inspector"), self.show_item(item, source="Market Watch")),
+            ).pack(side="left", fill="x", expand=True, padx=8, pady=6)
+            ctk.CTkLabel(card, text=f"{lp}  (Sheet: {sp})", text_color=col, font=(FONT, 11, "bold")).pack(side="right", padx=10)
+
+    def _render_log_table(self):
+        self.log_tree.delete(*self.log_tree.get_children())
+        for idx, m in enumerate(self.classic_history[:120]):
+            fl = (m["duped"] == "true" or m["locked"] == "true")
+            self.log_tree.insert("", "end", iid=str(idx), values=(m["sticker_name"], m["creator"], m["trades"], m["duped"], m["locked"], m["created"]), tags=("flagged",) if fl else ())
+
+    def _on_log_select(self, _e=None):
+        sel = self.log_tree.selection()
+        if not sel:
+            return
+        idx = int(sel[0])
+        if 0 <= idx < len(self.classic_history):
+            m = self.classic_history[idx]
+            self.sel_log_meta = m
+            self.log_title_var.set(f"{m['sticker_name']} (#{m['number']})")
+            self.log_info_var.set(f"Creator: {m['creator']} ({m['creator_id']}) • Trades: {m['trades']} • Duped: {m['duped']} • Locked: {m['locked']}")
+
+    def _open_sel_roblox(self):
+        if self.sel_log_meta and self.sel_log_meta.get("creator_id"):
+            webbrowser.open(f"https://www.roblox.com/users/{int(self.sel_log_meta['creator_id'])}/profile")
+
+    def _export_log_csv(self):
+        if not self.classic_history:
+            return
+        out = os.path.join(os.path.expanduser("~"), "Desktop", f"bss_stickers_{datetime.now().strftime('%Y%m%d_%H%M')}.csv")
+        try:
+            with open(out, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                w.writerow([lbl for _, lbl, _ in CLASSIC_FIELDS])
+                for m in self.classic_history:
+                    w.writerow([m.get(k, "") for k, _, _ in CLASSIC_FIELDS])
+            self._set_status("Exported CSV to Desktop!" if CURRENT_LANG == "en" else "CSV сохранён на Рабочий стол!")
+        except Exception:
+            pass
+
+    def _clear_log(self):
+        self.classic_history.clear()
+        self.sel_log_meta = None
+        self._render_log_table()
+
+    # ───────────── SETTINGS / UPDATES / GUIDE MODAL ─────────────
+    def open_settings_modal(self, initial_tab="settings"):
+        ctk = self.ctk
+        P = self.P
+        en = (CURRENT_LANG == "en")
+        if self.settings_win and self.settings_win.winfo_exists():
+            self.settings_win.lift()
+            return
+        win = ctk.CTkToplevel(self.root)
+        self.settings_win = win
+        win.title("Settings & Updates — BSS Value Inspector" if en else "Настройки и обновления")
+        win.geometry("480x440")
+        win.resizable(False, False)
+        win.configure(fg_color=P["BG"])
+        win.attributes("-topmost", True)
+        win.transient(self.root)
+        _apply_dwm_dark_titlebar(win, P["RAIL"], P["TEXT"])
+        if APP_ICON_ICO and os.path.isfile(APP_ICON_ICO):
+            try:
+                win.iconbitmap(APP_ICON_ICO)
+            except Exception:
+                pass
+
+        tabs = ctk.CTkTabview(
+            win, fg_color=P["BG"], segmented_button_fg_color=P["SIDEBAR"],
+            segmented_button_selected_color=P["BLURPLE"], segmented_button_selected_hover_color=P["BLURPLE_H"],
+            segmented_button_unselected_color=P["SIDEBAR"], segmented_button_unselected_hover_color=P["HOVER"],
+        )
+        tabs.pack(fill="both", expand=True, padx=12, pady=10)
+        t_set_lbl = "⚙ Settings" if en else "⚙ Настройки"
+        t_upd_lbl = "🔄 Updates" if en else "🔄 Обновления"
+        t_gde_lbl = "❓ Guide" if en else "❓ Гайд"
+        t_set = tabs.add(t_set_lbl)
+        t_upd = tabs.add(t_upd_lbl)
+        t_gde = tabs.add(t_gde_lbl)
+        tabs.set({"settings": t_set_lbl, "updates": t_upd_lbl, "guide": t_gde_lbl}.get(initial_tab, t_set_lbl))
+
+        # Tab 1: Settings
+        g1 = ctk.CTkFrame(t_set, fg_color=P["CARD"], corner_radius=10)
+        g1.pack(fill="x", pady=(4, 8))
+        r1 = ctk.CTkFrame(g1, fg_color="transparent")
+        r1.pack(fill="x", padx=12, pady=(8, 6))
+        ctk.CTkLabel(r1, text="Language" if en else "Язык", font=(FONT, 12, "bold")).pack(side="left")
+        ctk.CTkButton(r1, text="Русский", width=76, height=26, corner_radius=7, fg_color=P["BLURPLE"] if not en else P["SIDEBAR"], command=lambda: self._set_lang("ru")).pack(side="right", padx=(4, 0))
+        ctk.CTkButton(r1, text="English", width=76, height=26, corner_radius=7, fg_color=P["BLURPLE"] if en else P["SIDEBAR"], command=lambda: self._set_lang("en")).pack(side="right")
+
+        r2 = ctk.CTkFrame(g1, fg_color="transparent")
+        r2.pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkLabel(r2, text="Theme" if en else "Тема", font=(FONT, 12, "bold")).pack(anchor="w", pady=(0, 4))
+        tr_row = ctk.CTkFrame(r2, fg_color="transparent")
+        tr_row.pack(fill="x")
+        for tid, td in PHOENIX_THEMES.items():
+            ctk.CTkButton(
+                tr_row, text=td["name"].split()[0], height=26, width=88, corner_radius=7,
+                fg_color=P["GOLD"] if tid == self.theme_id else P["SIDEBAR"],
+                text_color="#111" if tid == self.theme_id else P["TEXT"],
+                font=(FONT, 11, "bold"), command=lambda x=tid: self.set_phoenix_theme(x),
+            ).pack(side="left", padx=(0, 4))
+
+        g2 = ctk.CTkFrame(t_set, fg_color=P["CARD"], corner_radius=10)
+        g2.pack(fill="x", pady=(0, 8))
+        hov_var = tk.BooleanVar(value=self.hover_enabled)
+        dbg_var = tk.BooleanVar(value=bool(self.settings.get("scan_debug", False)))
+        ctk.CTkCheckBox(g2, text="Auto Hover Scan" if en else "Авто-скан при наведении", variable=hov_var, fg_color=P["BLURPLE"], command=lambda: self._set_hover(hov_var.get())).pack(anchor="w", padx=12, pady=(8, 4))
+        ctk.CTkCheckBox(g2, text="Show OCR Scan Debug" if en else "Показывать отладку OCR", variable=dbg_var, fg_color=P["BLURPLE"], command=lambda: self._set_debug(dbg_var.get())).pack(anchor="w", padx=12, pady=(0, 6))
+        hk_r = ctk.CTkFrame(g2, fg_color="transparent")
+        hk_r.pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkLabel(hk_r, text=f"Hotkeys: {self.settings['snip_hotkey']['label']} / {self.settings['scan_hotkey']['label']}", text_color=P["MUTED"], font=(FONT, 11)).pack(side="left")
+        ctk.CTkButton(hk_r, text="Change…" if en else "Изменить…", width=84, height=26, corner_radius=7, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], command=self._open_hotkey_dialog).pack(side="right")
+
+        g3 = ctk.CTkFrame(t_set, fg_color=P["CARD"], corner_radius=10)
+        g3.pack(fill="x")
+        sr = ctk.CTkFrame(g3, fg_color="transparent")
+        sr.pack(fill="x", padx=12, pady=10)
+        ctk.CTkButton(sr, text="📌 Create Desktop Shortcut" if en else "📌 Ярлык на Рабочий стол", height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=lambda: self._run_install_shortcuts(relaunch=False)).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(sr, text="Remove Shortcuts" if en else "Удалить ярлыки", height=30, corner_radius=8, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 11, "bold"), command=self._remove_shortcuts).pack(side="right")
+
+        # Tab 2: Updates
+        u_info = ctk.CTkFrame(t_upd, fg_color=P["CARD"], corner_radius=10)
+        u_info.pack(fill="x", pady=(4, 8))
+        ctk.CTkLabel(u_info, text=f"App v{APP_VERSION}  •  Launcher v{LAUNCHER_VERSION}  •  {'EXE' if IS_FROZEN else 'PYW'}", font=(FONT, 12, "bold"), anchor="w").pack(fill="x", padx=12, pady=(8, 2))
+        ctk.CTkLabel(u_info, text=f"GitHub: {self.update_cfg.get('github_repo') or 'not set'}   •   Google Drive: {'OK' if self.effective_update_link else 'none'}", text_color=P["MUTED"], font=(FONT, 10), anchor="w").pack(fill="x", padx=12, pady=(0, 8))
+
+        self.modal_upd_state = tk.StringVar(value="Click 'Check Now' to check GitHub & Google Drive." if en else "Нажмите «Проверить сейчас».")
+        ctk.CTkLabel(t_upd, textvariable=self.modal_upd_state, text_color=P["CYAN"], font=(FONT, 11, "bold"), anchor="w", wraplength=420).pack(fill="x", pady=(0, 4))
+        self.modal_upd_box = ctk.CTkTextbox(t_upd, height=130, fg_color=P["SIDEBAR"], text_color=P["TEXT"], font=(FONT, 11), corner_radius=8)
+        self.modal_upd_box.pack(fill="x", pady=(0, 8))
+        self._refresh_upd_modal(self.pending_update_info)
+
+        ub = ctk.CTkFrame(t_upd, fg_color="transparent")
+        ub.pack(fill="x")
+        self.btn_m_chk = ctk.CTkButton(ub, text=tr("upd_check_btn"), width=106, height=30, corner_radius=8, fg_color=P["BLURPLE"], command=lambda: self._start_app_update_check(manual=True))
+        self.btn_m_chk.pack(side="left", padx=(0, 6))
+        self.btn_m_inst = ctk.CTkButton(ub, text=tr("upd_apply_btn"), width=116, height=30, corner_radius=8, fg_color=P["GREEN"], command=self._restart_now_for_update)
+        if self.pending_update_info:
+            self.btn_m_inst.pack(side="left", padx=(0, 6))
+        if can_rollback_core():
+            ctk.CTkButton(ub, text="Rollback", width=76, height=30, corner_radius=8, fg_color=P["CARD_ALT"], text_color=P["GOLD"], command=self._do_rollback).pack(side="left", padx=(0, 6))
+        if os.path.isfile(CRASH_LOG_PATH):
+            ctk.CTkButton(ub, text="Log", width=48, height=30, corner_radius=8, fg_color=P["CARD_ALT"], command=lambda: os.startfile(CRASH_LOG_PATH)).pack(side="right")
+        if self.update_cfg.get("github_repo"):
+            ctk.CTkButton(ub, text="GitHub", width=66, height=30, corner_radius=8, fg_color=P["CARD_ALT"], command=lambda: webbrowser.open(f"https://github.com/{self.update_cfg['github_repo']}/releases")).pack(side="right", padx=(0, 5))
+
+        # Tab 3: Quick Guide
+        for ttl, desc, col in [
+            ("1. ✂ Snip Any Card (Alt+Q)", "Works in Roblox & Discord. Reads stats, 0–5★ potential, and detects Caustic / Hard / Soft / Swirled waxes.", P["GOLD"]),
+            ("2. 🟣 1/5 Caustic Gamble EV", "Surviving 1 Caustic Wax (25% chance) with 4 open slots adds Swirled Wax re-roll value. Click any slot to test!", P["PURPLE"]),
+            ("3. 📈 Live Market Prices", "Syncs prices_live.json from GitHub every 20 min alongside the Value Sheet. Check Market Watch for price moves.", P["CYAN"]),
+            ("4. 📋 Paste & Copy", "Press Ctrl+V to scan copied images or Discord text. Click '📋 Copy' to share clean formatted values.", P["GREEN"]),
+        ]:
+            gc = ctk.CTkFrame(t_gde, fg_color=P["CARD"], corner_radius=9)
+            gc.pack(fill="x", pady=4)
+            ctk.CTkLabel(gc, text=ttl, text_color=col, font=(FONT, 12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(6, 1))
+            ctk.CTkLabel(gc, text=desc, text_color=P["MUTED"], font=(FONT, 10), anchor="w", justify="left", wraplength=415).pack(fill="x", padx=10, pady=(0, 6))
+
+    def _set_lang(self, l):
+        global CURRENT_LANG
+        CURRENT_LANG = l
+        self.settings["lang"] = l
+        save_settings(self.settings)
+        self._rebuild_ui()
+
+    def _set_hover(self, on):
+        self.hover_enabled = bool(on)
+        if self.hover_enabled:
+            self.hover_event.set()
+        else:
+            self.hover_event.clear()
+
+    def _set_debug(self, on):
+        self.settings["scan_debug"] = bool(on)
+        save_settings(self.settings)
+        if self.current_item and self.current_item["type"] == "beequip":
+            self._recalc_beequip()
+
+    def _open_hotkey_dialog(self):
+        P = self.P
+        th = {"BG": P["BG"], "PANEL": P["CARD"], "PANEL_ALT": P["SIDEBAR"], "BORDER": P["BORDER"], "SELECT": P["HOVER"], "TEXT": P["TEXT"], "MUTED": P["MUTED"], "PRIMARY": P["BLURPLE"], "GOLD": P["GOLD"]}
+        HotkeyDialog(self.root, th, self.settings["snip_hotkey"], self.settings["scan_hotkey"], self._apply_hotkeys)
+
+    def _apply_hotkeys(self, new_snip, new_scan):
+        self.settings["snip_hotkey"] = new_snip
+        self.settings["scan_hotkey"] = new_scan
+        save_settings(self.settings)
+        en = (CURRENT_LANG == "en")
+        self.btn_snip.configure(text=f"✂ Snip ({new_snip['label']})" if en else f"✂ Рамка ({new_snip['label']})")
+        self.btn_mini_snip.configure(text=f"✂ {new_snip['label']}")
+        if self._hk_thread_id:
+            try:
+                ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)
+            except Exception:
+                pass
+        self._start_hotkey_thread()
+        self._set_status(f"Hotkeys: {new_snip['label']} / {new_scan['label']}")
+
+    def _run_install_shortcuts(self, relaunch=True):
+        try:
+            res = install_app_and_shortcuts(create_desktop=True, create_start_menu=True)
+            self.settings["install_dismissed"] = True
+            save_settings(self.settings)
+            self.install_banner.pack_forget()
+            self._set_status("Desktop & Start Menu shortcuts created!" if CURRENT_LANG == "en" else "Ярлыки созданы на Рабочем столе и в Пуск!")
+            if relaunch and res.get("should_relaunch"):
+                rel = globals().get("BSS_RELEASE_MUTEX")
+                if callable(rel):
+                    rel()
+                subprocess.Popen([res["installed_exe"]], env=_clean_restart_env(), close_fds=True)
+                self._on_close()
+        except Exception as err:
+            self._set_status(f"Shortcut error: {err}")
+
+    def _dismiss_install_banner(self):
+        self.settings["install_dismissed"] = True
+        save_settings(self.settings)
+        self.install_banner.pack_forget()
+
+    def _remove_shortcuts(self):
+        uninstall_shortcuts()
+        self._set_status("Shortcuts removed" if CURRENT_LANG == "en" else "Ярлыки удалены")
+
+    def _refresh_upd_modal(self, info):
+        if not (self.settings_win and self.settings_win.winfo_exists()):
+            return
+        self.modal_upd_box.configure(state="normal")
+        self.modal_upd_box.delete("1.0", "end")
+        if info and info.get("kind") in ("core", "exe", "exe_manual"):
+            sha = " • SHA-256 ✓" if info.get("sha256_verified") else ""
+            self.modal_upd_state.set(f"Update v{info.get('version')} ready ({info.get('source')}{sha})")
+            notes = "\n".join(f"✦ {x}" for x in (info.get("changelog") or [])) or "Ready to install."
+            self.modal_upd_box.insert("1.0", notes)
+            if not self.btn_m_inst.winfo_ismapped():
+                self.btn_m_inst.pack(side="left", padx=(0, 6))
+        elif info and info.get("kind") == "up_to_date":
+            self.modal_upd_state.set(f"Up to date — v{APP_VERSION} ({info.get('source')})")
+            notes = "\n".join(f"✦ {x}" for x in (info.get("changelog") or [])) or "Latest version installed."
+            self.modal_upd_box.insert("1.0", notes)
+        elif info and info.get("kind") == "error":
+            self.modal_upd_state.set(f"Check failed: {info.get('source')}")
+            self.modal_upd_box.insert("1.0", "Check internet connection.")
+        else:
+            self.modal_upd_box.insert("1.0", "Automatic checks run every 2 hours via GitHub (SHA-256) + Google Drive backup.")
+        self.modal_upd_box.configure(state="disabled")
+
+    def _do_rollback(self):
+        if perform_core_rollback():
+            restart_current_process()
+            self._on_close()
+
+    # ───────────── SCANNING, OCR, HOTKEYS, LOGS, AUTO-UPDATES ─────────────
+    def start_snip_scan(self):
+        if self.snip_active or self.ocr_busy:
+            return
+        self.snip_active = True
+        self.root.withdraw()
+        self.root.update()
+        P = self.P
+        th = {"PRIMARY": P["BLURPLE"], "GOLD": P["GOLD"]}
+        SnipOverlay(self.root, th, self._on_snip_done)
+
+    def _on_snip_done(self, rect):
+        self.snip_active = False
+        self.root.deiconify()
+        if not rect:
+            return
+        self._scan_rect(*rect, source="Snip")
+
     def _ensure_rapid_ocr(self):
         if self.rapid_init_done:
             return self.rapid_ocr
@@ -9472,36 +10614,6 @@ class PhoenixApp:
             self.ocr_mode_name = "Windows OCR"
         return self.rapid_ocr
 
-    def _run_rapid_on_pil(self, eng, img):
-        ocr_img, sc = _prep_pil_for_ocr(img)
-        res, _ = eng(ocr_img)
-        lines, stars, waxes_vis = [], None, None
-        for r in (res or []):
-            if not r or len(r) < 2:
-                continue
-            t = r[1].strip()
-            if not t:
-                continue
-            orig_box = [[p[0] / sc, p[1] / sc] for p in r[0]]
-            lines.append(("__HB__" + t) if _line_has_yellow_pil(img, orig_box) else t)
-            tl = t.lower()
-            if "potential" in tl and stars is None:
-                stars = count_stars_from_pil(img, orig_box)
-            if "waxes" in tl and waxes_vis is None:
-                waxes_vis = count_waxes_from_pil(img, orig_box)
-        yls, gls = [], []
-        ym = _make_yellow_mask_pil(img)
-        if ym is not None:
-            yres, _ = eng(ym)
-            yls = [r[1].strip() for r in (yres or []) if r and len(r) >= 2 and r[1].strip()]
-        gm = _make_green_mask_pil(img)
-        if gm is not None:
-            gres, _ = eng(gm)
-            gls = [r[1].strip() for r in (gres or []) if r and len(r) >= 2 and r[1].strip()]
-        if yls or gls:
-            lines = _merge_ocr_pass_lines(lines, yls, gls)
-        return lines, stars, detect_icon_color_pil(img), waxes_vis, extract_query_thumbs_pil(img)
-
     def _ocr_box(self, x, y, w, h, app_rect=None):
         if w < 25 or h < 25:
             return [], None, None, None, {}
@@ -9515,30 +10627,28 @@ class PhoenixApp:
             mx, my, mw, mh = calc_mask_in_region(x, y, w, h, app_rect)
             if mw > 0 and mh > 0:
                 ImageDraw.Draw(img).rectangle([mx, my, mx + mw, my + mh], fill=(0, 0, 0))
-            return self._run_rapid_on_pil(eng, img)
+            ocr_img, sc = _prep_pil_for_ocr(img)
+            res, _ = eng(ocr_img)
+            lines, stars, waxes_vis = [], None, None
+            for r in (res or []):
+                if not r or len(r) < 2 or not r[1].strip():
+                    continue
+                t = r[1].strip()
+                ob = [[p[0] / sc, p[1] / sc] for p in r[0]]
+                lines.append(("__HB__" + t) if _line_has_yellow_pil(img, ob) else t)
+                if "potential" in t.lower() and stars is None:
+                    stars = count_stars_from_pil(img, ob)
+                if "waxes" in t.lower() and waxes_vis is None:
+                    waxes_vis = count_waxes_from_pil(img, ob)
+            return lines, stars, detect_icon_color_pil(img), waxes_vis, extract_query_thumbs_pil(img)
         return run_windows_ocr_screen(x, y, w, h, app_rect)
 
-    def _ocr_clipboard(self):
-        eng = self._ensure_rapid_ocr()
-        if eng is not None:
-            from PIL import Image, ImageGrab
-            img = ImageGrab.grabclipboard()
-            if not isinstance(img, Image.Image):
-                return None, None, None, None, {}
-            return self._run_rapid_on_pil(eng, img.convert("RGB"))
-        return run_windows_ocr_clipboard()
-
-    def _resolve_ocr_result(self, lines, stars, icon_color, waxes_vis, thumbs, source, require_open_card=False):
+    def _resolve_ocr(self, lines, stars, icon_color, waxes_vis, thumbs, source):
         item = self.db.find_in_ocr_lines(lines)
         if item:
             if item["type"] == "beequip":
-                card_open = is_beequip_card_open(lines)
-                if require_open_card and not card_open:
-                    return None, None, False, [], f"Open '{item['name']}' card or snip it with {self.settings['snip_hotkey']['label']}"
-                bq_info = analyze_beequip_ocr(lines, stars, detected_waxes=waxes_vis)
-                return item, bq_info, card_open, [], None
+                return item, analyze_beequip_ocr(lines, stars, detected_waxes=waxes_vis), is_beequip_card_open(lines), [], None
             return item, None, True, [], None
-
         bq_info = analyze_beequip_ocr(lines, stars, detected_waxes=waxes_vis)
         if bq_info["hb_stats"] or bq_info["base_stats"] or bq_info["abilities"]:
             cands = infer_beequip_candidates_from_stats(self.db, lines, bq_info, icon_color=icon_color)
@@ -9546,9 +10656,9 @@ class PhoenixApp:
                 bq_keys = {k for k, it in self.db.items.items() if it["type"] == "beequip"}
                 vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=bq_keys, region_order=("top", "full"), top_k=5)
                 if vis:
-                    vis_map = {k: sc for sc, k in vis}
+                    vm = {k: sc for sc, k in vis}
                     if cands:
-                        scored = [(vis_map.get(c["key"], 65.0) + i * 5.0, c) for i, c in enumerate(cands)]
+                        scored = [(vm.get(c["key"], 65.0) + i * 5.0, c) for i, c in enumerate(cands)]
                         if vis[0][0] < 32.0 and vis[0][1] in self.db.items and all(c["key"] != vis[0][1] for c in cands):
                             scored.append((vis[0][0] - 4.0, self.db.items[vis[0][1]]))
                         scored.sort(key=lambda x: x[0])
@@ -9557,115 +10667,72 @@ class PhoenixApp:
                         cands = [self.db.items[k] for _, k in vis if k in self.db.items][:5]
             if cands:
                 return cands[0], bq_info, True, cands, None
-
         full_low = " ".join(ln[6:] if ln.startswith("__HB__") else ln for ln in (lines or [])).lower()
         if re.search(r"\bvoucher\b|ваучер", full_low):
-            vouchers = sorted([it for it in self.db.items.values() if it["category"] == "Ваучер"], key=lambda x: -(x["low"] or 0))
+            vs = sorted([it for it in self.db.items.values() if it["category"] == "Ваучер"], key=lambda x: -(x["low"] or 0))
             if thumbs and self.icon_matcher.sigs:
-                v_keys = {v["key"] for v in vouchers}
-                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=v_keys, region_order=("mid", "top", "full"), top_k=6)
+                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys={v["key"] for v in vs}, region_order=("mid", "top", "full"), top_k=6)
                 if vis:
-                    vouchers = [self.db.items[k] for _, k in vis if k in self.db.items]
-                    if vis[0][0] <= 34.0 and (len(vis) < 2 or (vis[1][0] - vis[0][0]) >= 5.0):
-                        return vouchers[0], None, True, [], None
-            if vouchers:
-                return vouchers[0], None, True, vouchers[:6], None
-
+                    vs = [self.db.items[k] for _, k in vis if k in self.db.items]
+            if vs:
+                return vs[0], None, True, vs[:6], None
         if thumbs and self.icon_matcher.sigs:
             vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=set(self.db.items.keys()), region_order=("full", "top", "mid"), top_k=6)
             if vis and vis[0][0] <= 46.0:
                 best = [self.db.items[k] for _, k in vis if k in self.db.items]
                 if best:
                     return best[0], None, True, best[:5], None
-        return None, None, False, [], "No item recognized — try dragging tightly around the card or icon."
+        return None, None, False, [], "Nothing recognized — try dragging tightly around the card."
 
-    def start_snip_scan(self):
-        if self.snip_active or self.ocr_busy:
-            return
-        self.snip_active = True
-        try:
-            if self.window:
-                try:
-                    self.window.hide()
-                except Exception:
-                    pass
-                time.sleep(0.08)
-            hint = (
-                "Drag around any card in Roblox or Discord  •  Esc / Right-click to cancel"
-                if CURRENT_LANG == "en"
-                else "Обведите карточку в Roblox или Discord  •  Esc / правый клик — отмена"
-            )
-            rect = run_native_snip_overlay(hint)
-        finally:
-            self.snip_active = False
-            if self.window:
-                try:
-                    self.window.show()
-                except Exception:
-                    pass
-        if not rect:
-            self._emit("toast", {"msg": "Snip cancelled" if CURRENT_LANG == "en" else "Рамка отменена", "kind": "info"})
-            return
-        self._scan_exact_rect(*rect, source="Snip")
-
-    def _scan_exact_rect(self, x, y, w, h, source="Snip"):
+    def _scan_rect(self, x, y, w, h, source="Snip"):
         if self.ocr_busy:
             return
         self.ocr_busy = True
-        self._emit("status", "Scanning selection…" if CURRENT_LANG == "en" else "Распознаю область…")
+        self._set_status("Scanning…" if CURRENT_LANG == "en" else "Сканирую…")
 
         def worker():
             try:
                 lines, stars, ic, wv, thumbs = self._ocr_box(x, y, w, h, app_rect=None)
-                item, bq_info, card_open, cands, err_msg = self._resolve_ocr_result(lines, stars, ic, wv, thumbs, source)
-                if item:
-                    self.show_item(item, source=source, bq_info=bq_info, card_open=card_open, candidates=cands)
-                    self._emit("status", f"{source}: {item['name']}")
+                it, bq, co, cands, err = self._resolve_ocr(lines, stars, ic, wv, thumbs, source)
+                if it:
+                    self.ev_queue.put(("ocr_match", (it, source, bq, co, cands)))
                 else:
-                    self._emit("toast", {"msg": err_msg or "Nothing recognized", "kind": "warn"})
-                    self._emit("status", err_msg or "Not found")
-            except Exception as err:
-                self._emit("toast", {"msg": f"OCR Error: {err}", "kind": "error"})
+                    self.ev_queue.put(("status", err or "Not found"))
+            except Exception as e:
+                self.ev_queue.put(("status", f"OCR Error: {e}"))
             finally:
                 self.ocr_busy = False
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def trigger_clipboard_scan(self):
+    def _on_ctrl_v(self):
+        if self.root.focus_get() == self.search_entry._entry:
+            return
         if self.ocr_busy:
             return
         self.ocr_busy = True
-        self._emit("status", "Scanning clipboard…" if CURRENT_LANG == "en" else "Сканирую буфер…")
+        self._set_status("Scanning clipboard…" if CURRENT_LANG == "en" else "Сканирую буфер…")
+        clip_txt = ""
+        try:
+            clip_txt = self.root.clipboard_get()
+        except Exception:
+            clip_txt = ""
 
         def worker():
             try:
-                lines, stars, ic, wv, thumbs = self._ocr_clipboard()
-                if lines is None:
-                    # Try plain text clipboard (Discord messages like "1/5 caustic smiley" or "4ar mel charm")
-                    txt = ""
-                    try:
-                        r = tk.Tk(); r.withdraw()
-                        txt = r.clipboard_get()
-                        r.destroy()
-                    except Exception:
-                        txt = ""
-                    if txt and txt.strip():
-                        lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
-                        item, bq_info, card_open, cands, err_msg = self._resolve_ocr_result(lines, None, None, None, {}, "Clipboard")
-                        if item:
-                            self.show_item(item, source="Clipboard", bq_info=bq_info, card_open=card_open, candidates=cands)
-                            self._emit("status", f"Clipboard: {item['name']}")
-                            return
-                    self._emit("toast", {"msg": "No image or item text in clipboard" if CURRENT_LANG == "en" else "В буфере нет скриншота", "kind": "warn"})
+                lines, stars, ic, wv, thumbs = run_windows_ocr_clipboard()
+                if lines is None and clip_txt.strip():
+                    lines = [ln.strip() for ln in clip_txt.splitlines() if ln.strip()]
+                if not lines:
+                    self.ev_queue.put(("status", "No image or item text in clipboard"))
                     return
-                item, bq_info, card_open, cands, err_msg = self._resolve_ocr_result(lines, stars, ic, wv, thumbs, "Clipboard")
-                if item:
-                    self.show_item(item, source="Clipboard", bq_info=bq_info, card_open=card_open, candidates=cands)
-                    self._emit("status", f"Clipboard: {item['name']}")
+                it, bq, co, cands, err = self._resolve_ocr(lines, stars, ic, wv, thumbs, "Clipboard")
+                if it:
+                    self.ev_queue.put(("ocr_match", (it, "Clipboard", bq, co, cands)))
                 else:
-                    self._emit("toast", {"msg": err_msg or "Nothing recognized", "kind": "warn"})
-            except Exception as err:
-                self._emit("toast", {"msg": f"Clipboard OCR error: {err}", "kind": "error"})
+                    self.ev_queue.put(("status", err or "Not found"))
+            except Exception as e:
+                self.ev_queue.put(("status", f"Clipboard error: {e}"))
             finally:
                 self.ocr_busy = False
 
@@ -9677,81 +10744,50 @@ class PhoenixApp:
         self.ocr_busy = True
         cx, cy = get_cursor_pos()
         vx, vy, vw, vh = get_virtual_screen_rect()
-        app_rect = None
-        if self.window:
-            try:
-                app_rect = (self.window.x, self.window.y, self.window.width, self.window.height)
-            except Exception:
-                app_rect = None
+        ar = (self.root.winfo_rootx(), self.root.winfo_rooty(), self.root.winfo_width(), self.root.winfo_height())
 
         def worker():
             try:
                 bx, by = max(vx, cx - 320), max(vy, cy - 260)
                 bw, bh = min(640, vx + vw - bx), min(520, vy + vh - by)
-                lines, stars, ic, wv, thumbs = self._ocr_box(bx, by, bw, bh, app_rect=app_rect)
-                item, bq_info, card_open, cands, err_msg = self._resolve_ocr_result(lines, stars, ic, wv, thumbs, source)
-                if item:
-                    self.show_item(item, source=source, bq_info=bq_info, card_open=card_open, candidates=cands)
-                    self._emit("status", f"{source}: {item['name']}")
+                lines, stars, ic, wv, thumbs = self._ocr_box(bx, by, bw, bh, app_rect=ar)
+                it, bq, co, cands, err = self._resolve_ocr(lines, stars, ic, wv, thumbs, source)
+                if it:
+                    self.ev_queue.put(("ocr_match", (it, source, bq, co, cands)))
                 elif source != "Hover":
-                    self._emit("toast", {"msg": err_msg or "Point at a card or use Snip (Alt+Q)", "kind": "warn"})
-            except Exception as err:
-                if source != "Hover":
-                    self._emit("toast", {"msg": f"Scan error: {err}", "kind": "error"})
+                    self.ev_queue.put(("status", err or "Point at a card or use Snip"))
+            except Exception:
+                pass
             finally:
                 self.ocr_busy = False
 
         threading.Thread(target=worker, daemon=True).start()
 
-    # ── Global Hotkeys & Hover & Roblox Log Watcher ──
     def _start_hotkey_thread(self):
-        snip_mod, snip_vk = self.settings["snip_hotkey"]["mod"], self.settings["snip_hotkey"]["vk"]
-        scan_mod, scan_vk = self.settings["scan_hotkey"]["mod"], self.settings["scan_hotkey"]["vk"]
+        sm, sv = self.settings["snip_hotkey"]["mod"], self.settings["snip_hotkey"]["vk"]
+        cm, cv = self.settings["scan_hotkey"]["mod"], self.settings["scan_hotkey"]["vk"]
 
         def loop():
             u32 = ctypes.windll.user32
-            k32 = ctypes.windll.kernel32
-            self._hk_thread_id = k32.GetCurrentThreadId()
-            u32.RegisterHotKey(None, 101, snip_mod | MOD_NOREPEAT, snip_vk)
-            u32.RegisterHotKey(None, 102, scan_mod | MOD_NOREPEAT, scan_vk)
+            self._hk_thread_id = ctypes.windll.kernel32.GetCurrentThreadId()
+            u32.RegisterHotKey(None, 201, sm | MOD_NOREPEAT, sv)
+            u32.RegisterHotKey(None, 202, cm | MOD_NOREPEAT, cv)
             msg = MSG()
             while self._running and u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
                 if msg.message == 0x0312:
-                    if msg.wParam == 101:
-                        threading.Thread(target=self.start_snip_scan, daemon=True).start()
-                    elif msg.wParam == 102:
-                        self.trigger_scan("Hotkey")
-            u32.UnregisterHotKey(None, 101)
-            u32.UnregisterHotKey(None, 102)
+                    self.ev_queue.put(("hotkey", "SNIP" if msg.wParam == 201 else "SCAN"))
+            u32.UnregisterHotKey(None, 201)
+            u32.UnregisterHotKey(None, 202)
 
         threading.Thread(target=loop, daemon=True).start()
-
-    def apply_hotkeys(self, snip_mod, snip_vk, scan_mod, scan_vk):
-        self.settings["snip_hotkey"] = {"mod": snip_mod, "vk": snip_vk, "label": format_hotkey(snip_mod, snip_vk)}
-        self.settings["scan_hotkey"] = {"mod": scan_mod, "vk": scan_vk, "label": format_hotkey(scan_mod, scan_vk)}
-        save_settings(self.settings)
-        if self._hk_thread_id:
-            try:
-                ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)
-            except Exception:
-                pass
-        self._start_hotkey_thread()
-        return {"snip_hotkey": self.settings["snip_hotkey"], "scan_hotkey": self.settings["scan_hotkey"]}
-
-    def set_hover(self, enabled):
-        self.hover_enabled = bool(enabled)
-        if self.hover_enabled:
-            self.hover_event.set()
-        else:
-            self.hover_event.clear()
 
     def _hover_worker(self):
         last_pos, still_since, scanned_pos = (0, 0), time.time(), None
         while self._running:
             if not self.hover_enabled:
-                self.hover_event.wait(0.35)
+                self.hover_event.wait(0.5)
                 continue
-            time.sleep(0.12)
+            time.sleep(0.15)
             cx, cy = get_cursor_pos()
             if abs(cx - last_pos[0]) > HOVER_RADIUS or abs(cy - last_pos[1]) > HOVER_RADIUS:
                 last_pos, still_since, scanned_pos = (cx, cy), time.time(), None
@@ -9763,51 +10799,51 @@ class PhoenixApp:
     def _init_log_positions(self):
         if not os.path.isdir(LOG_DIR):
             return
-        for p in glob.glob(os.path.join(LOG_DIR, "*.log")):
-            try:
-                log_pos[p] = os.path.getsize(p)
-                log_bufs[p] = ""
-            except OSError:
-                pass
+        try:
+            with os.scandir(LOG_DIR) as it:
+                for e in it:
+                    if e.is_file() and e.name.endswith(".log"):
+                        try:
+                            log_pos[e.path] = e.stat().st_size
+                            log_bufs[e.path] = ""
+                        except OSError:
+                            pass
+        except OSError:
+            pass
 
     def _log_watcher(self):
         while self._running:
             try:
                 if os.path.isdir(LOG_DIR):
-                    for p in glob.glob(os.path.join(LOG_DIR, "*.log")):
-                        try:
-                            sz = os.path.getsize(p)
-                        except OSError:
-                            continue
-                        if p not in log_pos:
-                            log_pos[p] = sz
-                            log_bufs[p] = ""
-                            continue
-                        if sz < log_pos[p]:
-                            log_pos[p] = 0
-                            log_bufs[p] = ""
-                        if sz == log_pos[p]:
-                            continue
-                        try:
-                            with open(p, "r", encoding="utf-8", errors="ignore") as f:
-                                f.seek(log_pos[p])
-                                chunk = f.read()
-                                log_pos[p] = f.tell()
-                        except OSError:
-                            continue
-                        buf = log_bufs.get(p, "") + chunk
-                        lines = buf.splitlines(True)
-                        if lines and not lines[-1].endswith(("\n", "\r")):
-                            log_bufs[p] = lines.pop()
-                        else:
-                            log_bufs[p] = ""
-                        for ln in lines:
-                            m = LOG_PATTERN.search(ln)
-                            if m:
-                                self._on_log_match(p, m)
+                    with os.scandir(LOG_DIR) as it:
+                        for e in it:
+                            if not (e.is_file() and e.name.endswith(".log")):
+                                continue
+                            p = e.path
+                            try:
+                                sz = e.stat().st_size
+                            except OSError:
+                                continue
+                            if p not in log_pos:
+                                log_pos[p] = sz; log_bufs[p] = ""; continue
+                            if sz < log_pos[p]:
+                                log_pos[p] = 0; log_bufs[p] = ""
+                            if sz == log_pos[p]:
+                                continue
+                            try:
+                                with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                                    f.seek(log_pos[p]); chunk = f.read(); log_pos[p] = f.tell()
+                            except OSError:
+                                continue
+                            lines = (log_bufs.get(p, "") + chunk).splitlines(True)
+                            log_bufs[p] = lines.pop() if (lines and not lines[-1].endswith(("\n", "\r"))) else ""
+                            for ln in lines:
+                                m = LOG_PATTERN.search(ln)
+                                if m:
+                                    self._on_log_match(p, m)
             except Exception:
                 pass
-            time.sleep(0.5)
+            time.sleep(1.2)
 
     def _on_log_match(self, path, m):
         name, num, cid, _crid, ctime, rid, trades, flag1 = m.groups()
@@ -9818,59 +10854,43 @@ class PhoenixApp:
         log_last_seen[key] = now
         u = get_roblox_user(cid)
         ts = int(ctime)
-        locked = "true" if LOCK_WINDOW_START <= ts <= LOCK_WINDOW_END else "false"
-        created_str = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%d/%m/%Y %H:%M:%S")
         meta = {
             "sticker_name": name, "number": num, "creator": u["name"], "display": u["display"],
-            "creator_id": cid, "acc_created": u["created"], "created": created_str,
-            "trades": trades, "duped": flag1.lower(), "locked": locked,
+            "creator_id": cid, "acc_created": u["created"],
+            "created": datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%d/%m/%Y %H:%M:%S"),
+            "trades": trades, "duped": flag1.lower(),
+            "locked": "true" if LOCK_WINDOW_START <= ts <= LOCK_WINDOW_END else "false",
             "rid": rid, "client": client_label(path),
         }
-        self.classic_history.insert(0, meta)
-        self.classic_history = self.classic_history[:250]
-        self._emit("sticker_log", {"entry": meta, "history": self.classic_history[:120]})
-        it = self.db.find_exact_or_fuzzy(name, min_score=0.68)
-        if it:
-            self.show_item(it, source="Roblox Log", log_meta=meta)
+        self.ev_queue.put(("log_sticker", meta))
 
-    def export_sticker_csv(self):
-        if not self.classic_history:
-            return {"ok": False, "msg": "History is empty"}
-        out_path = os.path.join(os.path.expanduser("~"), "Desktop", f"bss_stickers_{datetime.now().strftime('%Y%m%d_%H%M')}.csv")
-        try:
-            with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
-                w = csv.writer(f)
-                w.writerow([lbl for _, lbl, _ in CLASSIC_FIELDS])
-                for meta in self.classic_history:
-                    w.writerow([meta.get(k, "") for k, _, _ in CLASSIC_FIELDS])
-            return {"ok": True, "path": out_path}
-        except Exception as err:
-            return {"ok": False, "msg": str(err)}
-
-    # ── DB, Live Prices & Auto-Updates ──
     def _load_initial_db(self):
         self.icon_matcher.load()
         self.update_meta = load_update_meta()
-        cache_candidates = [CACHE_PATH, os.path.join(APP_DIR, "values_cache.json")] + sorted(glob.glob(os.path.join(APP_DIR, "*_all_tabs.json")))
+        cands = [CACHE_PATH, os.path.join(APP_DIR, "values_cache.json")] + sorted(glob.glob(os.path.join(APP_DIR, "*_all_tabs.json")))
         loaded = False
-        for cp in cache_candidates:
+        for cp in cands:
             if os.path.isfile(cp) and os.path.getsize(cp) > 2000:
                 try:
                     with open(cp, "r", encoding="utf-8") as f:
                         raw = json.load(f)
-                    mtime_ts = os.path.getmtime(cp)
-                    self.db.load_from_dict(raw, datetime.fromtimestamp(mtime_ts).strftime("%d.%m.%Y %H:%M"))
+                    self.db.load_from_dict(raw, datetime.fromtimestamp(os.path.getmtime(cp)).strftime("%d.%m.%Y %H:%M"))
                     self.local_sheet_sig = extract_sheet_sig_from_tabs(raw) or self.update_meta.get("sheet_sig", "")
                     loaded = True
                     break
                 except Exception:
                     pass
+        self._render_quick_items()
+        self._set_status()
+        self.root.after(AUTO_CHECK_INTERVAL * 1000, lambda: self.start_db_refresh(force=False, auto=True))
         if not loaded:
             self.start_db_refresh(force=True, auto=False)
-        else:
-            since = time.time() - float(self.update_meta.get("last_check", 0.0))
-            if since >= AUTO_CHECK_INTERVAL:
-                threading.Timer(2.5, lambda: self.start_db_refresh(force=False, auto=True)).start()
+        elif time.time() - float(self.update_meta.get("last_check", 0.0)) >= AUTO_CHECK_INTERVAL:
+            self.root.after(2200, lambda: self.start_db_refresh(force=False, auto=True))
+
+    def _on_refresh_click(self):
+        self.start_db_refresh(force=False, auto=False)
+        self._start_live_prices_sync(manual=False)
 
     def start_db_refresh(self, force=False, auto=False):
         with self._refresh_lock:
@@ -9880,29 +10900,21 @@ class PhoenixApp:
 
         def worker():
             try:
-                cb = None if auto else (lambda msg: self._emit("status", msg))
-                status, data, icon_urls, remote_sig = smart_sync_tabs(
-                    local_sig=self.local_sheet_sig,
-                    last_full_sync=float(self.update_meta.get("last_full_sync", 0.0)),
+                cb = None if auto else (lambda msg: self.ev_queue.put(("status", msg)))
+                status, data, icon_urls, rsig = smart_sync_tabs(
+                    local_sig=self.local_sheet_sig, last_full_sync=float(self.update_meta.get("last_full_sync", 0.0)),
                     force=force, progress_cb=cb,
                 )
                 now = time.time()
-                patch = {"last_check": now}
-                if remote_sig:
-                    patch["sheet_sig"] = remote_sig
-                    self.local_sheet_sig = remote_sig
+                p = {"last_check": now}
+                if rsig:
+                    p["sheet_sig"] = rsig; self.local_sheet_sig = rsig
                 if status != "up_to_date" and data:
-                    patch["last_full_sync"] = now
-                    self.db.load_from_dict(data)
-                    self._emit("db_ready", {"db_count": len(self.db.items), "quick_items": self._build_quick_items()})
-                    if self.current_item and self.current_item["key"] in self.db.items:
-                        self.current_item = self.db.items[self.current_item["key"]]
-                        self.push_current_item()
-                    if not auto:
-                        self._emit("toast", {"msg": "Value sheet updated!" if CURRENT_LANG == "en" else "База цен обновлена!", "kind": "success"})
+                    p["last_full_sync"] = now
+                    self.ev_queue.put(("db_loaded", (data, auto)))
                 elif not auto:
-                    self._emit("toast", {"msg": "Value sheet is up to date" if CURRENT_LANG == "en" else "Цены актуальны", "kind": "info"})
-                patch_update_meta(patch)
+                    self.ev_queue.put(("status", "Value sheet is up to date" if CURRENT_LANG == "en" else "Цены уже актуальные"))
+                patch_update_meta(p)
                 if icon_urls:
                     for k, u in icon_urls.items():
                         nk = re.sub(r"[^a-z0-9_]+", "", str(k).lower())
@@ -9911,70 +10923,102 @@ class PhoenixApp:
                     self.icon_matcher.sync_from_urls(icon_urls, cb)
             except Exception:
                 if not auto:
-                    self._emit("toast", {"msg": "Offline — using cached values", "kind": "warn"})
+                    self.ev_queue.put(("status", "Offline — using cache"))
             finally:
                 with self._refresh_lock:
                     self.refresh_busy = False
-                self._emit("refresh_done", {"db_count": len(self.db.items), "icons_count": len(self.icon_matcher.sigs)})
+                self.ev_queue.put(("refresh_done", None))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def start_live_prices_sync(self, manual=False):
+    def _start_live_prices_sync(self, manual=False):
         if not self.update_cfg.get("github_repo"):
             return
         cfg = dict(self.update_cfg)
 
         def worker():
             ok = fetch_and_save_live_market(cfg)
-            if ok:
-                self._emit("live_prices_updated", {
-                    "market_watch": self.build_market_watch(),
-                    "live_count": get_live_override_count(),
-                    "turp_cost": get_turp_cost(),
-                })
-                if self.current_item:
-                    self.push_current_item()
-            if manual:
-                self._emit("toast", {
-                    "msg": ("Live market prices synced!" if ok else "Could not sync live prices") if CURRENT_LANG == "en"
-                    else ("Живые цены обновлены!" if ok else "Не удалось загрузить живые цены"),
-                    "kind": "success" if ok else "warn",
-                })
+            if ok or manual:
+                self.ev_queue.put(("live_synced", (ok, manual)))
 
         threading.Thread(target=worker, daemon=True).start()
+        if not manual:
+            self.root.after(LIVE_PRICES_CHECK_INTERVAL * 1000, self._start_live_prices_sync)
 
-    def start_app_update_check(self, manual=False):
+    def _start_app_update_check(self, manual=False):
         has_src = bool(self.update_cfg.get("github_repo") or self.update_cfg.get("manifest_url") or self.effective_update_link)
         if not has_src or ((not manual) and (not LAUNCHER_ACTIVE)) or self.update_check_busy:
             return
         self.update_check_busy = True
         cfg = dict(self.update_cfg)
-        bad_vers = list(load_update_meta().get("bad_versions", []))
+        bad = list(load_update_meta().get("bad_versions", []))
 
         def worker():
             res = None
             try:
-                res = check_and_stage_update(
-                    cfg, APP_VERSION, LAUNCHER_VERSION,
-                    CORE_PATH, BACKUP_PATH, STAGING_DIR, bad_versions=bad_vers,
-                )
+                res = check_and_stage_update(cfg, APP_VERSION, LAUNCHER_VERSION, CORE_PATH, BACKUP_PATH, STAGING_DIR, bad_versions=bad)
             except Exception:
                 res = {"kind": "error", "source": "check failed"}
             finally:
                 self.update_check_busy = False
             if res and res.get("kind") in ("core", "exe", "exe_manual"):
-                self.pending_update_info = res
-                self.update_dismissed = False
-                self._emit("update_ready", res)
+                self.ev_queue.put(("upd_ready", res))
             if manual:
-                self._emit("update_manual_result", res or {"kind": "error", "source": "no response"})
+                self.ev_queue.put(("upd_manual", res or {"kind": "error", "source": "no response"}))
 
         threading.Thread(target=worker, daemon=True).start()
+        if not manual:
+            self.root.after(APP_UPDATE_CHECK_INTERVAL * 1000, self._start_app_update_check)
 
-    def defer_update(self):
+    def _on_upd_ready(self, info):
+        self.pending_update_info = info
+        self.update_dismissed = False
+        self.btn_ver_pill.configure(text=f"⬆ v{info.get('version')}", fg_color=self.P["GREEN_BG"], text_color="#4ade80")
+        if info.get("kind") == "exe_manual":
+            self.update_msg_var.set(f"New .exe v{info.get('version')} available — click Details")
+            self._show_update_banner()
+            return
+        self.update_countdown = 5
+        self._show_update_banner()
+        self._tick_upd()
+
+    def _show_update_banner(self):
+        if not self.update_banner.winfo_ismapped():
+            self.update_banner.pack(side="top", fill="x", before=self.status_bar)
+
+    def _tick_upd(self):
+        if self.update_dismissed or not self.pending_update_info:
+            return
+        if self.update_countdown <= 0:
+            modal_open = bool(self.settings_win and self.settings_win.winfo_exists())
+            if self.snip_active or self.ocr_busy or modal_open:
+                self.update_timer_id = self.root.after(1000, self._tick_upd)
+                return
+            self._restart_now_for_update()
+            return
+        tag = ".exe " if self.pending_update_info.get("kind") == "exe" else ""
+        self.update_msg_var.set(f"Update {tag}v{self.pending_update_info.get('version')} ready — restarting in {self.update_countdown}s…")
+        self.update_countdown -= 1
+        self.update_timer_id = self.root.after(1000, self._tick_upd)
+
+    def _pause_upd_open_details(self):
+        if self.update_timer_id:
+            try:
+                self.root.after_cancel(self.update_timer_id)
+            except Exception:
+                pass
+        self.open_settings_modal("updates")
+
+    def _defer_update(self):
         self.update_dismissed = True
+        if self.update_timer_id:
+            try:
+                self.root.after_cancel(self.update_timer_id)
+            except Exception:
+                pass
+        self.update_banner.pack_forget()
 
-    def restart_now_for_update(self):
+    def _restart_now_for_update(self):
         info = self.pending_update_info or {}
         if info.get("kind") == "exe_manual":
             if info.get("release_url"):
@@ -9982,1817 +11026,92 @@ class PhoenixApp:
             return
         try:
             if info.get("kind") == "exe" and info.get("staged_path"):
-                apply_staged_exe_update_and_restart(info["staged_path"])
+                apply_staged_exe_update_and_restart(info["staged_path"], target_version=info.get("version", ""))
             else:
                 restart_current_process()
-        except Exception:
+        except Exception as err:
+            self._set_status(f"Restart manually ({err})")
             return
-        self.shutdown(force_exit=True)
+        self._on_close()
 
-    def relaunch_installed_exe(self, exe_path):
+    def _set_status(self, extra=""):
+        parts = [f"DB: {len(self.db.items)}", f"Icons: {len(self.icon_matcher.sigs)}"]
+        lv = get_live_override_count()
+        if lv:
+            parts.append(f"Live: {lv}")
+        parts.append(f"{self.ocr_mode_name} • {self.settings['snip_hotkey']['label']}")
+        if extra:
+            parts.append(extra)
+        self.status_var.set("  •  ".join(parts))
+
+    def _poll_events(self):
         try:
-            subprocess.Popen([exe_path], env=_clean_restart_env(), close_fds=True)
-        except Exception:
-            return
-        self.shutdown(force_exit=True)
-
-    def rollback_and_restart(self):
-        if perform_core_rollback():
-            restart_current_process()
-            self.shutdown(force_exit=True)
-            return True
-        return False
-
-    def set_language(self, lang):
-        global CURRENT_LANG
-        CURRENT_LANG = "ru" if lang == "ru" else "en"
-        self.settings["lang"] = CURRENT_LANG
-        save_settings(self.settings)
-        if self.current_item:
-            self.push_current_item()
-        return CURRENT_LANG
-
-    def set_phoenix_theme(self, theme_id):
-        self.phoenix_theme = theme_id if theme_id in ("phoenix", "onyx", "honey", "blurple") else "phoenix"
-        self.settings["phoenix_theme"] = self.phoenix_theme
-        save_settings(self.settings)
-        return self.phoenix_theme
-
-    def set_mini_mode(self, mini):
-        self._is_mini = bool(mini)
-        if self.window:
-            try:
-                if self._is_mini:
-                    if not self._is_maximized:
-                        self._normal_size = (self.window.width, self.window.height)
+            while True:
+                kind, payload = self.ev_queue.get_nowait()
+                if kind == "status":
+                    self.status_var.set(payload)
+                elif kind == "hotkey":
+                    if payload == "SNIP":
+                        self.start_snip_scan()
                     else:
-                        self.window.restore()
-                        self._is_maximized = False
-                    self.window.resize(440, 68)
-                    self.window.on_top = True
-                else:
-                    w, h = self._normal_size
-                    self.window.resize(max(560, w), max(640, h))
-                    self.window.on_top = self.on_top
-            except Exception:
-                pass
-        return self._is_mini
-
-    def _apply_native_icon(self):
-        if not (APP_ICON_ICO and os.path.isfile(APP_ICON_ICO) and self.window):
-            return
-        try:
-            import System.Drawing
-            native = getattr(self.window, "native", None)
-            if native is not None:
-                native.Icon = System.Drawing.Icon(APP_ICON_ICO)
-                native.ShowIcon = True
-        except Exception:
+                        self.trigger_scan("Hotkey")
+                elif kind == "icon_img_ready":
+                    ikey, pil_im = payload
+                    cimg = self.ctk.CTkImage(light_image=pil_im, dark_image=pil_im, size=(46, 46))
+                    if len(self._img_cache_order) >= 40:
+                        old_k = self._img_cache_order.popleft()
+                        self._img_cache.pop(old_k, None)
+                    self._img_cache[ikey] = cimg
+                    self._img_cache_order.append(ikey)
+                    if self.current_item and self.current_item["key"] == ikey:
+                        self._apply_hero_img(cimg)
+                elif kind == "db_loaded":
+                    data, auto = payload
+                    self.db.load_from_dict(data)
+                    self._render_quick_items()
+                    if self.current_item and self.current_item["key"] in self.db.items:
+                        self.show_item(self.db.items[self.current_item["key"]], source="Updated", log_meta=self.current_log_meta, add_recent=False, preserve_state=True)
+                    self._set_status("Values updated!" if not auto else "Values auto-updated")
+                elif kind == "live_synced":
+                    ok, is_manual = payload
+                    if ok:
+                        self._render_market_watch()
+                        if self.current_item:
+                            self.show_item(self.current_item, source="Live", log_meta=self.current_log_meta, add_recent=False, preserve_state=True)
+                    if is_manual:
+                        self._set_status("Live market synced!" if ok else "Live sync failed")
+                    else:
+                        self._set_status()
+                elif kind == "refresh_done":
+                    self._set_status()
+                elif kind == "upd_ready":
+                    self._on_upd_ready(payload)
+                elif kind == "upd_manual":
+                    self._refresh_upd_modal(payload)
+                elif kind == "ocr_match":
+                    it, src, bq, co, cands = payload
+                    self.switch_tab("inspector")
+                    self.show_item(it, source=src, bq_info=bq, card_open=co, candidates=cands)
+                    self._set_status(f"{src}: {it['name']}")
+                elif kind == "log_sticker":
+                    self.classic_history.insert(0, payload)
+                    self.classic_history = self.classic_history[:250]
+                    self._render_log_table()
+                    it = self.db.find_exact_or_fuzzy(payload["sticker_name"], min_score=0.68)
+                    if it:
+                        self.show_item(it, source="Roblox Log", log_meta=payload)
+        except queue.Empty:
             pass
-
-    def _background_timers(self):
-        self._apply_native_icon()
-        globals()["BSS_APP_STARTED"] = True
-        meta_patch = {}
-        if self.update_cfg.get("github_repo") and self.update_meta.get("github_repo") != self.update_cfg["github_repo"]:
-            meta_patch["github_repo"] = self.update_cfg["github_repo"]
-            meta_patch["github_branch"] = self.update_cfg["github_branch"]
-        if self.effective_update_link and self.update_meta.get("update_link") != self.effective_update_link:
-            meta_patch["update_link"] = self.effective_update_link
-        if meta_patch:
-            self.update_meta.update(meta_patch)
-            patch_update_meta(meta_patch)
-
-        self._load_initial_db()
-        self._emit("db_ready", {"db_count": len(self.db.items), "quick_items": self._build_quick_items()})
-        self._init_log_positions()
-        threading.Thread(target=self._log_watcher, daemon=True).start()
-        self._start_hotkey_thread()
-        threading.Thread(target=self._hover_worker, daemon=True).start()
-
-        # Периодическая синхронизация живых цен и автообновлений
-        def sched_loop():
-            time.sleep(1.5)
-            self.start_live_prices_sync(manual=False)
-            time.sleep(2.0)
-            if LAUNCHER_ACTIVE:
-                self.start_app_update_check(manual=False)
-            last_live = time.time()
-            last_upd = time.time()
-            last_db = time.time()
-            while self._running:
-                time.sleep(15)
-                now = time.time()
-                if now - last_live >= LIVE_PRICES_CHECK_INTERVAL:
-                    last_live = now
-                    self.start_live_prices_sync(manual=False)
-                if LAUNCHER_ACTIVE and (now - last_upd >= APP_UPDATE_CHECK_INTERVAL):
-                    last_upd = now
-                    self.start_app_update_check(manual=False)
-                if now - last_db >= AUTO_CHECK_INTERVAL:
-                    last_db = now
-                    self.start_db_refresh(force=False, auto=True)
-
-        threading.Thread(target=sched_loop, daemon=True).start()
-
-    def shutdown(self, force_exit=False):
-        self._running = False
-        if self._hk_thread_id:
-            try:
-                ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)
-            except Exception:
-                pass
-        if self.window:
-            try:
-                self.window.destroy()
-            except Exception:
-                pass
-        if force_exit:
-            os._exit(0)
-
-    def run(self):
-        import webview
-        self.window = webview.create_window(
-            f"BSS Value Inspector v{APP_VERSION}",
-            html=PHOENIX_HTML,
-            js_api=self.bridge,
-            width=640, height=760, min_size=(420, 62),
-            frameless=True, easy_drag=False, resizable=True,
-            on_top=True, background_color="#111214",
-        )
-        webview.start(self._background_timers, gui="edgechromium")
-
-
-PHOENIX_HTML = r"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>BSS Value Inspector</title>
-<style>
-  :root, [data-theme="phoenix"] {
-    --rail: #0f1013;
-    --sidebar: #18191d;
-    --bg: #1e1f24;
-    --card: #25272e;
-    --card-alt: #2b2e37;
-    --hover: #323540;
-    --border: rgba(255,255,255,0.07);
-    --border-strong: rgba(255,255,255,0.14);
-    --text: #f2f3f5;
-    --muted: #949ba4;
-    --blurple: #5865f2;
-    --blurple-h: #4752c4;
-    --gold: #f5b942;
-    --gold-bg: rgba(245,185,66,0.12);
-    --purple: #c084fc;
-    --purple-bg: rgba(192,132,252,0.12);
-    --green: #23a55a;
-    --green-bg: rgba(35,165,90,0.14);
-    --red: #f23f43;
-    --red-bg: rgba(242,63,67,0.14);
-    --cyan: #38bdf8;
-  }
-  [data-theme="onyx"] {
-    --rail: #060709;
-    --sidebar: #0d0e12;
-    --bg: #121318;
-    --card: #181a21;
-    --card-alt: #1f222b;
-    --hover: #282c38;
-    --border: rgba(255,255,255,0.06);
-  }
-  [data-theme="honey"] {
-    --rail: #100d0a;
-    --sidebar: #18130e;
-    --bg: #1f1913;
-    --card: #282018;
-    --card-alt: #31271d;
-    --hover: #3d3124;
-    --blurple: #f59e0b;
-    --blurple-h: #d97706;
-    --gold: #fcd34d;
-  }
-  [data-theme="blurple"] {
-    --rail: #0d0f1a;
-    --sidebar: #141729;
-    --bg: #191d33;
-    --card: #212642;
-    --card-alt: #282e4f;
-    --hover: #323961;
-    --blurple: #6366f1;
-    --blurple-h: #4f46e5;
-  }
-
-  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
-  input, select, textarea, .selectable { user-select: text; }
-  html, body {
-    height: 100%; width: 100%; overflow: hidden;
-    background: var(--rail); color: var(--text);
-    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-    font-size: 13px; line-height: 1.4;
-  }
-  ::-webkit-scrollbar { width: 6px; height: 6px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 99px; }
-  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.24); }
-
-  /* ── Layout Shell ── */
-  .app-shell { display: flex; flex-direction: column; height: 100vh; width: 100vw; border: 1px solid var(--border); }
-  .titlebar {
-    height: 34px; background: var(--rail); display: flex; align-items: center; justify-content: space-between;
-    padding: 0 6px 0 10px; border-bottom: 1px solid var(--border); flex-shrink: 0;
-  }
-  .tb-left { display: flex; align-items: center; gap: 8px; flex: 1; height: 100%; }
-  .tb-icon { width: 18px; height: 18px; border-radius: 5px; }
-  .tb-title { font-weight: 700; font-size: 12px; letter-spacing: 0.2px; color: var(--text); }
-  .ver-pill {
-    font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 99px;
-    background: var(--card); color: var(--muted); cursor: pointer; border: 1px solid var(--border);
-    transition: all 0.15s;
-  }
-  .ver-pill:hover { color: var(--text); border-color: var(--border-strong); }
-  .ver-pill.has-upd { background: var(--green-bg); color: #4ade80; border-color: rgba(35,165,90,0.5); }
-
-  .tb-right { display: flex; align-items: center; gap: 2px; }
-  .tb-btn {
-    height: 24px; padding: 0 8px; border-radius: 6px; border: none; background: transparent;
-    color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer;
-    display: inline-flex; align-items: center; gap: 4px; transition: all 0.12s;
-  }
-  .tb-btn:hover { background: var(--hover); color: var(--text); }
-  .tb-btn.active { background: rgba(88,101,242,0.2); color: #a5b4fc; }
-  .tb-btn.close:hover { background: var(--red); color: #fff; }
-
-  /* ── Banners (Install / Update) ── */
-  .banner {
-    display: none; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 7px 12px; font-size: 12px; font-weight: 600; flex-shrink: 0;
-  }
-  .banner.show { display: flex; }
-  .banner.install { background: rgba(88,101,242,0.16); border-bottom: 1px solid rgba(88,101,242,0.35); color: #dbeafe; }
-  .banner.update { background: rgba(35,165,90,0.16); border-bottom: 1px solid rgba(35,165,90,0.4); color: #dcfce7; }
-  .banner-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-
-  /* ── Workspace (Rail + Main) ── */
-  .workspace { display: flex; flex: 1; min-height: 0; background: var(--bg); }
-  .rail {
-    width: 54px; background: var(--rail); border-right: 1px solid var(--border);
-    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-    padding: 10px 0; flex-shrink: 0;
-  }
-  .rail-group { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
-  .rail-item {
-    position: relative; width: 38px; height: 38px; border-radius: 19px; border: none;
-    background: var(--card); color: var(--muted); cursor: pointer;
-    display: grid; place-items: center; font-size: 16px;
-    transition: border-radius 0.16s, background 0.16s, color 0.16s;
-  }
-  .rail-item:hover { border-radius: 12px; background: var(--blurple); color: #fff; }
-  .rail-item.active { border-radius: 12px; background: var(--blurple); color: #fff; }
-  .rail-item::before {
-    content: ""; position: absolute; left: -8px; width: 4px; height: 0; border-radius: 0 4px 4px 0;
-    background: #fff; transition: height 0.16s;
-  }
-  .rail-item:hover::before { height: 16px; }
-  .rail-item.active::before { height: 28px; }
-  .rail-badge {
-    position: absolute; top: -3px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px;
-    border-radius: 99px; background: var(--red); color: #fff; font-size: 9px; font-weight: 800;
-    display: none; align-items: center; justify-content: center; border: 2px solid var(--rail);
-  }
-  .rail-badge.show { display: flex; }
-  .rail-badge.gold { background: var(--gold); color: #111; }
-  .rail-sep { width: 26px; height: 2px; background: var(--border); border-radius: 2px; }
-  .rail-lang { font-size: 11px; font-weight: 800; letter-spacing: 0.4px; }
-
-  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  .view { display: none; flex-direction: column; flex: 1; min-height: 0; padding: 12px 14px 8px; gap: 10px; overflow-y: auto; }
-  .view.active { display: flex; }
-
-  /* ── Command Search Bar ── */
-  .cmd-bar { display: flex; align-items: center; gap: 7px; flex-shrink: 0; position: relative; }
-  .search-wrap { flex: 1; position: relative; }
-  .search-input {
-    width: 100%; height: 36px; padding: 0 12px 0 34px; border-radius: 10px;
-    background: var(--sidebar); border: 1px solid var(--border); color: var(--text);
-    font-size: 13px; outline: none; transition: border-color 0.15s;
-  }
-  .search-input:focus { border-color: var(--blurple); }
-  .search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 13px; pointer-events: none; }
-  .suggest-pop {
-    display: none; position: absolute; left: 0; right: 0; top: 41px; z-index: 50;
-    background: var(--sidebar); border: 1px solid var(--border-strong); border-radius: 10px;
-    box-shadow: 0 14px 36px rgba(0,0,0,0.55); max-height: 290px; overflow-y: auto; padding: 4px;
-  }
-  .suggest-pop.open { display: block; }
-  .sug-row {
-    display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 7px; cursor: pointer;
-    transition: background 0.1s;
-  }
-  .sug-row:hover, .sug-row.sel { background: var(--hover); }
-  .sug-ico { width: 24px; height: 24px; border-radius: 6px; background: var(--card); object-fit: contain; flex-shrink: 0; }
-  .sug-name { font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sug-cat { font-size: 10px; color: var(--muted); padding: 1px 6px; border-radius: 4px; background: var(--card); }
-  .sug-pr { font-size: 11px; font-weight: 700; color: var(--gold); }
-
-  /* ── Buttons ── */
-  .btn {
-    height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid transparent;
-    font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
-    transition: all 0.13s; white-space: nowrap; flex-shrink: 0;
-  }
-  .btn-sm { height: 29px; padding: 0 10px; font-size: 11.5px; border-radius: 7px; }
-  .btn-xs { height: 24px; padding: 0 8px; font-size: 11px; border-radius: 6px; }
-  .btn-blurple { background: var(--blurple); color: #fff; }
-  .btn-blurple:hover { background: var(--blurple-h); }
-  .btn-gold { background: var(--gold); color: #111214; }
-  .btn-gold:hover { filter: brightness(1.08); }
-  .btn-green { background: var(--green); color: #fff; }
-  .btn-green:hover { filter: brightness(1.08); }
-  .btn-red { background: var(--red-bg); color: #fda4af; border-color: rgba(242,63,67,0.35); }
-  .btn-red:hover { background: var(--red); color: #fff; }
-  .btn-ghost { background: var(--card); color: var(--text); border-color: var(--border); }
-  .btn-ghost:hover { background: var(--hover); border-color: var(--border-strong); }
-  .btn-icon { width: 36px; padding: 0; justify-content: center; }
-
-  /* ── Onboarding Welcome Card ── */
-  .welcome-box {
-    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
-    padding: 20px 18px; display: flex; flex-direction: column; gap: 14px;
-  }
-  .welcome-hdr { display: flex; align-items: center; gap: 12px; }
-  .welcome-ico { width: 44px; height: 44px; border-radius: 12px; }
-  .welcome-hdr h2 { font-size: 16px; font-weight: 800; }
-  .welcome-hdr p { font-size: 12px; color: var(--muted); }
-  .onboard-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .onboard-tile {
-    background: var(--sidebar); border: 1px solid var(--border); border-radius: 10px;
-    padding: 12px 10px; cursor: pointer; text-align: left; transition: all 0.14s;
-  }
-  .onboard-tile:hover { border-color: var(--blurple); background: var(--card-alt); transform: translateY(-1px); }
-  .onboard-tile .ot-ico { font-size: 18px; margin-bottom: 5px; }
-  .onboard-tile .ot-t { font-weight: 700; font-size: 12px; color: var(--text); }
-  .onboard-tile .ot-d { font-size: 11px; color: var(--muted); margin-top: 2px; }
-  .quick-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip {
-    display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 8px;
-    background: var(--sidebar); border: 1px solid var(--border); color: var(--text);
-    font-size: 11.5px; font-weight: 600; cursor: pointer; transition: all 0.12s;
-  }
-  .chip:hover { border-color: var(--gold); background: var(--card-alt); }
-  .chip img { width: 16px; height: 16px; object-fit: contain; }
-
-  /* ── Candidate Strip ── */
-  .cand-strip {
-    display: none; background: rgba(88,101,242,0.12); border: 1px solid rgba(88,101,242,0.35);
-    border-radius: 10px; padding: 8px 10px; flex-direction: column; gap: 6px;
-  }
-  .cand-strip.show { display: flex; }
-  .cand-title { font-size: 11px; font-weight: 700; color: #a5b4fc; }
-
-  /* ── Discord Embed Hero Card ── */
-  .embed-card {
-    background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--gold);
-    border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 11px;
-  }
-  .embed-card.tier-PURPLE { border-left-color: var(--purple); }
-  .embed-card.tier-GREEN { border-left-color: var(--green); }
-  .embed-card.tier-RED { border-left-color: var(--red); }
-  .embed-card.tier-MUTED { border-left-color: #64748b; }
-
-  .hero-top { display: flex; align-items: center; gap: 12px; }
-  .item-thumb {
-    width: 54px; height: 54px; border-radius: 12px; background: var(--sidebar);
-    border: 1px solid var(--border); display: grid; place-items: center; overflow: hidden; flex-shrink: 0;
-  }
-  .item-thumb img { width: 46px; height: 46px; object-fit: contain; }
-  .item-thumb .fallback-ico { font-size: 24px; }
-  .hero-meta { flex: 1; min-width: 0; }
-  .meta-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-bottom: 3px; }
-  .tag {
-    font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 5px;
-    background: var(--sidebar); color: var(--muted); letter-spacing: 0.3px; text-transform: uppercase;
-  }
-  .tag.live { background: rgba(56,189,248,0.16); color: var(--cyan); }
-  .tag.down { background: var(--red-bg); color: #fca5a5; }
-  .tag.up { background: var(--green-bg); color: #86efac; }
-  .tag.gold { background: var(--gold-bg); color: var(--gold); }
-  .tag.purple { background: var(--purple-bg); color: var(--purple); }
-  .item-name { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  /* ── Price Tiles ── */
-  .tiles-row { display: grid; grid-template-columns: 1.35fr 1fr; gap: 9px; }
-  .tiles-row.single { grid-template-columns: 1fr; }
-  .val-tile {
-    background: var(--sidebar); border: 1px solid var(--border); border-radius: 10px;
-    padding: 10px 12px; display: flex; flex-direction: column; justify-content: center;
-  }
-  .val-tile.turp-win { border-color: rgba(35,165,90,0.65); background: rgba(35,165,90,0.09); }
-  .tile-lbl { font-size: 10px; font-weight: 800; color: var(--muted); letter-spacing: 0.4px; text-transform: uppercase; }
-  .tile-val { font-size: 22px; font-weight: 800; color: var(--gold); margin-top: 2px; line-height: 1.15; }
-  .tile-val.sm { font-size: 16px; }
-  .tile-val.c-GREEN { color: #4ade80; }
-  .tile-val.c-PURPLE { color: var(--purple); }
-  .tile-val.c-RED { color: #f87171; }
-  .tile-val.c-MUTED { color: var(--muted); }
-  .tile-val.c-TEXT { color: var(--text); }
-  .tile-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
-  .dem-bar { height: 5px; border-radius: 99px; background: rgba(255,255,255,0.08); margin-top: 6px; overflow: hidden; }
-  .dem-fill { height: 100%; border-radius: 99px; background: var(--gold); transition: width 0.25s; }
-
-  /* ── Caustic Gamble EV Embed ── */
-  .ev-card {
-    display: none; background: linear-gradient(135deg, rgba(168,85,247,0.14), rgba(88,101,242,0.10));
-    border: 1px solid rgba(192,132,252,0.45); border-left: 4px solid var(--purple);
-    border-radius: 10px; padding: 10px 12px; flex-direction: column; gap: 6px;
-  }
-  .ev-card.show { display: flex; }
-  .ev-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .ev-badge { font-size: 11.5px; font-weight: 800; color: #e9d5ff; }
-  .ev-price { font-size: 16px; font-weight: 800; color: var(--purple); }
-  .ev-bar { height: 7px; border-radius: 99px; background: rgba(0,0,0,0.35); overflow: hidden; }
-  .ev-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #a855f7, #ec4899, #f5b942); transition: width 0.25s; }
-  .ev-detail { font-size: 11px; color: #d8b4fe; }
-
-  /* ── Breakdown & Actions ── */
-  .why-strip {
-    background: var(--sidebar); border-radius: 8px; padding: 8px 10px; border: 1px solid var(--border);
-  }
-  .why-main { font-size: 12px; font-weight: 700; color: var(--text); }
-  .why-extra { font-size: 11px; color: var(--muted); margin-top: 2px; }
-  .action-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .action-row .spacer { flex: 1; }
-
-  /* ── Beequip Configurator ── */
-  .bq-card {
-    display: none; background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-    padding: 12px 14px; flex-direction: column; gap: 10px;
-  }
-  .bq-card.show { display: flex; }
-  .req-bar {
-    display: none; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px;
-    background: var(--gold-bg); border: 1px solid rgba(245,185,66,0.35); color: var(--gold);
-    font-size: 12px; font-weight: 700; cursor: pointer;
-  }
-  .req-bar.show { display: flex; }
-  .req-bar input { accent-color: var(--gold); width: 15px; height: 15px; cursor: pointer; }
-  .cfg-row { display: flex; align-items: center; gap: 8px; }
-  .cfg-lbl { width: 76px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; flex-shrink: 0; }
-
-  /* Interactive Gold Stars */
-  .star-bar { display: flex; align-items: center; gap: 4px; }
-  .star-zero {
-    height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border);
-    background: var(--sidebar); color: var(--muted); font-size: 11px; font-weight: 700; cursor: pointer;
-  }
-  .star-zero.active { background: var(--blurple); color: #fff; border-color: var(--blurple); }
-  .star-btn {
-    width: 32px; height: 30px; border-radius: 7px; border: 1px solid transparent;
-    background: var(--sidebar); color: #4b5563; font-size: 18px; cursor: pointer;
-    display: grid; place-items: center; transition: all 0.1s;
-  }
-  .star-btn.lit { color: var(--gold); background: var(--gold-bg); border-color: rgba(245,185,66,0.32); }
-  .star-btn:hover { transform: scale(1.1); }
-  .pot-readout { font-size: 11.5px; font-weight: 700; color: var(--gold); margin-left: 6px; }
-
-  /* 5 Interactive Wax Slots */
-  .wax-presets { display: flex; gap: 5px; flex-wrap: wrap; }
-  .preset-pill {
-    height: 25px; padding: 0 9px; border-radius: 99px; border: 1px solid var(--border);
-    background: var(--sidebar); color: var(--muted); font-size: 11px; font-weight: 700; cursor: pointer;
-  }
-  .preset-pill:hover { color: var(--text); border-color: var(--border-strong); }
-  .preset-pill.active { background: var(--gold); color: #111; border-color: var(--gold); }
-  .preset-pill.active.caustic { background: var(--purple); color: #111; border-color: var(--purple); }
-
-  .wax-slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; flex: 1; }
-  .wax-slot {
-    height: 36px; border-radius: 8px; border: 1px dashed var(--border-strong);
-    background: var(--sidebar); color: var(--muted); font-size: 11px; font-weight: 700;
-    cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    transition: all 0.12s;
-  }
-  .wax-slot:hover { transform: translateY(-1px); border-color: var(--text); }
-  .wax-slot.w-caustic { border-style: solid; border-color: var(--purple); background: rgba(192,132,252,0.18); color: #f3e8ff; }
-  .wax-slot.w-hard { border-style: solid; border-color: #f97316; background: rgba(249,115,22,0.18); color: #ffedd5; }
-  .wax-slot.w-soft { border-style: solid; border-color: #facc15; background: rgba(250,204,21,0.16); color: #fef9c3; }
-  .wax-slot.w-swirled { border-style: solid; border-color: var(--cyan); background: rgba(56,189,248,0.16); color: #e0f2fe; }
-  .wax-slot.w-other { border-style: solid; border-color: var(--green); background: var(--green-bg); color: #dcfce7; }
-
-  .sel-box {
-    flex: 1; height: 32px; padding: 0 10px; border-radius: 8px;
-    background: var(--sidebar); border: 1px solid var(--border); color: var(--text);
-    font-size: 12px; font-weight: 600; outline: none; cursor: pointer;
-  }
-  .sel-box:focus { border-color: var(--blurple); }
-
-  /* ── Collapsible Raw Table ── */
-  .raw-tbl-wrap {
-    display: none; background: var(--sidebar); border: 1px solid var(--border);
-    border-radius: 10px; max-height: 190px; overflow: auto;
-  }
-  .raw-tbl-wrap.show { display: block; }
-  table.data-tbl { width: 100%; border-collapse: collapse; font-size: 11px; }
-  table.data-tbl th {
-    position: sticky; top: 0; background: var(--card-alt); color: var(--muted);
-    text-align: left; padding: 6px 8px; font-weight: 700; border-bottom: 1px solid var(--border); white-space: nowrap;
-  }
-  table.data-tbl td { padding: 5px 8px; border-bottom: 1px solid rgba(255,255,255,0.03); white-space: nowrap; }
-  table.data-tbl tr:hover td { background: var(--hover); }
-
-  /* ── Recent List ── */
-  .sec-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
-  .sec-hdr { display: flex; align-items: center; justify-content: space-between; }
-  .sec-title { font-size: 10.5px; font-weight: 800; color: var(--muted); letter-spacing: 0.5px; text-transform: uppercase; }
-  .recent-list { display: flex; flex-direction: column; gap: 4px; max-height: 175px; overflow-y: auto; }
-  .rec-row {
-    display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;
-    background: var(--sidebar); cursor: pointer; transition: background 0.1s;
-  }
-  .rec-row:hover { background: var(--hover); }
-  .rec-row img { width: 22px; height: 22px; object-fit: contain; border-radius: 4px; }
-  .rec-name { font-weight: 700; font-size: 12px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .rec-info { font-size: 11px; color: var(--muted); }
-  .rec-pr { font-size: 12px; font-weight: 800; color: var(--gold); }
-  .rec-del { border: none; background: transparent; color: var(--muted); cursor: pointer; padding: 2px 5px; border-radius: 4px; font-size: 12px; }
-  .rec-del:hover { background: var(--red-bg); color: var(--red); }
-
-  /* ── Trade Calc ── */
-  .trade-banner {
-    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
-    display: flex; flex-direction: column; gap: 9px;
-  }
-  .trade-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .trade-verdict { font-size: 15px; font-weight: 800; color: var(--gold); }
-  .trade-verdict.win { color: #4ade80; }
-  .trade-verdict.lose { color: #f87171; }
-  .bal-track {
-    position: relative; height: 10px; border-radius: 99px;
-    background: linear-gradient(90deg, rgba(242,63,67,0.55) 0%, rgba(245,185,66,0.5) 50%, rgba(35,165,90,0.6) 100%);
-  }
-  .bal-marker {
-    position: absolute; top: 50%; left: 50%; width: 16px; height: 16px; border-radius: 50%;
-    background: #fff; border: 3px solid var(--rail); transform: translate(-50%,-50%);
-    box-shadow: 0 2px 8px rgba(0,0,0,0.6); transition: left 0.25s;
-  }
-  .trade-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; min-height: 220px; }
-  .trade-col {
-    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px;
-    display: flex; flex-direction: column; gap: 8px;
-  }
-  .trade-col.give { border-top: 3px solid var(--red); }
-  .trade-col.get { border-top: 3px solid var(--green); }
-
-  /* ── Market Watch ── */
-  .mw-card {
-    display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
-    background: var(--card); border: 1px solid var(--border); cursor: pointer; transition: all 0.12s;
-  }
-  .mw-card:hover { border-color: var(--blurple); background: var(--card-alt); }
-  .mw-card img { width: 32px; height: 32px; object-fit: contain; }
-
-  /* ── Sticker Log ── */
-  .log-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .log-kv { background: var(--sidebar); border-radius: 8px; padding: 7px 9px; border: 1px solid var(--border); }
-  .log-k { font-size: 9.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; }
-  .log-v { font-size: 12px; font-weight: 700; margin-top: 2px; word-break: break-all; }
-
-  /* ── Status Bar ── */
-  .statusbar {
-    height: 26px; background: var(--rail); border-top: 1px solid var(--border);
-    padding: 0 12px; display: flex; align-items: center; justify-content: space-between;
-    font-size: 11px; color: var(--muted); flex-shrink: 0;
-  }
-
-  /* ── Mini Overlay Mode ── */
-  .mini-shell {
-    display: none; height: 100vh; width: 100vw; background: var(--sidebar);
-    border: 1px solid var(--blurple); padding: 0 10px; align-items: center; gap: 9px;
-  }
-  body.mini-mode .app-shell { display: none; }
-  body.mini-mode .mini-shell { display: flex; }
-  .mini-drag { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 100%; }
-  .mini-ico { width: 28px; height: 28px; border-radius: 7px; object-fit: contain; background: var(--card); flex-shrink: 0; }
-  .mini-info { min-width: 0; flex: 1; }
-  .mini-name { font-weight: 800; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mini-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mini-price { font-weight: 800; font-size: 14px; color: var(--gold); white-space: nowrap; }
-
-  /* ── Modal (Settings / Updates / Guide) ── */
-  .modal-bg {
-    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.68); z-index: 100;
-    align-items: center; justify-content: center; padding: 18px;
-  }
-  .modal-bg.open { display: flex; }
-  .modal {
-    width: 100%; max-width: 490px; max-height: 86vh; background: var(--bg);
-    border: 1px solid var(--border-strong); border-radius: 14px;
-    box-shadow: 0 22px 60px rgba(0,0,0,0.7); display: flex; flex-direction: column; overflow: hidden;
-  }
-  .modal-hdr {
-    display: flex; align-items: center; justify-content: space-between; padding: 12px 16px;
-    background: var(--sidebar); border-bottom: 1px solid var(--border);
-  }
-  .modal-tabs { display: flex; gap: 6px; }
-  .mtab {
-    padding: 5px 12px; border-radius: 7px; border: none; background: transparent;
-    color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer;
-  }
-  .mtab.active { background: var(--blurple); color: #fff; }
-  .modal-body { padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .set-group { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; }
-  .set-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .theme-dots { display: flex; gap: 6px; flex-wrap: wrap; }
-  .t-dot {
-    padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border);
-    background: var(--sidebar); color: var(--text); font-size: 11px; font-weight: 700; cursor: pointer;
-  }
-  .t-dot.active { border-color: var(--gold); background: var(--gold-bg); color: var(--gold); }
-  .cl-box {
-    background: var(--sidebar); border: 1px solid var(--border); border-radius: 8px;
-    padding: 8px 10px; font-size: 11.5px; color: var(--muted); max-height: 135px; overflow-y: auto;
-  }
-  .cl-box div { padding: 2px 0; }
-
-  /* ── Toast ── */
-  .toast {
-    position: fixed; bottom: 36px; left: 50%; transform: translateX(-50%) translateY(16px);
-    background: var(--card-alt); color: var(--text); border: 1px solid var(--border-strong);
-    padding: 7px 14px; border-radius: 9px; font-size: 12px; font-weight: 700;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.5); opacity: 0; pointer-events: none; transition: all 0.2s; z-index: 200;
-  }
-  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-  .toast.success { border-color: var(--green); color: #86efac; }
-  .toast.warn { border-color: var(--gold); color: var(--gold); }
-  .toast.error { border-color: var(--red); color: #fca5a5; }
-</style>
-</head>
-<body data-theme="phoenix">
-
-<!-- ═════════════ MINI FLOATING OVERLAY ═════════════ -->
-<div class="mini-shell">
-  <div class="mini-drag pywebview-drag-region">
-    <img id="mini-ico" class="mini-ico" alt="" />
-    <div class="mini-info">
-      <div class="mini-name" id="mini-name">Ready to inspect</div>
-      <div class="mini-sub" id="mini-sub">Alt+Q snip • Ctrl+V paste</div>
-    </div>
-  </div>
-  <div class="mini-price" id="mini-price">—</div>
-  <button class="btn btn-sm btn-blurple" id="mini-snip" onclick="api().start_snip()">✂ Alt+Q</button>
-  <button class="btn btn-sm btn-ghost" onclick="toggleMini(false)" title="Expand">↗</button>
-</div>
-
-<!-- ═════════════ MAIN DISCORD PHOENIX SHELL ═════════════ -->
-<div class="app-shell">
-  <!-- Custom Frameless Titlebar -->
-  <div class="titlebar">
-    <div class="tb-left pywebview-drag-region">
-      <img id="app-logo" class="tb-icon" alt="" />
-      <span class="tb-title">BSS Value Inspector</span>
-      <span id="ver-pill" class="ver-pill" onclick="openSettings('updates')">v16.0</span>
-    </div>
-    <div class="tb-right">
-      <button id="btn-ontop" class="tb-btn active" onclick="toggleOnTop()" title="Always on top">📌 <span data-i="onTop">On Top</span></button>
-      <button class="tb-btn" onclick="toggleMini(true)" title="Mini Overlay">◱ <span data-i="mini">Mini</span></button>
-      <button class="tb-btn" onclick="api().win_minimize()" title="Minimize">—</button>
-      <button class="tb-btn" onclick="api().win_toggle_maximize()" title="Maximize">□</button>
-      <button class="tb-btn close" onclick="api().win_close()" title="Close">✕</button>
-    </div>
-  </div>
-
-  <!-- 1-Click Desktop Shortcut Install Banner -->
-  <div id="install-banner" class="banner install">
-    <span data-i="installPrompt">📌 Install to PC &amp; pin a Desktop shortcut with icon?</span>
-    <div class="banner-actions">
-      <button class="btn btn-xs btn-blurple" onclick="installDesktop()" data-i="installBtn">Install &amp; Pin</button>
-      <button class="btn btn-xs btn-ghost" onclick="dismissInstall()">✕</button>
-    </div>
-  </div>
-
-  <!-- Auto-Update Countdown Banner -->
-  <div id="update-banner" class="banner update">
-    <span id="update-banner-txt">Update ready</span>
-    <div class="banner-actions">
-      <button class="btn btn-xs btn-green" onclick="api().apply_update_now()" data-i="updNow">Now</button>
-      <button class="btn btn-xs btn-ghost" onclick="pauseUpdAndOpen()" data-i="updDetails">Details</button>
-      <button class="btn btn-xs btn-ghost" onclick="deferUpd()" data-i="updLater">Later</button>
-    </div>
-  </div>
-
-  <!-- Workspace: Discord Left Rail + Active View -->
-  <div class="workspace">
-    <aside class="rail">
-      <div class="rail-group">
-        <button id="rail-inspector" class="rail-item active" onclick="switchTab('inspector')" title="Inspector">🔍</button>
-        <button id="rail-trade" class="rail-item" onclick="switchTab('trade')" title="Trade Calculator">🤝<span id="badge-trade" class="rail-badge gold"></span></button>
-        <button id="rail-market" class="rail-item" onclick="switchTab('market')" title="Market Watch">📈<span id="badge-market" class="rail-badge gold"></span></button>
-        <button id="rail-log" class="rail-item" onclick="switchTab('log')" title="Sticker Log">📜<span id="badge-log" class="rail-badge"></span></button>
-      </div>
-      <div class="rail-group">
-        <div class="rail-sep"></div>
-        <button id="rail-lang" class="rail-item rail-lang" onclick="toggleLang()" title="Switch EN / RU">EN</button>
-        <button class="rail-item" onclick="openGuide()" title="Quick Guide">❓</button>
-        <button class="rail-item" onclick="openSettings('settings')" title="Settings &amp; Updates">⚙</button>
-      </div>
-    </aside>
-
-    <main class="main">
-      <!-- ═══ TAB 1: INSPECTOR ═══ -->
-      <section id="view-inspector" class="view active">
-        <div class="cmd-bar">
-          <div class="search-wrap">
-            <span class="search-icon">🔍</span>
-            <input id="search-input" class="search-input" type="text" placeholder="Search any sticker, beequip, voucher…" autocomplete="off" />
-            <div id="suggest-pop" class="suggest-pop"></div>
-          </div>
-          <button id="btn-snip" class="btn btn-blurple" onclick="api().start_snip()">✂ Snip (Alt+Q)</button>
-          <button id="btn-scan" class="btn btn-gold" onclick="api().start_scan()">⚡ Scan</button>
-          <button class="btn btn-ghost btn-icon" onclick="api().refresh_db(false)" title="Refresh sheet &amp; live prices">↻</button>
-        </div>
-
-        <!-- Candidate Picker for nameless Discord cards -->
-        <div id="cand-strip" class="cand-strip">
-          <div class="cand-title" data-i="candTitle">Similar matches — click to switch:</div>
-          <div id="cand-chips" class="quick-chips"></div>
-        </div>
-
-        <!-- Welcome Onboarding (hidden once an item is shown) -->
-        <div id="welcome-box" class="welcome-box">
-          <div class="welcome-hdr">
-            <img id="welcome-logo" class="welcome-ico" alt="" />
-            <div>
-              <h2 data-i="welcomeTitle">Ready to inspect values</h2>
-              <p data-i="welcomeSub">Pick any method below — works in Roblox, Discord &amp; BSSTRADES</p>
-            </div>
-          </div>
-          <div class="onboard-grid">
-            <div class="onboard-tile" onclick="api().start_snip()">
-              <div class="ot-ico">✂️</div>
-              <div class="ot-t" id="ob-snip-t">Snip Card (Alt+Q)</div>
-              <div class="ot-d" data-i="obSnipD">Drag over any card in Roblox or Discord</div>
-            </div>
-            <div class="onboard-tile" onclick="api().scan_clipboard()">
-              <div class="ot-ico">📋</div>
-              <div class="ot-t" data-i="obPasteT">Paste (Ctrl+V)</div>
-              <div class="ot-d" data-i="obPasteD">Screenshot or text like "1/5 caustic smiley"</div>
-            </div>
-            <div class="onboard-tile" onclick="document.getElementById('search-input').focus()">
-              <div class="ot-ico">🔍</div>
-              <div class="ot-t" data-i="obSearchT">Instant Search</div>
-              <div class="ot-d" data-i="obSearchD">Type any beequip, sticker or voucher</div>
-            </div>
-          </div>
-          <div>
-            <div class="sec-title" style="margin-bottom:6px;" data-i="quickTry">Popular items</div>
-            <div id="quick-chips" class="quick-chips"></div>
-          </div>
-        </div>
-
-        <!-- Discord Embed Hero Card (shown when item is active) -->
-        <div id="hero-card" class="embed-card" style="display:none;">
-          <div class="hero-top">
-            <div class="item-thumb" id="hero-thumb"><span class="fallback-ico">🐝</span></div>
-            <div class="hero-meta">
-              <div class="meta-tags" id="hero-tags"></div>
-              <div class="item-name" id="hero-name">Item Name</div>
-            </div>
-          </div>
-
-          <div id="tiles-row" class="tiles-row">
-            <div class="val-tile">
-              <div class="tile-lbl" id="t1-lbl">VALUE</div>
-              <div class="tile-val" id="t1-val">—</div>
-              <div class="tile-sub" id="t1-sub"></div>
-            </div>
-            <div class="val-tile" id="t2-box">
-              <div class="tile-lbl" id="t2-lbl">DEMAND</div>
-              <div class="tile-val sm" id="t2-val">—</div>
-              <div class="tile-sub" id="t2-sub"></div>
-              <div class="dem-bar" id="dem-bar" style="display:none;"><div class="dem-fill" id="dem-fill"></div></div>
-            </div>
-          </div>
-
-          <!-- Purple Caustic Gamble EV Embed -->
-          <div id="ev-card" class="ev-card">
-            <div class="ev-top">
-              <span class="ev-badge" id="ev-badge">🟣 1/1 Caustic Gamble</span>
-              <span class="ev-price" id="ev-price">—</span>
-            </div>
-            <div class="ev-bar"><div class="ev-fill" id="ev-fill" style="width:0%"></div></div>
-            <div class="ev-detail" id="ev-detail"></div>
-          </div>
-
-          <div class="why-strip">
-            <div class="why-main" id="why-main"></div>
-            <div class="why-extra" id="why-extra"></div>
-          </div>
-
-          <div class="action-row">
-            <button class="btn btn-sm btn-ghost" onclick="addTrade('give')" data-i="btnGive">+ Give</button>
-            <button class="btn btn-sm btn-gold" onclick="addTrade('get')" data-i="btnGet">+ Get</button>
-            <button class="btn btn-sm btn-ghost" onclick="copyDiscord()" data-i="btnCopy">📋 Copy</button>
-            <div class="spacer"></div>
-            <button id="btn-raw-tbl" class="btn btn-sm btn-ghost" style="display:none;" onclick="toggleRawTbl()" data-i="btnTable">📊 Table ▾</button>
-          </div>
-
-          <div id="raw-tbl-wrap" class="raw-tbl-wrap">
-            <table class="data-tbl" id="raw-tbl"></table>
-          </div>
-        </div>
-
-        <!-- Beequip Configurator Card -->
-        <div id="bq-card" class="bq-card">
-          <label id="req-bar" class="req-bar">
-            <input type="checkbox" id="req-chk" onchange="pushBqState()" />
-            <span id="req-txt"></span>
-          </label>
-
-          <div class="cfg-row">
-            <div class="cfg-lbl" data-i="lblPot">Potential</div>
-            <div class="star-bar" id="star-bar"></div>
-          </div>
-
-          <div class="cfg-row">
-            <div class="cfg-lbl" data-i="lblWaxes">Waxes</div>
-            <div class="wax-presets">
-              <button id="pre-unw" class="preset-pill" onclick="setWaxPreset('unwaxed')" data-i="preUnw">0/5 Unwaxed</button>
-              <button id="pre-1c" class="preset-pill" onclick="setWaxPreset('1caustic')" data-i="pre1c">🟣 1/5 Caustic</button>
-              <button id="pre-5" class="preset-pill" onclick="setWaxPreset('waxed')" data-i="pre5">5/5 Waxed</button>
-            </div>
-          </div>
-
-          <div class="cfg-row">
-            <div class="cfg-lbl" style="font-size:9.5px; opacity:0.7;" data-i="lblSlots">Click slot</div>
-            <div class="wax-slots" id="wax-slots"></div>
-          </div>
-
-          <div id="bq-selects" style="display:flex; flex-direction:column; gap:6px;">
-            <div class="cfg-row" id="row-sub" style="display:none;">
-              <div class="cfg-lbl" data-i="lblVariant">Variant</div>
-              <select id="sel-sub" class="sel-box" onchange="pushBqState()"></select>
-            </div>
-            <div class="cfg-row" id="row-cond" style="display:none;">
-              <div class="cfg-lbl" data-i="lblCond">Condition</div>
-              <select id="sel-row" class="sel-box" onchange="pushBqState()"></select>
-            </div>
-            <div class="cfg-row" id="row-stat" style="display:none;">
-              <div class="cfg-lbl" data-i="lblStat">Stat / %</div>
-              <select id="sel-col" class="sel-box" onchange="pushBqState()"></select>
-            </div>
-            <div class="cfg-row" id="row-unw" style="display:none;">
-              <div class="cfg-lbl" data-i="lblUnwStat">0/5 Stat</div>
-              <select id="sel-unw" class="sel-box" onchange="pushBqState()"></select>
-            </div>
-          </div>
-        </div>
-
-        <!-- Recent Items -->
-        <div class="sec-card">
-          <div class="sec-hdr">
-            <span class="sec-title" data-i="recentHdr">Recent Items</span>
-            <button class="btn btn-xs btn-ghost" onclick="clearRecent()" data-i="clear">Clear</button>
-          </div>
-          <div id="recent-list" class="recent-list"></div>
-        </div>
-      </section>
-
-      <!-- ═══ TAB 2: TRADE CALCULATOR ═══ -->
-      <section id="view-trade" class="view">
-        <div class="trade-banner">
-          <div class="trade-top">
-            <div id="trade-verdict" class="trade-verdict" data-i="tradeEmpty">Add items via "+ Give" / "+ Get" in Inspector</div>
-            <div style="display:flex; gap:6px;">
-              <button class="btn btn-sm btn-ghost" onclick="copyTrade()" data-i="btnCopyTrade">📋 Copy Trade</button>
-              <button class="btn btn-sm btn-red" onclick="clearTrade()" data-i="reset">Reset</button>
-            </div>
-          </div>
-          <div class="bal-track"><div id="bal-marker" class="bal-marker"></div></div>
-        </div>
-        <div class="trade-grid">
-          <div class="trade-col give">
-            <div class="sec-hdr">
-              <span class="sec-title" style="color:#f87171;" data-i="tradeGive">YOU GIVE</span>
-              <span id="give-sum" style="font-weight:800; color:var(--gold);">0 signs</span>
-            </div>
-            <div id="give-list" class="recent-list" style="max-height:none; flex:1;"></div>
-          </div>
-          <div class="trade-col get">
-            <div class="sec-hdr">
-              <span class="sec-title" style="color:#4ade80;" data-i="tradeGet">YOU GET</span>
-              <span id="get-sum" style="font-weight:800; color:var(--gold);">0 signs</span>
-            </div>
-            <div id="get-list" class="recent-list" style="max-height:none; flex:1;"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ═══ TAB 3: MARKET WATCH ═══ -->
-      <section id="view-market" class="view">
-        <div class="sec-card">
-          <div class="sec-hdr">
-            <div>
-              <div style="font-weight:800; font-size:14px;" data-i="mwTitle">Live Market Watch</div>
-              <div id="mw-sub" style="font-size:11px; color:var(--muted);">Synced from GitHub prices_live.json</div>
-            </div>
-            <button class="btn btn-sm btn-blurple" onclick="api().sync_live_prices()" data-i="mwSync">↻ Sync Live</button>
-          </div>
-        </div>
-        <div id="mw-list" style="display:flex; flex-direction:column; gap:7px;"></div>
-      </section>
-
-      <!-- ═══ TAB 4: STICKER LOG ═══ -->
-      <section id="view-log" class="view">
-        <div class="sec-card" id="log-detail-card">
-          <div class="sec-hdr">
-            <div style="font-weight:800; font-size:14px;" id="log-sel-name" data-i="logWait">Click any sticker in Roblox…</div>
-            <div style="display:flex; gap:5px;">
-              <button class="btn btn-xs btn-gold" onclick="openSelRoblox()" data-i="robloxProf">Roblox Profile</button>
-              <button class="btn btn-xs btn-ghost" onclick="exportLogCsv()">CSV</button>
-              <button class="btn btn-xs btn-ghost" onclick="clearLog()" data-i="clear">Clear</button>
-            </div>
-          </div>
-          <div class="log-grid" id="log-kv-grid"></div>
-        </div>
-        <div class="sec-card" style="flex:1; min-height:180px;">
-          <div class="sec-title" data-i="logHist">Sticker History</div>
-          <div style="flex:1; overflow:auto; margin-top:4px;">
-            <table class="data-tbl" id="log-tbl"></table>
-          </div>
-        </div>
-      </section>
-    </main>
-  </div>
-
-  <!-- Bottom Statusbar -->
-  <div class="statusbar">
-    <span id="status-left">Loading value database…</span>
-    <span id="status-right">GitHub Live • Windows OCR</span>
-  </div>
-</div>
-
-<!-- ═════════════ SETTINGS & UPDATE CENTER MODAL ═════════════ -->
-<div id="modal-bg" class="modal-bg" onclick="if(event.target===this) closeModal()">
-  <div class="modal">
-    <div class="modal-hdr">
-      <div class="modal-tabs">
-        <button id="mtab-settings" class="mtab active" onclick="switchModalTab('settings')" data-i="mSettings">⚙ Settings</button>
-        <button id="mtab-updates" class="mtab" onclick="switchModalTab('updates')" data-i="mUpdates">🔄 Updates</button>
-        <button id="mtab-guide" class="mtab" onclick="switchModalTab('guide')" data-i="mGuide">❓ Guide</button>
-      </div>
-      <button class="tb-btn close" onclick="closeModal()">✕</button>
-    </div>
-
-    <div id="mbody-settings" class="modal-body">
-      <div class="set-group">
-        <div class="sec-title" data-i="sAppearance">Appearance &amp; Language</div>
-        <div class="set-row">
-          <span data-i="sLang">Language</span>
-          <div style="display:flex; gap:5px;">
-            <button id="lang-en" class="t-dot" onclick="setLang('en')">English</button>
-            <button id="lang-ru" class="t-dot" onclick="setLang('ru')">Русский</button>
-          </div>
-        </div>
-        <div class="set-row" style="flex-direction:column; align-items:flex-start;">
-          <span data-i="sTheme">Theme</span>
-          <div class="theme-dots" id="theme-dots">
-            <button class="t-dot" data-t="phoenix" onclick="setTheme('phoenix')">Phoenix Dark</button>
-            <button class="t-dot" data-t="onyx" onclick="setTheme('onyx')">Onyx AMOLED</button>
-            <button class="t-dot" data-t="honey" onclick="setTheme('honey')">Honey Amber</button>
-            <button class="t-dot" data-t="blurple" onclick="setTheme('blurple')">Midnight Blurple</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="set-group">
-        <div class="sec-title" data-i="sHotkeys">Global Hotkeys</div>
-        <div class="set-row">
-          <span data-i="sSnipHk">✂ Snip Region</span>
-          <button id="hk-snip-btn" class="btn btn-xs btn-ghost" onclick="recordHotkey('snip')">Alt+Q</button>
-        </div>
-        <div class="set-row">
-          <span data-i="sScanHk">⚡ Quick Scan</span>
-          <button id="hk-scan-btn" class="btn btn-xs btn-ghost" onclick="recordHotkey('scan')">Alt+X</button>
-        </div>
-        <div class="set-row">
-          <span style="font-size:11px; color:var(--muted);" id="hk-hint" data-i="hkHint">Click a button, then press a new combo</span>
-          <button class="btn btn-xs btn-ghost" onclick="resetHotkeys()" data-i="reset">Reset</button>
-        </div>
-      </div>
-
-      <div class="set-group">
-        <div class="sec-title" data-i="sOptions">Scanning &amp; Desktop Shortcut</div>
-        <label class="set-row" style="cursor:pointer;">
-          <span data-i="sHover">Auto Hover Scan (point at card)</span>
-          <input type="checkbox" id="chk-hover" onchange="api().set_hover(this.checked)" />
-        </label>
-        <label class="set-row" style="cursor:pointer;">
-          <span data-i="sDebug">Show OCR Scan Debug Info</span>
-          <input type="checkbox" id="chk-debug" onchange="api().set_scan_debug(this.checked)" />
-        </label>
-        <div class="set-row" style="margin-top:4px;">
-          <button class="btn btn-sm btn-blurple" onclick="installDesktop(false)" data-i="sCreateLnk">📌 Create Desktop &amp; Start Shortcut</button>
-          <button class="btn btn-sm btn-red" onclick="removeDesktop()" data-i="sRemoveLnk">Remove Shortcuts</button>
-        </div>
-      </div>
-    </div>
-
-    <div id="mbody-updates" class="modal-body" style="display:none;">
-      <div class="set-group" id="upd-info-box"></div>
-      <div id="upd-state-txt" style="font-weight:700; color:var(--cyan);"></div>
-      <div id="upd-cl-box" class="cl-box"></div>
-      <div style="display:flex; gap:7px; flex-wrap:wrap;">
-        <button id="btn-upd-chk" class="btn btn-sm btn-blurple" onclick="checkUpdNow()" data-i="updCheck">Check Now</button>
-        <button id="btn-upd-inst" class="btn btn-sm btn-green" style="display:none;" onclick="api().apply_update_now()" data-i="updInstall">Install &amp; Restart</button>
-        <button id="btn-upd-rb" class="btn btn-sm btn-ghost" style="display:none;" onclick="rollbackVer()" data-i="updRollback">Rollback</button>
-        <button id="btn-upd-gh" class="btn btn-sm btn-ghost" onclick="openGhRel()">GitHub Releases</button>
-        <button id="btn-upd-log" class="btn btn-sm btn-ghost" style="display:none;" onclick="api().open_crash_log()">Crash Log</button>
-      </div>
-    </div>
-
-    <div id="mbody-guide" class="modal-body" style="display:none;">
-      <div class="set-group">
-        <div style="font-weight:800; color:var(--gold);">1. ✂ Snip Any Card (Alt+Q)</div>
-        <div style="font-size:12px; color:var(--muted);">Works in Roblox and Discord. Reads stats, 0–5★ potential, and detects Caustic / Hard / Soft / Swirled waxes automatically.</div>
-      </div>
-      <div class="set-group">
-        <div style="font-weight:800; color:var(--purple);">2. 🟣 1/5 Caustic Gamble EV</div>
-        <div style="font-size:12px; color:var(--muted);">When a beequip survives 1 Caustic Wax (25% chance) with 4 open slots left, players overpay for Swirled Wax re-roll potential. Click any wax slot to test different combos!</div>
-      </div>
-      <div class="set-group">
-        <div style="font-weight:800; color:var(--cyan);">3. 📈 Live Market Prices</div>
-        <div style="font-size:12px; color:var(--muted);">Live overrides sync automatically from GitHub every 20 min alongside the full community Value Sheet. Check the Market Watch tab for recent price drops &amp; spikes.</div>
-      </div>
-      <div class="set-group">
-        <div style="font-weight:800; color:var(--green);">4. 📋 Paste &amp; Copy for Discord</div>
-        <div style="font-size:12px; color:var(--muted);">Press Ctrl+V to scan a copied image or Discord text (e.g. "1/5 caustic smiley"). Use "📋 Copy" to paste a clean formatted valuation back into Discord.</div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div id="toast" class="toast"></div>
-
-<script>
-const I18N = {
-  en: {
-    onTop:"On Top", mini:"Mini", installPrompt:"📌 Pin BSS Value Inspector to your Desktop & Start Menu?",
-    installBtn:"Install & Pin", updNow:"Now", updDetails:"Details", updLater:"Later",
-    candTitle:"Similar matches — click to switch:", welcomeTitle:"Ready to inspect values",
-    welcomeSub:"Pick any method below — works in Roblox, Discord & BSSTRADES",
-    obSnipD:"Drag over any card in Roblox or Discord", obPasteT:"Paste (Ctrl+V)",
-    obPasteD:"Screenshot or text like \"1/5 caustic smiley\"", obSearchT:"Instant Search",
-    obSearchD:"Type any beequip, sticker or voucher", quickTry:"Popular items",
-    btnGive:"+ Give", btnGet:"+ Get", btnCopy:"📋 Copy", btnTable:"📊 Table ▾", btnTableHide:"📊 Table ▴",
-    lblPot:"Potential", lblWaxes:"Waxes", lblSlots:"Click slot", preUnw:"0/5 Unwaxed", pre1c:"🟣 1/5 Caustic", pre5:"5/5 Waxed",
-    lblVariant:"Variant", lblCond:"Condition", lblStat:"Stat / %", lblUnwStat:"0/5 Stat",
-    recentHdr:"Recent Items", clear:"Clear", tradeEmpty:"Add items via \"+ Give\" / \"+ Get\" in Inspector",
-    btnCopyTrade:"📋 Copy Trade", reset:"Reset", tradeGive:"YOU GIVE", tradeGet:"YOU GET",
-    mwTitle:"Live Market Watch", mwSync:"↻ Sync Live", logWait:"Click any sticker in Roblox…",
-    robloxProf:"Roblox Profile", logHist:"Sticker History",
-    mSettings:"⚙ Settings", mUpdates:"🔄 Updates", mGuide:"❓ Guide",
-    sAppearance:"Appearance & Language", sLang:"Language", sTheme:"Theme", sHotkeys:"Global Hotkeys",
-    sSnipHk:"✂ Snip Region", sScanHk:"⚡ Quick Scan", hkHint:"Click a button, then press a new combo",
-    sOptions:"Scanning & Desktop Shortcut", sHover:"Auto Hover Scan (point at card)", sDebug:"Show OCR Scan Debug Info",
-    sCreateLnk:"📌 Create Desktop & Start Shortcut", sRemoveLnk:"Remove Shortcuts",
-    updCheck:"Check Now", updInstall:"Install & Restart", updRollback:"Rollback",
-    searchPh:"Search any sticker, beequip, voucher…",
-    mwEmpty:"No custom live overrides right now — all items are tracking the Value Sheet.",
-  },
-  ru: {
-    onTop:"Поверх", mini:"Мини", installPrompt:"📌 Установить и создать ярлык на Рабочем столе и в Пуск?",
-    installBtn:"Установить", updNow:"Сейчас", updDetails:"Детали", updLater:"Отложить",
-    candTitle:"Похожие варианты — нажмите для выбора:", welcomeTitle:"Готов к оценке предметов",
-    welcomeSub:"Выберите способ ниже — работает в Roblox, Discord и BSSTRADES",
-    obSnipD:"Обведите любую карточку в Roblox или Discord", obPasteT:"Вставить (Ctrl+V)",
-    obPasteD:"Скриншот или текст вроде «1/5 caustic smiley»", obSearchT:"Быстрый поиск",
-    obSearchD:"Введите название биквипа, стикера или ваучера", quickTry:"Популярные предметы",
-    btnGive:"+ Отдаю", btnGet:"+ Получаю", btnCopy:"📋 Копировать", btnTable:"📊 Таблица ▾", btnTableHide:"📊 Таблица ▴",
-    lblPot:"Звёзды", lblWaxes:"Воски", lblSlots:"Клик по слоту", preUnw:"0/5 Без воска", pre1c:"🟣 1/5 Caustic", pre5:"5/5 С воском",
-    lblVariant:"Вариант", lblCond:"Условие", lblStat:"Стат / %", lblUnwStat:"Стат 0/5",
-    recentHdr:"Недавние предметы", clear:"Очистить", tradeEmpty:"Добавляйте предметы кнопками «+ Отдаю» / «+ Получаю»",
-    btnCopyTrade:"📋 Копировать трейд", reset:"Сброс", tradeGive:"ОТДАЮ", tradeGet:"ПОЛУЧАЮ",
-    mwTitle:"Живой рынок (Market Watch)", mwSync:"↻ Обновить", logWait:"Кликните стикер в Roblox…",
-    robloxProf:"Профиль Roblox", logHist:"История стикеров",
-    mSettings:"⚙ Настройки", mUpdates:"🔄 Обновления", mGuide:"❓ Гайд",
-    sAppearance:"Оформление и язык", sLang:"Язык", sTheme:"Тема", sHotkeys:"Горячие клавиши",
-    sSnipHk:"✂ Рамка (скриншот)", sScanHk:"⚡ Быстрый скан", hkHint:"Нажмите кнопку, затем новое сочетание",
-    sOptions:"Сканирование и ярлык", sHover:"Авто-скан при наведении", sDebug:"Показывать отладку OCR",
-    sCreateLnk:"📌 Создать ярлык на Рабочем столе", sRemoveLnk:"Удалить ярлыки",
-    updCheck:"Проверить сейчас", updInstall:"Установить и перезапустить", updRollback:"Откатить",
-    searchPh:"Поиск стикера, биквипа, ваучера…",
-    mwEmpty:"Сейчас активных ручных правок цен нет — все цены берутся из основной таблицы.",
-  }
-};
-
-const WAX_ORDER = ["", "caustic", "hard", "soft", "swirled"];
-const WAX_LABELS = { "": "+ Empty", caustic: "🟣 Caustic", hard: "🟠 Hard", soft: "🟡 Soft", swirled: "🔵 Swirl", other: "🟢 Wax" };
-
-let S = {
-  lang: "en", theme: "phoenix", onTop: true, dbCount: 0, iconsCount: 0, liveCount: 0,
-  ocrMode: "Windows OCR", snipHk: {mod:1, vk:81, label:"Alt+Q"}, scanHk: {mod:1, vk:88, label:"Alt+X"},
-  curItem: null, recent: [], trade: null, marketWatch: null, stickerLog: [], selLog: null,
-  updInfo: null, updTimer: null, updSec: 0, updateCfg: {}, canRollback: false, backupVer: "",
-  hasCrashLog: false, rawOpen: false, recordingHk: null, sugItems: [], sugIdx: -1,
-};
-
-function api() { return window.pywebview.api; }
-function t(k) { return (I18N[S.lang] && I18N[S.lang][k]) || I18N.en[k] || k; }
-function esc(s) { return String(s ?? "").replace(/[&<>"']/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m])); }
-
-let toastTimer = null;
-function showToast(msg, kind="info") {
-  const el = document.getElementById("toast");
-  el.textContent = msg;
-  el.className = "toast show " + kind;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
-}
-
-function applyI18n() {
-  document.querySelectorAll("[data-i]").forEach(el => {
-    const k = el.getAttribute("data-i");
-    if (k === "btnTable" && S.rawOpen) el.textContent = t("btnTableHide");
-    else el.textContent = t(k);
-  });
-  document.getElementById("search-input").placeholder = t("searchPh");
-  document.getElementById("rail-lang").textContent = S.lang.toUpperCase();
-  document.getElementById("lang-en").classList.toggle("active", S.lang === "en");
-  document.getElementById("lang-ru").classList.toggle("active", S.lang === "ru");
-  updateHotkeyButtons();
-  updateStatusBar();
-}
-
-function updateHotkeyButtons() {
-  const sl = S.snipHk.label, cl = S.scanHk.label;
-  document.getElementById("btn-snip").textContent = (S.lang === "en" ? `✂ Snip (${sl})` : `✂ Рамка (${sl})`);
-  document.getElementById("btn-scan").textContent = (S.lang === "en" ? `⚡ Scan (${cl})` : `⚡ Скан (${cl})`);
-  document.getElementById("ob-snip-t").textContent = (S.lang === "en" ? `Snip Card (${sl})` : `Рамка (${sl})`);
-  document.getElementById("mini-snip").textContent = `✂ ${sl}`;
-  document.getElementById("hk-snip-btn").textContent = sl;
-  document.getElementById("hk-scan-btn").textContent = cl;
-}
-
-function updateStatusBar(customLeft) {
-  if (customLeft) {
-    document.getElementById("status-left").textContent = customLeft;
-  } else {
-    document.getElementById("status-left").textContent =
-      `DB: ${S.dbCount}  •  Icons: ${S.iconsCount}` + (S.liveCount ? `  •  Live: ${S.liveCount}` : "");
-  }
-  document.getElementById("status-right").textContent = `${S.ocrMode}  •  ${S.snipHk.label} / ${S.scanHk.label}`;
-}
-
-function switchTab(tab) {
-  ["inspector","trade","market","log"].forEach(k => {
-    document.getElementById("view-" + k).classList.toggle("active", k === tab);
-    document.getElementById("rail-" + k).classList.toggle("active", k === tab);
-  });
-  if (tab === "log") document.getElementById("badge-log").classList.remove("show");
-  if (tab === "market") renderMarketWatch();
-}
-
-async function toggleOnTop() {
-  S.onTop = await api().set_on_top(!S.onTop);
-  document.getElementById("btn-ontop").classList.toggle("active", S.onTop);
-}
-async function toggleMini(on) {
-  await api().set_mini_mode(on);
-  document.body.classList.toggle("mini-mode", on);
-}
-async function toggleLang() { await setLang(S.lang === "en" ? "ru" : "en"); }
-async function setLang(l) {
-  S.lang = await api().set_language(l);
-  applyI18n();
-  if (S.trade) renderTrade(S.trade);
-}
-async function setTheme(tid) {
-  S.theme = await api().set_theme(tid);
-  document.body.setAttribute("data-theme", S.theme);
-  document.querySelectorAll("#theme-dots .t-dot").forEach(b => b.classList.toggle("active", b.dataset.t === S.theme));
-}
-
-/* ── Search & Autocomplete ── */
-const searchInp = document.getElementById("search-input");
-const sugPop = document.getElementById("suggest-pop");
-let searchTimer = null;
-
-searchInp.addEventListener("input", () => {
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(async () => {
-    const q = searchInp.value.trim();
-    if (!q) { sugPop.classList.remove("open"); return; }
-    S.sugItems = await api().search_items(q);
-    S.sugIdx = S.sugItems.length ? 0 : -1;
-    renderSuggest();
-  }, 80);
-});
-searchInp.addEventListener("keydown", async (e) => {
-  if (!sugPop.classList.contains("open")) {
-    if (e.key === "Enter" && searchInp.value.trim()) {
-      S.sugItems = await api().search_items(searchInp.value.trim());
-      if (S.sugItems.length) pickSuggest(0);
-    }
-    return;
-  }
-  if (e.key === "ArrowDown") { e.preventDefault(); S.sugIdx = Math.min(S.sugItems.length - 1, S.sugIdx + 1); renderSuggest(); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); S.sugIdx = Math.max(0, S.sugIdx - 1); renderSuggest(); }
-  else if (e.key === "Enter") { e.preventDefault(); if (S.sugIdx >= 0) pickSuggest(S.sugIdx); }
-  else if (e.key === "Escape") { sugPop.classList.remove("open"); }
-});
-document.addEventListener("click", (e) => { if (!e.target.closest(".search-wrap")) sugPop.classList.remove("open"); });
-
-function renderSuggest() {
-  if (!S.sugItems.length) { sugPop.classList.remove("open"); return; }
-  sugPop.innerHTML = S.sugItems.map((it, i) => `
-    <div class="sug-row ${i === S.sugIdx ? 'sel' : ''}" onclick="pickSuggest(${i})">
-      ${it.icon ? `<img class="sug-ico" src="${esc(it.icon)}" />` : `<div class="sug-ico" style="display:grid;place-items:center;">🐝</div>`}
-      <span class="sug-name">${esc(it.name)}</span>
-      <span class="sug-cat">${esc(it.category)}</span>
-      <span class="sug-pr">${esc(it.price)}</span>
-    </div>`).join("");
-  sugPop.classList.add("open");
-}
-async function pickSuggest(idx) {
-  const it = S.sugItems[idx];
-  if (!it) return;
-  sugPop.classList.remove("open");
-  searchInp.value = "";
-  await api().select_item(it.key, "Search");
-}
-
-function renderQuickItems(list) {
-  const box = document.getElementById("quick-chips");
-  box.innerHTML = (list || []).map(it => `
-    <button class="chip" onclick="api().select_item('${esc(it.key)}','Quick')">
-      ${it.icon ? `<img src="${esc(it.icon)}" />` : ""}
-      <span>${esc(it.name)}</span>
-    </button>`).join("");
-}
-
-/* ── Render Hero Card & Beequip Controls ── */
-function renderItem(d) {
-  if (!d) return;
-  S.curItem = d;
-  document.getElementById("welcome-box").style.display = "none";
-  const card = document.getElementById("hero-card");
-  card.style.display = "flex";
-  if (d.recent) { S.recent = d.recent; renderRecent(); }
-
-  // Candidate strip
-  const cs = document.getElementById("cand-strip");
-  if (d.candidates && d.candidates.length > 1) {
-    cs.classList.add("show");
-    document.getElementById("cand-chips").innerHTML = d.candidates.map(c => `
-      <button class="chip" onclick="api().select_item('${esc(c.key)}','Candidate')">
-        ${c.icon ? `<img src="${esc(c.icon)}" />` : ""}
-        <span>${esc(c.name)}</span>
-      </button>`).join("");
-  } else {
-    cs.classList.remove("show");
-  }
-
-  // Thumb & Title
-  const thumb = document.getElementById("hero-thumb");
-  thumb.innerHTML = d.icon ? `<img src="${esc(d.icon)}" onerror="this.remove()" />` : `<span class="fallback-ico">🐝</span>`;
-  document.getElementById("hero-name").textContent = d.name;
-
-  // Mini overlay sync
-  const miniIco = document.getElementById("mini-ico");
-  if (d.icon) { miniIco.src = d.icon; miniIco.style.display = "block"; }
-  else { miniIco.style.display = "none"; }
-
-  const bqCard = document.getElementById("bq-card");
-  const evCard = document.getElementById("ev-card");
-  const btnTbl = document.getElementById("btn-raw-tbl");
-  const rawWrap = document.getElementById("raw-tbl-wrap");
-
-  if (d.type === "beequip") {
-    const ev = d.eval, st = d.state;
-    const tier = (ev.wax_ev ? "PURPLE" : (ev.turp_better ? "GREEN" : ev.color_key));
-    card.className = "embed-card tier-" + tier;
-
-    const cCnt = st.wax_slots.filter(x => x === "caustic").length;
-    const stars = "★".repeat(st.pot) + "☆".repeat(5 - st.pot);
-    let tagsHtml = `<span class="tag">${esc(d.category)}</span><span class="tag">${esc(d.source)}</span>`;
-    tagsHtml += `<span class="tag gold">${stars}</span>`;
-    tagsHtml += `<span class="tag ${cCnt ? 'purple' : ''}">${st.waxes_num}/5${cCnt ? ` (${cCnt}C)` : ''}</span>`;
-    document.getElementById("hero-tags").innerHTML = tagsHtml;
-
-    document.getElementById("t1-lbl").textContent = ev.stat_title;
-    const t1v = document.getElementById("t1-val");
-    t1v.textContent = ev.stat_price_str;
-    t1v.className = "tile-val c-" + ev.stat_color_key;
-    document.getElementById("t1-sub").textContent = "";
-
-    const t2Box = document.getElementById("t2-box");
-    document.getElementById("dem-bar").style.display = "none";
-    if (ev.show_turp) {
-      document.getElementById("tiles-row").className = "tiles-row";
-      t2Box.style.display = "flex";
-      t2Box.className = "val-tile" + (ev.turp_better ? " turp-win" : "");
-      document.getElementById("t2-lbl").textContent = ev.turp_title;
-      const t2v = document.getElementById("t2-val");
-      t2v.textContent = ev.turp_price_str;
-      t2v.className = "tile-val sm c-" + ev.turp_color_key;
-      document.getElementById("t2-sub").textContent = `Turp cost: ${d.turp_cost}s`;
-    } else {
-      document.getElementById("tiles-row").className = "tiles-row single";
-      t2Box.style.display = "none";
-    }
-
-    // Purple Caustic Gamble EV card
-    if (ev.wax_ev) {
-      evCard.classList.add("show");
-      document.getElementById("ev-badge").textContent = ev.wax_ev.badge;
-      document.getElementById("ev-price").textContent = ev.wax_ev.ev_str;
-      document.getElementById("ev-fill").style.width = Math.max(8, Math.min(100, ev.wax_ev.hit_pct || 0)) + "%";
-      document.getElementById("ev-detail").textContent = ev.wax_ev.detail;
-    } else {
-      evCard.classList.remove("show");
-    }
-
-    document.getElementById("why-main").textContent = ev.why;
-    const exParts = [ev.extra];
-    if (d.extra_warn) exParts.push(d.extra_warn);
-    else if (d.ocr_tags && d.ocr_tags.length) exParts.push("OCR: " + d.ocr_tags.join(" • "));
-    if (d.debug_txt) exParts.push("[DEBUG] " + d.debug_txt);
-    document.getElementById("why-extra").textContent = exParts.filter(Boolean).join("\n");
-
-    btnTbl.style.display = "inline-flex";
-    renderRawTable(d.raw_rows || []);
-    rawWrap.classList.toggle("show", S.rawOpen);
-
-    // Beequip Configurator
-    bqCard.classList.add("show");
-    const reqBar = document.getElementById("req-bar");
-    if (d.req_rule_text) {
-      reqBar.classList.add("show");
-      document.getElementById("req-txt").textContent = d.req_rule_text;
-      document.getElementById("req-chk").checked = !!st.req_ab;
-    } else {
-      reqBar.classList.remove("show");
-    }
-
-    // Interactive 5 Gold Stars
-    const sb = document.getElementById("star-bar");
-    let sh = `<button class="star-zero ${st.pot===0?'active':''}" onclick="setPot(0)">0★</button>`;
-    for (let p = 1; p <= 5; p++) {
-      sh += `<button class="star-btn ${p <= st.pot ? 'lit' : ''}" onclick="setPot(${p})">★</button>`;
-    }
-    sh += `<span class="pot-readout">${st.pot}/5★</span>`;
-    sb.innerHTML = sh;
-
-    // Presets
-    document.getElementById("pre-unw").className = "preset-pill" + (st.wax_mode === "unwaxed" ? " active" : "");
-    document.getElementById("pre-1c").className = "preset-pill" + (st.wax_mode === "partial" ? " active caustic" : "");
-    document.getElementById("pre-5").className = "preset-pill" + (st.wax_mode === "waxed" ? " active" : "");
-
-    // 5 Wax Slots
-    const ws = document.getElementById("wax-slots");
-    ws.innerHTML = st.wax_slots.map((wt, i) => `
-      <button class="wax-slot ${wt ? 'w-' + wt : ''}" onclick="cycleSlot(${i})" oncontextmenu="clearSlot(event,${i})" title="Left-click: cycle • Right-click: clear">
-        ${esc(WAX_LABELS[wt] || WAX_LABELS.other)}
-      </button>`).join("");
-
-    // Stat dropdowns
-    const isUnw = (st.wax_mode === "unwaxed");
-    fillSelect("row-sub", "sel-sub", !isUnw && d.sub_opts.length > 1 ? d.sub_opts : [], st.sub);
-    fillSelect("row-cond", "sel-row", !isUnw && d.row_opts.length > 1 ? d.row_opts : [], st.row);
-    fillSelect("row-stat", "sel-col", !isUnw && d.col_opts.length > 1 ? d.col_opts : [], st.col);
-    fillSelect("row-unw", "sel-unw", isUnw && d.unw_opts.length > 0 ? d.unw_opts : [], st.unw_stat);
-
-    document.getElementById("mini-name").textContent = `${d.name} (${st.pot}★)`;
-    document.getElementById("mini-sub").textContent = ev.wax_ev ? ev.wax_ev.badge : ev.why;
-    document.getElementById("mini-price").textContent = ev.mini_price;
-  } else {
-    bqCard.classList.remove("show");
-    evCard.classList.remove("show");
-    btnTbl.style.display = "none";
-    rawWrap.classList.remove("show");
-    S.rawOpen = false;
-
-    const flagged = d.log_meta && (d.log_meta.duped === "true" || d.log_meta.locked === "true");
-    card.className = "embed-card tier-" + (flagged ? "RED" : d.color_key);
-
-    let tagsHtml = `<span class="tag">${esc(d.category)}</span><span class="tag">${esc(d.source)}</span>`;
-    if (d.is_live) tagsHtml += `<span class="tag live">LIVE MARKET</span>`;
-    if (d.trend === "down") tagsHtml += `<span class="tag down">📉 Dropping</span>`;
-    else if (d.trend === "up") tagsHtml += `<span class="tag up">📈 Rising</span>`;
-    if (flagged) tagsHtml += `<span class="tag down">⚠ DUPED / LOCKED</span>`;
-    document.getElementById("hero-tags").innerHTML = tagsHtml;
-
-    document.getElementById("tiles-row").className = "tiles-row";
-    document.getElementById("t1-lbl").textContent = d.is_live ? "LIVE MARKET VALUE" : "VALUE";
-    const t1v = document.getElementById("t1-val");
-    t1v.textContent = d.price_str;
-    t1v.className = "tile-val c-" + d.color_key;
-    document.getElementById("t1-sub").textContent = d.is_live ? `Sheet price: ${d.sheet_price}` : "";
-
-    const t2Box = document.getElementById("t2-box");
-    t2Box.style.display = "flex";
-    t2Box.className = "val-tile";
-    document.getElementById("t2-lbl").textContent = S.lang === "en" ? "DEMAND" : "СПРОС";
-    const t2v = document.getElementById("t2-val");
-    t2v.textContent = d.demand_text || "—";
-    t2v.className = "tile-val sm c-" + (d.demand_color || "MUTED");
-    document.getElementById("t2-sub").textContent = "";
-    const dbar = document.getElementById("dem-bar");
-    if (d.demand_num > 0) {
-      dbar.style.display = "block";
-      const df = document.getElementById("dem-fill");
-      df.style.width = Math.min(100, d.demand_num * 10) + "%";
-      df.style.background = d.demand_num >= 7 ? "var(--green)" : (d.demand_num >= 4 ? "var(--gold)" : "var(--red)");
-    } else {
-      dbar.style.display = "none";
-    }
-
-    if (d.log_meta) {
-      const m = d.log_meta;
-      document.getElementById("why-main").textContent = `Creator: ${m.creator} • Trades: ${m.trades}` + (flagged ? " • FLAGGED!" : " • Clean");
-      document.getElementById("why-extra").textContent = `Created: ${m.created} UTC` + (d.live_note ? ` • ${d.live_note}` : "");
-    } else {
-      document.getElementById("why-main").textContent = `${d.category} — ${d.price_str}`;
-      document.getElementById("why-extra").textContent = d.live_note || (S.lang === "en" ? "Click a sticker in Roblox to inspect creator & Duped/Locked flags." : "Кликните стикер в Roblox для проверки создателя и флагов Duped/Locked.");
-    }
-
-    document.getElementById("mini-name").textContent = d.name;
-    document.getElementById("mini-sub").textContent = `${d.category} • ${d.demand_text || ""}`;
-    document.getElementById("mini-price").textContent = d.price_str;
-  }
-}
-
-function fillSelect(rowId, selId, opts, curIdx) {
-  const row = document.getElementById(rowId);
-  const sel = document.getElementById(selId);
-  if (!opts || !opts.length) { row.style.display = "none"; return; }
-  row.style.display = "flex";
-  sel.innerHTML = opts.map((o, i) => `<option value="${i}" ${i === curIdx ? 'selected' : ''}>${esc(o)}</option>`).join("");
-}
-
-function setPot(p) { if (!S.curItem) return; S.curItem.state.pot = p; pushBqState(); }
-function setWaxPreset(pre) {
-  if (!S.curItem) return;
-  if (pre === "unwaxed") S.curItem.state.wax_slots = ["","","","",""];
-  else if (pre === "1caustic") S.curItem.state.wax_slots = ["caustic","","","",""];
-  else S.curItem.state.wax_slots = ["hard","hard","hard","hard","hard"];
-  pushBqState();
-}
-function cycleSlot(i) {
-  if (!S.curItem) return;
-  const cur = S.curItem.state.wax_slots[i] || "";
-  const ni = (WAX_ORDER.indexOf(cur) + 1) % WAX_ORDER.length;
-  S.curItem.state.wax_slots[i] = WAX_ORDER[ni];
-  pushBqState();
-}
-function clearSlot(e, i) {
-  e.preventDefault();
-  if (!S.curItem) return;
-  S.curItem.state.wax_slots[i] = "";
-  pushBqState();
-}
-async function pushBqState() {
-  if (!S.curItem || S.curItem.type !== "beequip") return;
-  const st = S.curItem.state;
-  const sub = document.getElementById("row-sub").style.display !== "none" ? +document.getElementById("sel-sub").value : st.sub;
-  const row = document.getElementById("row-cond").style.display !== "none" ? +document.getElementById("sel-row").value : st.row;
-  const col = document.getElementById("row-stat").style.display !== "none" ? +document.getElementById("sel-col").value : st.col;
-  const unw = document.getElementById("row-unw").style.display !== "none" ? +document.getElementById("sel-unw").value : st.unw_stat;
-  const req = document.getElementById("req-bar").classList.contains("show") ? document.getElementById("req-chk").checked : st.req_ab;
-  await api().update_beequip(st.pot, st.wax_slots, sub, row, col, unw, req);
-}
-
-function toggleRawTbl() {
-  S.rawOpen = !S.rawOpen;
-  document.getElementById("raw-tbl-wrap").classList.toggle("show", S.rawOpen);
-  document.getElementById("btn-raw-tbl").textContent = S.rawOpen ? t("btnTableHide") : t("btnTable");
-}
-function renderRawTable(rows) {
-  const tbl = document.getElementById("raw-tbl");
-  if (!rows.length) { tbl.innerHTML = ""; return; }
-  const hdr = rows[0];
-  let html = "<thead><tr>" + hdr.map(c => `<th>${esc(c)}</th>`).join("") + "</tr></thead><tbody>";
-  for (let i = 1; i < rows.length; i++) {
-    html += "<tr>" + rows[i].map(c => `<td>${esc(c)}</td>`).join("") + "</tr>";
-  }
-  tbl.innerHTML = html + "</tbody>";
-}
-
-function renderRecent() {
-  const box = document.getElementById("recent-list");
-  if (!S.recent.length) {
-    box.innerHTML = `<div style="font-size:11.5px; color:var(--muted); padding:6px;">${S.lang === "en" ? "No recent scans yet." : "Пока нет недавних сканов."}</div>`;
-    return;
-  }
-  box.innerHTML = S.recent.map((r, i) => `
-    <div class="rec-row" onclick="api().select_recent(${i})">
-      ${r.icon ? `<img src="${esc(r.icon)}" />` : ""}
-      <span class="rec-name">${esc(r.name)}</span>
-      <span class="rec-info">${esc(r.info)}</span>
-      <span class="rec-pr">${esc(r.price)}</span>
-      <button class="rec-del" onclick="event.stopPropagation(); delRecent(${i})">✕</button>
-    </div>`).join("");
-}
-async function delRecent(i) { S.recent = await api().delete_recent(i); renderRecent(); }
-async function clearRecent() { S.recent = await api().clear_recent(); renderRecent(); }
-async function copyDiscord() {
-  if (await api().copy_for_discord()) showToast(S.lang === "en" ? "Copied for Discord!" : "Скопировано для Discord!", "success");
-}
-
-/* ── Trade Calc ── */
-async function addTrade(side) {
-  S.trade = await api().add_to_trade(side);
-  renderTrade(S.trade);
-  showToast(side === "give" ? (S.lang === "en" ? "Added to Give" : "Добавлено в Отдаю") : (S.lang === "en" ? "Added to Get" : "Добавлено в Получаю"), "success");
-}
-async function rmTrade(side, i) { S.trade = await api().remove_trade_item(side, i); renderTrade(S.trade); }
-async function clearTrade() { S.trade = await api().clear_trade(); renderTrade(S.trade); }
-async function copyTrade() { if (await api().copy_trade_summary()) showToast("Trade copied!", "success"); }
-
-function renderTrade(tr) {
-  if (!tr) return;
-  const v = document.getElementById("trade-verdict");
-  v.textContent = tr.verdict_text || t("tradeEmpty");
-  v.className = "trade-verdict " + (tr.verdict_kind || "");
-  document.getElementById("bal-marker").style.left = (tr.balance_pct ?? 50) + "%";
-  document.getElementById("give-sum").textContent = tr.give_sum;
-  document.getElementById("get-sum").textContent = tr.get_sum;
-
-  const bdg = document.getElementById("badge-trade");
-  const tot = tr.give.length + tr.get.length;
-  bdg.textContent = `${tr.give.length}v${tr.get.length}`;
-  bdg.classList.toggle("show", tot > 0);
-
-  const mk = (arr, side) => arr.map((x, i) => `
-    <div class="rec-row">
-      ${x.icon ? `<img src="${esc(x.icon)}" />` : ""}
-      <span class="rec-name">${esc(x.name)}</span>
-      <span class="rec-pr">${esc(x.disp)}</span>
-      <button class="rec-del" onclick="rmTrade('${side}',${i})">✕</button>
-    </div>`).join("") || `<div style="font-size:11px; color:var(--muted); padding:6px;">—</div>`;
-  document.getElementById("give-list").innerHTML = mk(tr.give, "give");
-  document.getElementById("get-list").innerHTML = mk(tr.get, "get");
-}
-
-/* ── Market Watch ── */
-function renderMarketWatch() {
-  const mw = S.marketWatch || { items: [], turp_cost: 2.5, updated_at: "" };
-  document.getElementById("mw-sub").textContent =
-    `Turpentine: ${mw.turp_cost} signs  •  ${mw.updated_at ? "Updated: " + mw.updated_at.slice(0,16).replace("T"," ") + " UTC" : "GitHub prices_live.json"}`;
-  const bdg = document.getElementById("badge-market");
-  bdg.textContent = mw.items.length;
-  bdg.classList.toggle("show", mw.items.length > 0);
-  const box = document.getElementById("mw-list");
-  if (!mw.items.length) {
-    box.innerHTML = `<div class="sec-card" style="color:var(--muted); font-size:12px;">${esc(t("mwEmpty"))}</div>`;
-    return;
-  }
-  box.innerHTML = mw.items.map(it => `
-    <div class="mw-card" onclick="switchTab('inspector'); api().select_item('${esc(it.key)}','Market Watch')">
-      ${it.icon ? `<img src="${esc(it.icon)}" />` : `<div style="width:32px;text-align:center;font-size:20px;">🐝</div>`}
-      <div style="flex:1; min-width:0;">
-        <div style="font-weight:700;">${esc(it.name)}</div>
-        <div style="font-size:11px; color:var(--muted);">${esc(it.note || it.category)}</div>
-      </div>
-      <div style="text-align:right;">
-        <div style="font-weight:800; color:${it.trend==='down'?'#f87171':(it.trend==='up'?'#4ade80':'var(--gold)')};">${esc(it.live_price)}</div>
-        <div style="font-size:10px; color:var(--muted);">Sheet: ${esc(it.sheet_price)}</div>
-      </div>
-    </div>`).join("");
-}
-
-/* ── Sticker Log ── */
-function renderStickerLog() {
-  const tbl = document.getElementById("log-tbl");
-  const hist = S.stickerLog || [];
-  let html = "<thead><tr><th>Sticker</th><th>Creator</th><th>Trades</th><th>Duped</th><th>Locked</th><th>Created</th></tr></thead><tbody>";
-  hist.forEach((m, i) => {
-    const fl = (m.duped === "true" || m.locked === "true");
-    html += `<tr style="cursor:pointer;${fl?'color:#fca5a5;':''}" onclick="selectLogEntry(${i})">
-      <td><b>${esc(m.sticker_name)}</b></td><td>${esc(m.creator)}</td><td>${esc(m.trades)}</td>
-      <td>${esc(m.duped)}</td><td>${esc(m.locked)}</td><td>${esc(m.created)}</td></tr>`;
-  });
-  tbl.innerHTML = html + "</tbody>";
-  if (S.selLog) showLogCard(S.selLog);
-}
-function selectLogEntry(i) { S.selLog = S.stickerLog[i]; showLogCard(S.selLog); }
-function showLogCard(m) {
-  if (!m) return;
-  document.getElementById("log-sel-name").textContent = `${m.sticker_name} (#${m.number})`;
-  const fields = [
-    ["Creator", m.creator], ["Display", m.display], ["Creator ID", m.creator_id],
-    ["Trades", m.trades], ["Duped", m.duped], ["Locked", m.locked],
-  ];
-  document.getElementById("log-kv-grid").innerHTML = fields.map(([k,v]) => `
-    <div class="log-kv"><div class="log-k">${esc(k)}</div>
-    <div class="log-v selectable" style="${(k==='Duped'||k==='Locked')&&v==='true'?'color:var(--red);':''}">${esc(v)}</div></div>`).join("");
-}
-function openSelRoblox() { if (S.selLog && S.selLog.creator_id) api().open_roblox_profile(S.selLog.creator_id); }
-async function exportLogCsv() {
-  const r = await api().export_sticker_csv();
-  showToast(r.ok ? "Exported CSV to Desktop!" : (r.msg || "Empty"), r.ok ? "success" : "warn");
-}
-async function clearLog() { S.stickerLog = await api().clear_sticker_log(); S.selLog = null; renderStickerLog(); }
-
-/* ── Desktop Shortcut Installer ── */
-async function installDesktop(relaunch=true) {
-  const r = await api().install_shortcuts(true, true, relaunch);
-  document.getElementById("install-banner").classList.remove("show");
-  showToast(r.relaunching ? "Installed! Launching from Desktop app…" : "Desktop & Start Menu shortcuts created!", "success");
-}
-async function dismissInstall() {
-  await api().dismiss_install_banner();
-  document.getElementById("install-banner").classList.remove("show");
-}
-async function removeDesktop() {
-  await api().remove_shortcuts();
-  showToast("Shortcuts removed", "info");
-}
-
-/* ── Settings, Guide, Hotkeys & Update Center ── */
-function openSettings(tab="settings") {
-  document.getElementById("modal-bg").classList.add("open");
-  switchModalTab(tab);
-  renderUpdateModal();
-}
-function openGuide() { openSettings("guide"); }
-function closeModal() { document.getElementById("modal-bg").classList.remove("open"); S.recordingHk = null; }
-function switchModalTab(tab) {
-  ["settings","updates","guide"].forEach(k => {
-    document.getElementById("mtab-" + k).classList.toggle("active", k === tab);
-    document.getElementById("mbody-" + k).style.display = (k === tab) ? "flex" : "none";
-  });
-}
-
-function recordHotkey(which) {
-  S.recordingHk = which;
-  document.getElementById(which === "snip" ? "hk-snip-btn" : "hk-scan-btn").textContent = "Press keys…";
-}
-document.addEventListener("keydown", async (e) => {
-  if (S.recordingHk) {
-    e.preventDefault();
-    if ([16,17,18,91,92].includes(e.keyCode)) return;
-    let mod = 0;
-    if (e.ctrlKey) mod |= 2;
-    if (e.altKey) mod |= 1;
-    if (e.shiftKey) mod |= 4;
-    if (mod === 0 && !(e.keyCode >= 112 && e.keyCode <= 123)) { showToast("Use Alt, Ctrl, or Shift with letters!", "warn"); return; }
-    const target = S.recordingHk; S.recordingHk = null;
-    const ns = target === "snip" ? {mod, vk: e.keyCode} : S.snipHk;
-    const nc = target === "scan" ? {mod, vk: e.keyCode} : S.scanHk;
-    const res = await api().save_hotkeys(ns.mod, ns.vk, nc.mod, nc.vk);
-    S.snipHk = res.snip_hotkey; S.scanHk = res.scan_hotkey;
-    updateHotkeyButtons(); updateStatusBar();
-    showToast("Hotkeys saved!", "success");
-    return;
-  }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && document.activeElement !== searchInp) {
-    e.preventDefault();
-    api().scan_clipboard();
-  }
-});
-async function resetHotkeys() {
-  const res = await api().reset_hotkeys();
-  S.snipHk = res.snip_hotkey; S.scanHk = res.scan_hotkey;
-  updateHotkeyButtons(); updateStatusBar();
-  showToast("Hotkeys reset (Alt+Q / Alt+X)", "info");
-}
-
-function renderUpdateModal(res) {
-  const info = res || S.updInfo;
-  const cfg = S.updateCfg || {};
-  document.getElementById("upd-info-box").innerHTML = `
-    <div class="set-row"><span>Version</span><b>v${esc(S.appVer || '16.0')} (Launcher v${esc(S.launcherVer || '3.0')})</b></div>
-    <div class="set-row"><span>GitHub Channel</span><b>${esc(cfg.github_repo || 'Not set')}</b></div>
-    <div class="set-row"><span>Google Drive Backup</span><b>${cfg.fallback_link ? 'Connected' : 'Not set'}</b></div>`;
-  document.getElementById("btn-upd-rb").style.display = S.canRollback ? "inline-flex" : "none";
-  document.getElementById("btn-upd-log").style.display = S.hasCrashLog ? "inline-flex" : "none";
-  const st = document.getElementById("upd-state-txt");
-  const cl = document.getElementById("upd-cl-box");
-  const bi = document.getElementById("btn-upd-inst");
-  if (info && ["core","exe","exe_manual"].includes(info.kind)) {
-    st.textContent = `Update ${info.kind==='exe'?'.exe ':''}v${info.version} ready (${info.source}${info.sha256_verified?' • SHA-256 ✓':''})`;
-    bi.style.display = "inline-flex";
-    cl.innerHTML = (info.changelog || []).map(x => `<div>✦ ${esc(x)}</div>`).join("") || "No release notes.";
-  } else if (info && info.kind === "up_to_date") {
-    st.textContent = `Up to date — v${S.appVer} (${info.source})`;
-    bi.style.display = "none";
-    cl.innerHTML = (info.changelog || []).map(x => `<div>✦ ${esc(x)}</div>`).join("") || "You have the latest version.";
-  } else if (info && info.kind === "error") {
-    st.textContent = `Check failed: ${info.source || 'offline'}`;
-    bi.style.display = "none";
-  } else {
-    st.textContent = "Click 'Check Now' to check GitHub & Google Drive.";
-    bi.style.display = "none";
-    cl.innerHTML = "<div>✦ Automatic background checks run every 2 hours with SHA-256 verification.</div>";
-  }
-}
-function checkUpdNow() {
-  document.getElementById("btn-upd-chk").textContent = "Checking…";
-  api().check_updates_now();
-}
-function openGhRel() {
-  if (S.updateCfg && S.updateCfg.github_repo) api().open_url(`https://github.com/${S.updateCfg.github_repo}/releases`);
-}
-async function rollbackVer() {
-  if (confirm("Rollback to the previous working version and restart?")) await api().rollback_version();
-}
-
-function showUpdateCountdown(info) {
-  S.updInfo = info;
-  const vp = document.getElementById("ver-pill");
-  vp.textContent = `⬆ v${info.version}`;
-  vp.classList.add("has-upd");
-  const bar = document.getElementById("update-banner");
-  bar.classList.add("show");
-  if (info.kind === "exe_manual") {
-    document.getElementById("update-banner-txt").textContent = `New .exe v${info.version} available — click Details`;
-    return;
-  }
-  S.updSec = 5;
-  clearInterval(S.updTimer);
-  const tick = () => {
-    if (S.updSec <= 0) { clearInterval(S.updTimer); api().apply_update_now(); return; }
-    document.getElementById("update-banner-txt").textContent =
-      `Update ${info.kind==='exe'?'.exe ':''}v${info.version} ready — restarting in ${S.updSec}s…`;
-    S.updSec--;
-  };
-  tick();
-  S.updTimer = setInterval(tick, 1000);
-}
-function pauseUpdAndOpen() { clearInterval(S.updTimer); openSettings("updates"); }
-function deferUpd() { clearInterval(S.updTimer); document.getElementById("update-banner").classList.remove("show"); api().defer_update(); }
-
-/* ── Live Events from Python ── */
-window.__onPyEvent = function(ev) {
-  if (!ev) return;
-  const { type, data } = ev;
-  if (type === "item_shown") renderItem(data);
-  else if (type === "status") updateStatusBar(data);
-  else if (type === "toast") showToast(data.msg, data.kind);
-  else if (type === "db_ready") {
-    S.dbCount = data.db_count;
-    renderQuickItems(data.quick_items);
-    updateStatusBar();
-  } else if (type === "refresh_done") {
-    S.dbCount = data.db_count; S.iconsCount = data.icons_count; updateStatusBar();
-  } else if (type === "live_prices_updated") {
-    S.marketWatch = data.market_watch; S.liveCount = data.live_count;
-    renderMarketWatch(); updateStatusBar();
-  } else if (type === "sticker_log") {
-    S.stickerLog = data.history; S.selLog = data.entry;
-    renderStickerLog();
-    const bl = document.getElementById("badge-log");
-    bl.textContent = (data.entry.duped === "true" || data.entry.locked === "true") ? "!" : "•";
-    bl.classList.add("show");
-  } else if (type === "update_ready") {
-    showUpdateCountdown(data);
-  } else if (type === "update_manual_result") {
-    document.getElementById("btn-upd-chk").textContent = t("updCheck");
-    renderUpdateModal(data);
-  }
-};
-
-/* ── Boot ── */
-window.addEventListener("pywebviewready", async () => {
-  const init = await api().get_init_state();
-  S.appVer = init.app_version; S.launcherVer = init.launcher_version;
-  S.lang = init.lang || "en"; S.theme = init.theme || "phoenix"; S.onTop = !!init.on_top;
-  S.dbCount = init.db_count; S.iconsCount = init.icons_count; S.liveCount = init.live_count;
-  S.ocrMode = init.ocr_mode; S.snipHk = init.snip_hotkey; S.scanHk = init.scan_hotkey;
-  S.updateCfg = init.update_cfg; S.canRollback = init.can_rollback; S.backupVer = init.backup_version;
-  S.hasCrashLog = init.has_crash_log; S.recent = init.recent || []; S.trade = init.trade;
-  S.marketWatch = init.market_watch; S.stickerLog = init.sticker_log || [];
-
-  document.body.setAttribute("data-theme", S.theme);
-  document.querySelectorAll("#theme-dots .t-dot").forEach(b => b.classList.toggle("active", b.dataset.t === S.theme));
-  document.getElementById("ver-pill").textContent = "v" + S.appVer;
-  document.getElementById("btn-ontop").classList.toggle("active", S.onTop);
-  document.getElementById("chk-hover").checked = !!init.hover;
-  document.getElementById("chk-debug").checked = !!init.scan_debug;
-  if (init.icon_uri) {
-    document.getElementById("app-logo").src = init.icon_uri;
-    document.getElementById("welcome-logo").src = init.icon_uri;
-  }
-  if (init.show_install_banner) document.getElementById("install-banner").classList.add("show");
-  renderQuickItems(init.quick_items);
-  renderRecent();
-  renderTrade(S.trade);
-  renderMarketWatch();
-  renderStickerLog();
-  applyI18n();
-});
-</script>
-</body>
-</html>
-"""
+        if self._running:
+            self.root.after(150, self._poll_events)
 
 
 def run_best_ui():
     try:
-        import webview  # noqa: F401
-        PhoenixApp().run()
+        import customtkinter as ctk
+        root = ctk.CTk()
+        BSSPhoenixCTkApp(root)
+        root.mainloop()
         return
     except Exception:
         pass

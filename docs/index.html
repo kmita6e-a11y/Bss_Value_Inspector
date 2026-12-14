@@ -295,7 +295,7 @@
           View Release Notes
         </a>
       </div>
-      <div class="meta-note" id="meta-note">Single standalone .exe • No Python needed • Auto-updates itself</div>
+      <div class="meta-note" id="meta-note">Single standalone .exe • ~52 MB RAM, 0% idle CPU • No Python needed • Auto-updates itself</div>
     </section>
 
     <section id="features" class="grid">
@@ -325,9 +325,9 @@
         <p>Download once — both code updates and new launcher builds install automatically with SHA-256 verification and crash rollback protection.</p>
       </div>
       <div class="card">
-        <div class="card-icon">🌐</div>
-        <h3>Clean UI • EN / RU Support</h3>
-        <p>Minimal overlay mode, custom laptop-friendly hotkeys, multiple dark themes, and instant English / Russian switching in Settings.</p>
+        <div class="card-icon">⚡</div>
+        <h3>Ultra-Light Discord Phoenix UI</h3>
+        <p>Only ~52 MB RAM and ~0% idle CPU (no heavy browser engine). Native Windows dark titlebar, 4 dark themes, Mini Overlay, custom hotkeys, and EN / RU toggle.</p>
       </div>
     </section>
 
@@ -373,7 +373,7 @@
         }
         if (m.exe && m.exe.size) {
           const mb = (m.exe.size / (1024 * 1024)).toFixed(1);
-          document.getElementById("meta-note").textContent = `Single standalone .exe (${mb} MB) • No Python needed • Auto-updates itself`;
+          document.getElementById("meta-note").textContent = `Single standalone .exe (${mb} MB) • ~52 MB RAM, 0% idle CPU • Auto-updates itself`;
         }
         if (Array.isArray(m.changelog) && m.changelog.length) {
           const ul = document.getElementById("changelog");

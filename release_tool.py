@@ -112,12 +112,6 @@ def save_config(cfg):
     with open(CONFIG_FILE, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
         f.write("\n")
-    if cfg.get("fallback_link"):
-        try:
-            with open(LEGACY_LINK_FILE, "w", encoding="utf-8") as f:
-                f.write(cfg["fallback_link"])
-        except Exception:
-            pass
 
 
 def write_launcher_cfg(cfg):
@@ -267,10 +261,13 @@ def cmd_build(args):
             "--paths", ROOT,
             "--name", "BSS_Value_Inspector",
             "--add-data", f"{CORE_FILE};.",
-            "--collect-all", "webview",
+            "--collect-all", "customtkinter",
             "--hidden-import", "PIL.Image",
             "--hidden-import", "PIL.ImageDraw",
             "--hidden-import", "PIL.ImageGrab",
+            "--exclude-module", "webview",
+            "--exclude-module", "pythonnet",
+            "--exclude-module", "clr_loader",
         ]
         ico_file = os.path.join(ROOT, "assets", "app_icon.ico")
         png_file = os.path.join(ROOT, "assets", "app_icon.png")

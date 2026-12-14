@@ -1,27 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "16.0",
-  "launcher_version": "3.0",
-  "min_launcher_version": "3.0",
-  "released_at": "2026-12-14T12:00:21Z",
+  "app_version": "17.0",
+  "launcher_version": "4.0",
+  "min_launcher_version": "4.0",
+  "released_at": "2026-12-14T14:26:54Z",
   "changelog": [
-    "Brand-new Discord Phoenix desktop UI powered by Windows WebView2 (4 Nitro-style themes, custom frameless titlebar, left icon rail)",
-    "Custom minimalist honeycomb app icon + 1-click Desktop & Start Menu shortcut installer",
-    "Real item icons in Search, Hero Card, Trade Calc, Market Watch & Mini Overlay",
-    "Interactive 5 gold stars, 5 clickable wax slots, and animated Caustic Gamble EV probability bar",
-    "New Market Watch tab for live price drops/spikes + instant Win32 snip overlay",
-    "Launcher v3.0 auto-upgrade support"
+    "Full 0-5 star detection, per-slot Wax + 1/5 Caustic Gamble EV calculator, Live Market Watch, and EN/RU toggle"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "e6e0cdd59e19ef4c7952d8a5c4aa333ce0ff3b706af30882083897b2f45aa528",
-    "size": 538939,
+    "sha256": "a556f93917957c28b3b36c5dfa667b0a2f290d35b293b07245c0c1e968983a7a",
+    "size": 516098,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "54aa62aafa069dceced329d5b17f320ff27e661a90e5fcd223180f2da1096ecc",
-    "size": 23979597,
+    "sha256": "9a70a4e0752331d57fbae367039d3fe4135eb839edb09e55efff70e0447221f5",
+    "size": 21222438,
     "url": ""
   }
 }
