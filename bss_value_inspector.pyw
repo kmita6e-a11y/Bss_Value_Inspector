@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.0"
+APP_VERSION = "1.1"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -366,6 +366,7 @@ def tr_cat(cat):
 DEFAULT_WAX_EV_CFG = {
     "caustic_survive_chance": 0.25,
     "hard_success_chance": 0.60,
+    "caustic_cost_signs": 0.30,
     "swirl_cost_signs": 0.25,
     "pot_hit_chance_per_swirl": {
         "0": 0.04, "1": 0.06, "2": 0.09, "3": 0.13, "4": 0.18, "5": 0.24,
@@ -1283,7 +1284,7 @@ def build_waxed_subtables(grid, tab_name):
     if len(grid) == 1:
         for c in grid[0]:
             if is_price_cell(c):
-                return [{"title": "Основная", "cols": ["Цена"], "rows": [("Любые статы", [c])]}]
+                return [{"title": "Main", "cols": ["Value"], "rows": [("Any stats", [c])]}]
         return []
 
     if low_name == "pinecone" and len(grid) >= 3:
@@ -1311,13 +1312,13 @@ def build_waxed_subtables(grid, tab_name):
             if len(r) >= 4 and r[2] and is_price_cell(r[3]):
                 rows_out.append((r[2], [r[3]]))
         if rows_out:
-            return [{"title": "CRAH", "cols": ["Цена"], "rows": rows_out}]
+            return [{"title": "CRAH", "cols": ["Value"], "rows": rows_out}]
 
     if low_name == "reindeer antlers" and len(grid) >= 4:
         cols = [c for c in grid[0][1:] if c] + [c for c in grid[2] if c]
         vals = [grid[1][i] for i in range(1, len(grid[0])) if grid[0][i]] + [c for c in grid[3] if c]
         if cols and vals:
-            return [{"title": "Capacity", "cols": cols[:len(vals)], "rows": [("Базовая цена", vals[:len(cols)])]}]
+            return [{"title": "Capacity", "cols": cols[:len(vals)], "rows": [("Base value", vals[:len(cols)])]}]
 
     # Rose Headband имеет особый формат пар "65 CA: 1.5-2 66 CA: 2-2.5"
     if low_name == "rose headband":
@@ -1344,11 +1345,11 @@ def build_waxed_subtables(grid, tab_name):
         if irc_cols and irc_vals:
             subtables.append({"title": "Instant Red Conversion HB", "cols": irc_cols, "rows": [("Rose Headband", irc_vals)]})
         if ca_rows:
-            subtables.append({"title": "Convert Amount (CA)", "cols": ["Цена"], "rows": ca_rows})
+            subtables.append({"title": "Convert Amount (CA)", "cols": ["Value"], "rows": ca_rows})
         if subtables:
             return subtables
 
-    subtables, cur_title, cur_cols, cur_rows = [], "Основная", [], []
+    subtables, cur_title, cur_cols, cur_rows = [], "Main", [], []
 
     def flush():
         if cur_cols and cur_rows:
@@ -1367,13 +1368,13 @@ def build_waxed_subtables(grid, tab_name):
         )
         if is_hdr:
             flush()
-            cur_title = r[0].strip() or (f"Таблица {len(subtables) + 1}" if subtables else "Основная")
+            cur_title = r[0].strip() or (f"Table {len(subtables) + 1}" if subtables else "Main")
             cur_cols = [c.strip() for c in r[1:] if c.strip()]
             cur_rows = []
         else:
             if not cur_cols:
                 continue
-            r_lbl = r[0].strip() or "Значение"
+            r_lbl = r[0].strip() or "Value"
             vals = [r[i].strip() if i < len(r) else "" for i in range(1, len(cur_cols) + 1)]
             if any(is_price_cell(v) or "pot-dependant" in v.lower() for v in vals):
                 cur_rows.append((r_lbl, vals))
@@ -1428,7 +1429,7 @@ def extract_extra_subtables(rows, tab_name):
                             vals = [v if is_price_cell(v) else "TBD" for v in vals]
                             sub_rows.append((nxt[ci].strip(), vals))
                     if cols and sub_rows:
-                        extras.append({"title": "No HM (без Honey Mark)", "cols": cols, "rows": sub_rows})
+                        extras.append({"title": "No HM (no Honey Mark)", "cols": cols, "rows": sub_rows})
                 elif "blue bomb" in cl and "smiley" in cl and i + 1 < len(rows):
                     nxt = rows[i + 1]
                     val = nxt[ci + 1].strip() if (ci + 1) < len(nxt) else ""
@@ -1441,7 +1442,7 @@ def extract_extra_subtables(rows, tab_name):
                 if cell.strip().lower() == "blue boost" and i + 1 < len(rows):
                     nxt = rows[i + 1]
                     if ci < len(nxt) and is_price_cell(nxt[ci]):
-                        extras.append({"title": "Blue Boost", "cols": ["Цена"], "rows": [("Blue Boost", [nxt[ci].strip()])]})
+                        extras.append({"title": "Blue Boost", "cols": ["Value"], "rows": [("Blue Boost", [nxt[ci].strip()])]})
                         return extras
 
     elif low == "bead lizard":
@@ -3949,12 +3950,13 @@ def _get_item_top_waxed_target(item):
 
 def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp_lo, turp_hi, missing_req=False):
     """
-    Вероятностная оценка (Expected Value) для частично вощёных / Caustic-биквипов по реальной механике BSS:
-      - Caustic Wax: 25% успех (75% уничтожение), Upgrade Power = 4, открывает скрытый пул (Honey Mark / HB)
-      - Hard Wax: 60% успех, Upgrade Power = 2
-      - Soft Wax: 100% успех, Upgrade Power = 1
-      - Swirled Wax: 100% переброс статов с сохранением всех накопленных Upgrade Power (особенно ценно после 1/5 Caustic!)
-      - Potential (0-5★): повышает шанс выпадения редкого стата / способности на каждом перебросе.
+    Реалистичная рыночная оценка Caustic-биквипов, жёстко привязанная к себестоимости крафта
+    (Replacement Cost) по цене Unwaxed из Tabby V Value List:
+      - 1 Caustic Wax выживает с шансом 25% (в среднем 4 попытки → 4× Unwaxed + 4× Caustic).
+      - 2 Caustic подряд: 6.25% (в среднем 16 попыток → 16× Unwaxed + 20× Caustic).
+      - Покупатель НИКОГДА не заплатит дороже себестоимости крафта с нуля, а при промахе
+        нужного стата (например Smiley без Honey Mark) платит рыночную долю от себестоимости
+        с учётом звёзд (0–5★), оставшихся слотов под Swirled Wax и потолка предмета в таблице.
     """
     slots = [str(s or "").lower() for s in (wax_slots or [])[:5]]
     used = sum(1 for s in slots if s)
@@ -3967,11 +3969,8 @@ def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp
     softs = sum(1 for s in slots if s == "soft")
     upgrade_pts = caustics * 4 + hards * 2 + softs * 1
 
-    # Если нет ни Caustic, ни заметного потенциала/цены — отдельный блок EV не нужен
     cfg = get_wax_ev_config()
-    pot_map = cfg.get("pot_hit_chance_per_swirl") or DEFAULT_WAX_EV_CFG["pot_hit_chance_per_swirl"]
-    p_per_swirl = float(pot_map.get(str(pot), 0.12))
-    swirl_cost = float(cfg.get("swirl_cost_signs", 0.25))
+    caustic_cost = float(cfg.get("caustic_cost_signs", 0.30))
 
     # Проверяем ручной рыночный оверрайд из prices_live.json (для 1/5 Caustic)
     if caustics == 1 and used == 1:
@@ -3980,33 +3979,26 @@ def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp
             clo = float(co["low"])
             chi = float(co.get("high", clo))
             note = str(co.get("note") or "")
-            p_hit_pct = int(round((1.0 - (1.0 - p_per_swirl) ** rem) * 100))
             return {
                 "is_caustic": True,
                 "caustics": caustics,
                 "used": used,
                 "rem": rem,
                 "upgrade_pts": upgrade_pts,
-                "hit_pct": p_hit_pct,
+                "hit_pct": int(round((rem / 4.0) * 100)),
                 "ev_lo": clo,
                 "ev_hi": chi,
                 "ev_str": fmt_signs(clo, chi),
                 "badge": f"🟣 1/5 Caustic ({rem} slots left)" if CURRENT_LANG == "en" else f"🟣 1/5 Caustic (осталось {rem} сл.)",
                 "detail": note or (
-                    f"Live 1-Caustic market override • {pot}★ Swirl hit odds: ~{p_hit_pct}% ({rem} tries)"
+                    f"Live 1-Caustic market override • {pot}★ • {rem} open slots for Swirl"
                     if CURRENT_LANG == "en"
-                    else f"Живой рынок для 1 Caustic • Шанс {pot}★ за {rem} Swirl: ~{p_hit_pct}%"
+                    else f"Живой рынок 1 Caustic • {pot}★ • осталось {rem} слот. под Swirl"
                 ),
             }
 
     if caustics == 0:
         return None
-
-    # Вероятность выбить целевой стат/способность (например Honey Mark) за `rem` оставшихся слотов (Swirled Wax)
-    # Бонус к шансу при 2+ успешных Caustic (больше Upgrade Power = выше ролл)
-    eff_p = min(0.55, p_per_swirl * (1.0 + 0.22 * max(0, caustics - 1)))
-    p_hit_rem = 1.0 - ((1.0 - eff_p) ** rem)
-    hit_pct = int(round(p_hit_rem * 100))
 
     target_lo, target_hi = _get_item_top_waxed_target(item)
     target_mid = ((target_lo + target_hi) / 2.0) if target_lo is not None else 0.0
@@ -4016,43 +4008,83 @@ def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp
 
     # Пол цены — предмет не стоит дешевле текущих статов или Turpentine
     floor_val = max(stat_mid, turp_mid, 0.0)
-    pot_scale = {0: 0.45, 1: 0.60, 2: 0.78, 3: 0.95, 4: 1.12, 5: 1.32}.get(pot, 1.0)
+    # Если предмет мусорный/копеечный (и Unwaxed < 1, и лучший ролл в таблице < 5 знаков) — не рисуем фейковый Caustic EV
+    if target_mid < 5.0 and unw_mid < 1.0:
+        return None
+    pot_frac = {0: 0.28, 1: 0.32, 2: 0.40, 3: 0.52, 4: 0.62, 5: 0.72}.get(pot, 0.52)
 
-    # 1) Якорь выживания Caustic (25% выживаемость = 1 из 4 не сгорает; скидка за потраченные слоты и промах)
-    # Для 1/5 Caustic (rem=4) с хорошим Unwaxed: рынок обычно платит ~1.35x..2.1x от Unwaxed (в зависимости от звёзд)
-    surv_mult = 1.0 + (0.48 * min(2, caustics) * (rem / 4.0) * pot_scale)
-    surv_val = unw_mid * surv_mult if unw_mid > 0 else 0.0
+    # Консервативный fallback для Unwaxed, если в таблице нет отдельной цены Unwaxed (но есть сильный waxed-потолок)
+    eff_unw = unw_mid
+    unw_estimated = False
+    if eff_unw <= 0.0 and target_mid >= 15.0:
+        eff_unw = min(1.5, target_mid * 0.012) * ({0: 0.3, 1: 0.35, 2: 0.45, 3: 0.6, 4: 0.8, 5: 1.0}.get(pot, 0.6))
+        unw_estimated = True
 
-    # 2) Вероятностный EV переброса оставшихся слотов Swirled Wax'ами (учитываем цену Swirled и маржу покупателя)
-    swirl_ev = max(0.0, (p_hit_rem * target_mid * 0.58) - (rem * swirl_cost * 0.45)) if target_mid > 0 else 0.0
+    # Себестоимость крафта с нуля (Replacement Cost)
+    if caustics == 1:
+        craft_cost = 4.0 * eff_unw + 4.0 * caustic_cost
+        slot_frac = {4: 1.00, 3: 0.74, 2: 0.48, 1: 0.25}.get(rem, 0.25)
+        surv_odds_txt = "25%"
+    elif caustics == 2:
+        craft_cost = 16.0 * eff_unw + 20.0 * caustic_cost
+        slot_frac = {3: 0.52, 2: 0.34, 1: 0.18}.get(rem, 0.18)
+        surv_odds_txt = "6.25%"
+    else:
+        craft_cost = 64.0 * eff_unw + 84.0 * caustic_cost
+        slot_frac = {2: 0.24, 1: 0.12}.get(rem, 0.12)
+        surv_odds_txt = "1.56%"
+
+    # Фактор спроса: есть ли смысл крутить Swirled на этом предмете (по потолку из Tabby V)
+    if target_mid >= 100.0:
+        upside = 1.00
+    elif target_mid >= 25.0 or (unw_mid >= 2.0 and target_mid < unw_mid * 2.0):
+        upside = 0.85
+    elif target_mid >= 8.0:
+        upside = 0.62
+    else:
+        upside = 0.22
 
     # Сценарий А: целевой стат/способность ЕЩЁ НЕ выпали (как Smiley 1/5 Caustic без Honey Mark!)
-    if missing_req or (target_mid > 0 and stat_mid < target_mid * 0.35):
-        if surv_val > 0 and swirl_ev > 0:
-            est_mid = 0.52 * surv_val + 0.48 * swirl_ev
-        else:
-            est_mid = max(surv_val, swirl_ev)
+    if missing_req or (target_mid > 0 and stat_mid < target_mid * 0.35) or stat_mid < 0.5:
+        est_mid = craft_cost * pot_frac * slot_frac * upside
+        # Жёсткие рыночные потолки: никогда не дороже крафта с нуля и не выше 45% от лучшего waxed-ролла (если он не TBD)
+        if craft_cost > 0:
+            est_mid = min(est_mid, craft_cost * 0.92)
+        if target_hi is not None and target_hi >= max(8.0, unw_mid * 3.0):
+            est_mid = min(est_mid, target_hi * 0.45)
         est_mid = max(est_mid, floor_val)
-        if target_hi is not None and target_hi > 0:
-            est_mid = min(est_mid, target_hi * 0.80)
-        # Если предмет копеечный и EV < 0.25 знака — не раздуваем цену
-        if est_mid < 0.25:
+        if est_mid < 0.35 or (stat_mid >= 0.5 and est_mid <= stat_mid * 1.05):
             return None
-        ev_lo = round(max(floor_val, est_mid * 0.85), 2)
-        ev_hi = round(max(ev_lo, est_mid * 1.18), 2)
+
+        dec = 1 if est_mid >= 3.0 else 2
+        ev_lo = round(max(floor_val, est_mid * 0.76), dec)
+        cap_hi = craft_cost * 0.95 if craft_cost > floor_val else est_mid * 1.21
+        if target_hi is not None and target_hi >= max(8.0, unw_mid * 3.0):
+            cap_hi = min(cap_hi, target_hi * 0.55)
+        ev_hi = round(max(ev_lo, min(cap_hi, est_mid * 1.21)), dec)
+        # Красиво округляем крупные вилки (напр. 5.0-8.0 -> 5-8)
+        if ev_lo >= 4.5 and abs(ev_lo - round(ev_lo)) <= 0.15:
+            ev_lo = float(round(ev_lo))
+        if ev_hi >= 4.5 and abs(ev_hi - round(ev_hi)) <= 0.15:
+            ev_hi = float(round(ev_hi))
+
+        bar_pct = int(round(max(12, min(95, (rem / 4.0) * pot_frac * 125))))
+        cc_txt = f"~{fmt_num(round(craft_cost, 1))}s" if craft_cost > 0 else "—"
+        base_note = (
+            f"4× Unwaxed {fmt_num(unw_mid)}s" if (caustics == 1 and not unw_estimated and unw_mid > 0)
+            else (f"16× Unwaxed {fmt_num(unw_mid)}s" if (caustics == 2 and not unw_estimated and unw_mid > 0) else "est. base")
+        )
         if CURRENT_LANG == "en":
             badge = f"🟣 {caustics}/{used} Caustic Gamble • {rem} slots left"
-            t_txt = f" • Top roll ~{fmt_num(target_mid)}s" if target_mid > 0 else ""
             detail = (
-                f"Survived 25% Caustic ({upgrade_pts} upg pts locked) • "
-                f"{pot}★ Swirl odds: ~{hit_pct}% across {rem} slots{t_txt}"
+                f"Survived {surv_odds_txt} Caustic ({upgrade_pts} upg pts) • "
+                f"Craft cost {cc_txt} ({base_note}) • {rem} open slots for Swirl"
             )
         else:
             badge = f"🟣 {caustics}/{used} Caustic (шанс) • осталось {rem} сл."
-            t_txt = f" • Топ-ролл ~{fmt_num(target_mid)} зн." if target_mid > 0 else ""
             detail = (
-                f"Выжил 25% Caustic ({upgrade_pts} очк. апгрейда) • "
-                f"Шанс {pot}★ за {rem} Swirl: ~{hit_pct}%{t_txt}"
+                f"Выжил {surv_odds_txt} Caustic ({upgrade_pts} очк.) • "
+                f"Себестоимость {cc_txt} ({base_note}) • {rem} сл. под Swirl"
             )
         return {
             "is_caustic": True,
@@ -4060,7 +4092,8 @@ def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp
             "used": used,
             "rem": rem,
             "upgrade_pts": upgrade_pts,
-            "hit_pct": hit_pct,
+            "hit_pct": bar_pct,
+            "craft_cost": round(craft_cost, 2),
             "ev_lo": ev_lo,
             "ev_hi": ev_hi,
             "ev_str": fmt_signs(ev_lo, ev_hi),
@@ -4070,9 +4103,9 @@ def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp
 
     # Сценарий Б: уже выпал сильный стат/способность + ещё остались свободные слоты после Caustic (премиум сверху!)
     if stat_lo is not None and stat_mid >= 0.5:
-        bonus_mult = 1.0 + (0.08 * rem * pot_scale)
-        ev_lo = round(stat_lo * (1.0 + 0.05 * rem), 2)
-        ev_hi = round((stat_hi if stat_hi is not None else stat_lo) * bonus_mult, 2)
+        bonus_mult = 1.0 + (0.06 * rem * (0.6 + 0.4 * pot_frac))
+        ev_lo = round(stat_lo * (1.0 + 0.03 * rem), 1 if stat_lo >= 5 else 2)
+        ev_hi = round((stat_hi if stat_hi is not None else stat_lo) * bonus_mult, 1 if stat_lo >= 5 else 2)
         if CURRENT_LANG == "en":
             badge = f"🟣 {caustics}/{used} Caustic + {rem} open slots ↑"
             detail = f"Strong roll already landed with {rem} free slots left to stack more stats ({pot}★)"
@@ -4085,7 +4118,7 @@ def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp
             "used": used,
             "rem": rem,
             "upgrade_pts": upgrade_pts,
-            "hit_pct": hit_pct,
+            "hit_pct": min(95, 55 + rem * 10),
             "ev_lo": ev_lo,
             "ev_hi": ev_hi,
             "ev_str": fmt_signs(ev_lo, ev_hi),
@@ -4104,9 +4137,20 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     unw_stat_lbl = ""
 
     if unw_matrix and unw_matrix.get("stats"):
-        s_idx = max(0, min(unw_stat_idx, len(unw_matrix["stats"]) - 1))
-        unw_stat_lbl = expand_stat_readable(unw_matrix["stats"][s_idx])
-        unw_entry = unw_matrix["prices"].get((pot, s_idx))
+        if wax_mode == "unwaxed":
+            s_idx = max(0, min(unw_stat_idx, len(unw_matrix["stats"]) - 1))
+            unw_stat_lbl = expand_stat_readable(unw_matrix["stats"][s_idx])
+            unw_entry = unw_matrix["prices"].get((pot, s_idx))
+        else:
+            # В режиме waxed/partial (где селектор базового unwaxed-стата скрыт) берём минимальную базовую цену
+            # для этого pot, чтобы например обычный Pinecone не брал цену godroll 15/10/AR (100-105s) как базу.
+            pot_entries = [
+                (v[1], v) for (p_k, _si), v in unw_matrix["prices"].items()
+                if p_k == pot and v and v[1] is not None
+            ]
+            if pot_entries:
+                pot_entries.sort(key=lambda x: x[0])
+                unw_entry = pot_entries[0][1]
     if unw_entry is None:
         unw_entry = unw_map.get(pot)
 
@@ -4182,14 +4226,14 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         subtables = item.get("subtables", [])
         if subtables and 0 <= sub_idx < len(subtables):
             sub = subtables[sub_idx]
-            if sub["title"] not in ("Основная", "Capacity", "CRAH") and not sub["title"].startswith("Pinecone"):
+            if sub["title"] not in ("Main", "Основная", "Capacity", "CRAH") and not sub["title"].startswith("Pinecone"):
                 readable_parts.append(sub["title"])
             if 0 <= row_idx < len(sub["rows"]):
                 r_lbl, vals = sub["rows"][row_idx]
                 c_lbl = sub["cols"][col_idx] if 0 <= col_idx < len(sub["cols"]) else ""
                 raw_cell = vals[col_idx] if 0 <= col_idx < len(vals) else "TBD"
                 for part in (expand_stat_readable(c_lbl), expand_stat_readable(r_lbl)):
-                    if part and part not in ("Базовая цена", "Цена", "Любые статы", "Базовый", "Rose Headband"):
+                    if part and part not in ("Базовая цена", "Base value", "Цена", "Value", "Любые статы", "Any stats", "Базовый", "Rose Headband"):
                         readable_parts.append(part)
                 stat_raw, stat_lo, stat_hi, _, _ = parse_price_info(raw_cell)
 
@@ -8026,7 +8070,7 @@ class BSSValueInspectorApp:
             wax_desc = "0/5 Unwaxed" if used == 0 else (f"{used}/5 ({c_cnt} Caustic)" if c_cnt else f"{used}/5 Waxed")
             line = f"{it['name']} • {self.bq_pot}★ • {wax_desc} • Est: {ev['trade_disp']}"
             if ev.get("wax_ev"):
-                line += f" ({ev['wax_ev']['hit_pct']}% Swirl odds, {ev['wax_ev']['rem']} slots left)"
+                line += f" ({ev['wax_ev']['rem']} open slots)"
         else:
             line = f"{it['name']} • Est: {ev['trade_disp']}"
         try:
@@ -10313,7 +10357,7 @@ class BSSPhoenixCTkApp:
             wd = "0/5 Unwaxed" if self.bq_waxes_num == 0 else (f"{self.bq_waxes_num}/5 ({c_cnt} Caustic)" if c_cnt else f"{self.bq_waxes_num}/5 Waxed")
             line = f"{it['name']} • {self.bq_pot}★ • {wd} • Est: {ev['trade_disp']}"
             if ev.get("wax_ev"):
-                line += f" ({ev['wax_ev']['hit_pct']}% Swirl odds, {ev['wax_ev']['rem']} slots left)"
+                line += f" ({ev['wax_ev']['rem']} open slots)"
         else:
             line = f"{it['name']} • Est: {ev['trade_disp']}"
         if self._copy_text(line):

@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.0",
+  "app_version": "1.1",
   "launcher_version": "4.1",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-14T15:44:48Z",
+  "released_at": "2026-12-14T17:14:19Z",
   "changelog": [
-    "Includes 0-5 star detection, per-slot Wax + 1/5 Caustic Gamble EV calculator, Live Market Watch, and EN/RU toggle"
+    "Instant 500 KB core auto-update for v1.0 users (no full .exe re-download needed)"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "ee137c3b1e5c5c9622c9e84cbcf5353547f24bf77ed98b5ae8562b18ac578e38",
-    "size": 525661,
+    "sha256": "5ec98cabf40fd04a27e236c884037192fd5b21fe056e0782cf012a9214cef476",
+    "size": 527607,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "786536ca008a07519d71280a6687ad717c0b30289fe89b208a802005fe19b6fe",
-    "size": 21227884,
+    "sha256": "ee1e870502d31e9cd5d1c8672f25b37843cd8d5ade7059676a07f6c6b266c909",
+    "size": 21229573,
     "url": ""
   }
 }
