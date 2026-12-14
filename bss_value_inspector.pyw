@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.1"
+APP_VERSION = "1.2"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -2792,6 +2792,64 @@ def _download_and_stage_exe(exe_urls, cur_version, staging_dir, expected_sha256=
         except Exception:
             continue
     return None, False
+
+
+def check_update_available(cfg, cur_version, cur_launcher_ver, bad_versions=None):
+    """
+    ТОЛЬКО проверяет manifest.json (~1 КБ), НИЧЕГО не скачивает и НЕ меняет на диске!
+    Если пользователь не нажал кнопку «Update», при закрытии и повторном запуске останется
+    текущая версия и снова покажется плашка о доступном обновлении.
+    """
+    bad_set = {str(v).strip() for v in (bad_versions or []) if v}
+    repo = cfg.get("github_repo", "")
+    release_page = f"https://github.com/{repo}/releases/latest" if repo else ""
+    if repo or cfg.get("manifest_url"):
+        manifest, src_label = fetch_remote_manifest(cfg, cur_version)
+        if manifest:
+            remote_ver = str(manifest.get("app_version") or "").strip()
+            remote_lver = str(manifest.get("launcher_version") or "").strip()
+            min_lver = str(manifest.get("min_launcher_version") or "").strip()
+            changelog = _parse_changelog(manifest.get("changelog"))
+            rel_url = str(manifest.get("release_url") or release_page).strip()
+            exe_info = manifest.get("exe") if isinstance(manifest.get("exe"), dict) else {}
+            exe_urls = bool(str(exe_info.get("url") or "").startswith("https://") or repo)
+
+            need_exe_mandatory = bool(min_lver and is_newer_version(min_lver, cur_launcher_ver))
+            need_exe_optional = bool(remote_lver and is_newer_version(remote_lver, cur_launcher_ver) and exe_urls)
+            if IS_FROZEN and (need_exe_mandatory or need_exe_optional):
+                target_tag = remote_ver or remote_lver
+                if target_tag not in bad_set:
+                    writable = _dir_is_writable(os.path.dirname(os.path.abspath(sys.executable)))
+                    return {
+                        "kind": "available",
+                        "update_type": "exe" if writable else "exe_manual",
+                        "version": remote_ver or cur_version,
+                        "launcher_version": remote_lver or min_lver,
+                        "source": src_label,
+                        "changelog": changelog,
+                        "release_url": rel_url,
+                    }
+
+            if remote_ver and is_newer_app_version(remote_ver, cur_version) and (remote_ver not in bad_set):
+                return {
+                    "kind": "available",
+                    "update_type": "core",
+                    "version": remote_ver,
+                    "launcher_version": cur_launcher_ver,
+                    "source": src_label,
+                    "changelog": changelog,
+                    "release_url": rel_url,
+                }
+
+            return {
+                "kind": "up_to_date",
+                "version": cur_version,
+                "remote_version": remote_ver or cur_version,
+                "source": src_label,
+                "changelog": changelog,
+                "release_url": rel_url,
+            }
+    return {"kind": "error", "source": "GitHub unreachable"}
 
 
 def check_and_stage_update(cfg, cur_version, cur_launcher_ver, core_path, backup_path,
@@ -9205,6 +9263,11 @@ class BSSPhoenixCTkApp:
                 ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)
             except Exception:
                 pass
+        try:
+            if self.settings_win and self.settings_win.winfo_exists():
+                self.settings_win.destroy()
+        except Exception:
+            pass
         rel = globals().get("BSS_RELEASE_MUTEX")
         if callable(rel):
             try:
@@ -9297,7 +9360,7 @@ class BSSPhoenixCTkApp:
         elif IS_FROZEN and is_running_from_install_dir():
             register_windows_uninstall(os.path.abspath(sys.executable))
 
-        # 2. Auto-Update Countdown Banner
+        # 2. Manual-Only Update Banner (никогда не обновляет и не перезапускает без клика пользователя!)
         self.update_banner = ctk.CTkFrame(self.main_shell, fg_color=P["GREEN_BG"], corner_radius=0, height=34)
         self.update_msg_var = tk.StringVar(value="")
         ctk.CTkLabel(
@@ -9305,20 +9368,21 @@ class BSSPhoenixCTkApp:
             text_color="#dcfce7", font=(FONT, 11, "bold"),
         ).pack(side="left", padx=12, pady=5)
         ctk.CTkButton(
-            self.update_banner, text=tr("upd_later"), width=64, height=24, corner_radius=7,
+            self.update_banner, text="Later" if en else "Позже", width=56, height=24, corner_radius=7,
             fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 11, "bold"),
             command=self._defer_update,
         ).pack(side="right", padx=(3, 8), pady=5)
         ctk.CTkButton(
-            self.update_banner, text=tr("upd_details"), width=64, height=24, corner_radius=7,
+            self.update_banner, text="What's new" if en else "Что нового", width=84, height=24, corner_radius=7,
             fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"),
             command=self._pause_upd_open_details,
         ).pack(side="right", padx=3, pady=5)
-        ctk.CTkButton(
-            self.update_banner, text=tr("upd_now"), width=62, height=24, corner_radius=7,
+        self.btn_upd_now = ctk.CTkButton(
+            self.update_banner, text="Update" if en else "Обновить", width=72, height=24, corner_radius=7,
             fg_color=P["GREEN"], hover_color="#1d8f4d", text_color="#fff", font=(FONT, 11, "bold"),
-            command=self._restart_now_for_update,
-        ).pack(side="right", padx=3, pady=5)
+            command=self._start_download_and_install_update,
+        )
+        self.btn_upd_now.pack(side="right", padx=3, pady=5)
 
         # 3. Bottom Status Bar
         self.status_bar = ctk.CTkFrame(self.main_shell, fg_color=P["RAIL"], corner_radius=0, height=26)
@@ -9400,12 +9464,11 @@ class BSSPhoenixCTkApp:
         cmd = ctk.CTkFrame(wrap, fg_color=P["BG"], corner_radius=0)
         cmd.pack(fill="x", padx=12, pady=(10, 6))
 
-        self.search_var = tk.StringVar()
         self.search_entry = ctk.CTkEntry(
-            cmd, textvariable=self.search_var, height=34, corner_radius=9,
+            cmd, height=34, corner_radius=9,
             fg_color=P["SIDEBAR"], border_color=P["BORDER"], border_width=1,
             text_color=P["TEXT"], placeholder_text_color=P["MUTED"],
-            placeholder_text="Search sticker, beequip, voucher…" if en else "Поиск стикера, биквипа, ваучера…",
+            placeholder_text="Search items (Smiley, Cub, Voucher)…" if en else "Поиск предметов (Smiley, Cub, Ваучер)…",
             font=(FONT, 12),
         )
         self.search_entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
@@ -9414,15 +9477,15 @@ class BSSPhoenixCTkApp:
         self.search_entry.bind("<Escape>", lambda _e: self._hide_suggest())
 
         self.btn_snip = ctk.CTkButton(
-            cmd, text=f"✂ Snip ({snip_lbl})" if en else f"✂ Рамка ({snip_lbl})",
-            height=34, width=112, corner_radius=9,
+            cmd, text=f"Scan Area ({snip_lbl})" if en else f"Выделить ({snip_lbl})",
+            height=34, width=132, corner_radius=9,
             fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], text_color="#fff", font=(FONT, 12, "bold"),
             command=self.start_snip_scan,
         )
         self.btn_snip.pack(side="left", padx=(0, 5))
 
         self.btn_scan = ctk.CTkButton(
-            cmd, text="⚡ Scan" if en else "⚡ Скан", height=34, width=68, corner_radius=9,
+            cmd, text="⚡ Quick Scan" if en else "⚡ Скан", height=34, width=92, corner_radius=9,
             fg_color=P["GOLD"], hover_color="#e0a62e", text_color="#111214", font=(FONT, 12, "bold"),
             command=lambda: self.trigger_scan("Scan"),
         )
@@ -9476,20 +9539,20 @@ class BSSPhoenixCTkApp:
             text_color=P["TEXT"], font=(FONT, 16, "bold"), anchor="w",
         ).pack(fill="x")
         ctk.CTkLabel(
-            wt, text="Works in Roblox, Discord & BSSTRADES — zero lag (~50 MB RAM)" if en else "Работает в Roblox, Discord и BSSTRADES — ~50 МБ RAM",
+            wt, text="Check Beequip, Sticker & Cub values from Roblox or Discord" if en else "Узнай цены биквипов, стикеров и кубов из Roblox или Discord",
             text_color=P["MUTED"], font=(FONT, 11), anchor="w",
         ).pack(fill="x")
 
         tiles = ctk.CTkFrame(self.welcome_card, fg_color="transparent")
         tiles.pack(fill="x", padx=14, pady=(0, 10))
-        for ci, (ico, ttl, sub, fn) in enumerate([
-            ("✂️", f"Snip ({snip_lbl})" if en else f"Рамка ({snip_lbl})", "Drag any card" if en else "Обведи карточку", self.start_snip_scan),
-            ("📋", "Paste (Ctrl+V)" if en else "Вставить (Ctrl+V)", "Image or text" if en else "Скрин или текст", self._on_ctrl_v),
-            ("🔍", "Search" if en else "Поиск", "Type item name" if en else "Введи название", lambda: self.search_entry.focus_set()),
+        for ci, (ttl, sub, fn) in enumerate([
+            (f"Scan Area ({snip_lbl})" if en else f"Выделить ({snip_lbl})", "Highlight any item on screen" if en else "Выдели предмет на экране", self.start_snip_scan),
+            ("Paste (Ctrl+V)" if en else "Вставить (Ctrl+V)", "Paste screenshot or text" if en else "Вставь скрин или текст", self._on_ctrl_v),
+            ("Search" if en else "Поиск", "Type any item name above" if en else "Введи название выше", lambda: self.search_entry.focus_set()),
         ]):
             tiles.grid_columnconfigure(ci, weight=1, uniform="ob")
             tcard = ctk.CTkButton(
-                tiles, text=f"{ico}  {ttl}\n{sub}", height=60, corner_radius=10,
+                tiles, text=f"{ttl}\n{sub}", height=60, corner_radius=10,
                 fg_color=P["SIDEBAR"], hover_color=P["HOVER"], border_width=1, border_color=P["BORDER"],
                 text_color=P["TEXT"], font=(FONT, 11, "bold"), command=fn,
             )
@@ -9808,7 +9871,8 @@ class BSSPhoenixCTkApp:
         ctk.CTkLabel(left, textvariable=self.mini_sub_var, text_color=P["MUTED"], font=(FONT, 10), anchor="w").pack(fill="x")
         self.mini_price_var = tk.StringVar(value="—")
         ctk.CTkLabel(self.mini_shell, textvariable=self.mini_price_var, text_color=P["GOLD"], font=(FONT, 14, "bold")).pack(side="left", padx=8)
-        self.btn_mini_snip = ctk.CTkButton(self.mini_shell, text=f"✂ {snip_lbl}", width=74, height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=self.start_snip_scan)
+        en = (CURRENT_LANG == "en")
+        self.btn_mini_snip = ctk.CTkButton(self.mini_shell, text=f"Scan {snip_lbl}" if en else f"Скан {snip_lbl}", width=86, height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=self.start_snip_scan)
         self.btn_mini_snip.pack(side="left", padx=(0, 5))
         ctk.CTkButton(self.mini_shell, text="↗", width=32, height=30, corner_radius=8, fg_color=P["CARD"], hover_color=P["HOVER"], font=(FONT, 13, "bold"), command=lambda: self.toggle_mini_mode(False)).pack(side="left", padx=(0, 8))
 
@@ -9913,11 +9977,11 @@ class BSSPhoenixCTkApp:
             ).pack(side="left", padx=(0, 5))
 
     def _on_search_change(self, _e=None):
-        q = self.search_var.get().strip()
+        q = self.search_entry.get().strip()
         if not q:
             self._hide_suggest()
             return
-        res = self.db.search(q, limit=8)
+        res = self.db.search_list(q, limit=8)
         self.suggest_items = res
         if not res:
             self._hide_suggest()
@@ -9941,7 +10005,8 @@ class BSSPhoenixCTkApp:
         x = self.search_entry.winfo_rootx() - self.root.winfo_rootx()
         y = self.search_entry.winfo_rooty() - self.root.winfo_rooty() + self.search_entry.winfo_height() + 4
         w = max(280, self.search_entry.winfo_width())
-        self.suggest_frame.place(x=x, y=y, width=w)
+        self.suggest_frame.configure(width=w)
+        self.suggest_frame.place(x=x, y=y)
         self.suggest_frame.lift()
 
     def _on_search_enter(self, _e=None):
@@ -9950,7 +10015,7 @@ class BSSPhoenixCTkApp:
 
     def _pick_suggest(self, item):
         self._hide_suggest()
-        self.search_var.set("")
+        self.search_entry.delete(0, "end")
         self.show_item(item, source="Search")
 
     def _hide_suggest(self):
@@ -10655,15 +10720,15 @@ class BSSPhoenixCTkApp:
         ctk.CTkLabel(t_upd, textvariable=self.modal_upd_state, text_color=P["CYAN"], font=(FONT, 11, "bold"), anchor="w", wraplength=420).pack(fill="x", pady=(0, 4))
         self.modal_upd_box = ctk.CTkTextbox(t_upd, height=130, fg_color=P["SIDEBAR"], text_color=P["TEXT"], font=(FONT, 11), corner_radius=8)
         self.modal_upd_box.pack(fill="x", pady=(0, 8))
-        self._refresh_upd_modal(self.pending_update_info)
 
         ub = ctk.CTkFrame(t_upd, fg_color="transparent")
         ub.pack(fill="x")
         self.btn_m_chk = ctk.CTkButton(ub, text=tr("upd_check_btn"), width=106, height=30, corner_radius=8, fg_color=P["BLURPLE"], command=lambda: self._start_app_update_check(manual=True))
         self.btn_m_chk.pack(side="left", padx=(0, 6))
-        self.btn_m_inst = ctk.CTkButton(ub, text=tr("upd_apply_btn"), width=116, height=30, corner_radius=8, fg_color=P["GREEN"], command=self._restart_now_for_update)
+        self.btn_m_inst = ctk.CTkButton(ub, text="Update" if en else "Обновить", width=116, height=30, corner_radius=8, fg_color=P["GREEN"], command=self._start_download_and_install_update)
         if self.pending_update_info:
             self.btn_m_inst.pack(side="left", padx=(0, 6))
+        self._refresh_upd_modal(self.pending_update_info)
         if can_rollback_core():
             ctk.CTkButton(ub, text="Rollback", width=76, height=30, corner_radius=8, fg_color=P["CARD_ALT"], text_color=P["GOLD"], command=self._do_rollback).pack(side="left", padx=(0, 6))
         if os.path.isfile(CRASH_LOG_PATH):
@@ -10673,7 +10738,7 @@ class BSSPhoenixCTkApp:
 
         # Tab 3: Quick Guide
         for ttl, desc, col in [
-            ("1. ✂ Snip Any Card (Alt+Q)", "Works in Roblox & Discord. Reads stats, 0–5★ potential, and detects Caustic / Hard / Soft / Swirled waxes.", P["GOLD"]),
+            ("1. Scan Area (Alt+Q)", "Highlight any item card in Roblox or Discord. Reads stats, 0–5★ potential, and detects Caustic / Hard / Soft / Swirled waxes.", P["GOLD"]),
             ("2. 🟣 1/5 Caustic Gamble EV", "Surviving 1 Caustic Wax (25% chance) with 4 open slots adds Swirled Wax re-roll value. Click any slot to test!", P["PURPLE"]),
             ("3. 📈 Live Market Prices", "Syncs prices_live.json from GitHub every 20 min alongside the Value Sheet. Check Market Watch for price moves.", P["CYAN"]),
             ("4. 📋 Paste & Copy", "Press Ctrl+V to scan copied images or Discord text. Click '📋 Copy' to share clean formatted values.", P["GREEN"]),
@@ -10713,8 +10778,8 @@ class BSSPhoenixCTkApp:
         self.settings["scan_hotkey"] = new_scan
         save_settings(self.settings)
         en = (CURRENT_LANG == "en")
-        self.btn_snip.configure(text=f"✂ Snip ({new_snip['label']})" if en else f"✂ Рамка ({new_snip['label']})")
-        self.btn_mini_snip.configure(text=f"✂ {new_snip['label']}")
+        self.btn_snip.configure(text=f"Scan Area ({new_snip['label']})" if en else f"Выделить ({new_snip['label']})")
+        self.btn_mini_snip.configure(text=f"Scan {new_snip['label']}" if en else f"Скан {new_snip['label']}")
         if self._hk_thread_id:
             try:
                 ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)
@@ -10760,24 +10825,32 @@ class BSSPhoenixCTkApp:
     def _refresh_upd_modal(self, info):
         if not (self.settings_win and self.settings_win.winfo_exists()):
             return
+        en = (CURRENT_LANG == "en")
         self.modal_upd_box.configure(state="normal")
         self.modal_upd_box.delete("1.0", "end")
-        if info and info.get("kind") in ("core", "exe", "exe_manual"):
-            sha = " • SHA-256 ✓" if info.get("sha256_verified") else ""
-            self.modal_upd_state.set(f"Update v{info.get('version')} ready ({info.get('source')}{sha})")
-            notes = "\n".join(f"✦ {x}" for x in (info.get("changelog") or [])) or "Ready to install."
+        if info and info.get("kind") in ("available", "core", "exe", "exe_manual"):
+            ver = info.get("version")
+            self.modal_upd_state.set(
+                f"Update available: v{APP_VERSION} → v{ver} ({info.get('source')})" if en
+                else f"Доступно обновление: v{APP_VERSION} → v{ver} ({info.get('source')})"
+            )
+            notes = "\n".join(f"✦ {x}" for x in (info.get("changelog") or [])) or ("Click 'Update' below to install." if en else "Нажмите «Обновить» ниже.")
             self.modal_upd_box.insert("1.0", notes)
             if not self.btn_m_inst.winfo_ismapped():
                 self.btn_m_inst.pack(side="left", padx=(0, 6))
         elif info and info.get("kind") == "up_to_date":
-            self.modal_upd_state.set(f"Up to date — v{APP_VERSION} ({info.get('source')})")
-            notes = "\n".join(f"✦ {x}" for x in (info.get("changelog") or [])) or "Latest version installed."
+            self.modal_upd_state.set(f"Up to date — v{APP_VERSION} ({info.get('source')})" if en else f"Установлена последняя версия v{APP_VERSION}")
+            notes = "\n".join(f"✦ {x}" for x in (info.get("changelog") or [])) or ("Latest version installed." if en else "У вас самая свежая версия.")
             self.modal_upd_box.insert("1.0", notes)
         elif info and info.get("kind") == "error":
-            self.modal_upd_state.set(f"Check failed: {info.get('source')}")
-            self.modal_upd_box.insert("1.0", "Check internet connection.")
+            self.modal_upd_state.set(f"Check failed: {info.get('source')}" if en else f"Ошибка проверки: {info.get('source')}")
+            self.modal_upd_box.insert("1.0", "Check internet connection." if en else "Проверьте подключение к интернету.")
         else:
-            self.modal_upd_box.insert("1.0", "Automatic checks run every 2 hours via GitHub (SHA-256) + Google Drive backup.")
+            self.modal_upd_box.insert(
+                "1.0",
+                "Updates are checked automatically, but only install when you click 'Update'." if en
+                else "Проверка обновлений идёт в фоне, но установка запускается только когда вы сами нажмёте «Обновить».",
+            )
         self.modal_upd_box.configure(state="disabled")
 
     def _do_rollback(self):
@@ -11177,12 +11250,13 @@ class BSSPhoenixCTkApp:
         def worker():
             res = None
             try:
-                res = check_and_stage_update(cfg, APP_VERSION, LAUNCHER_VERSION, CORE_PATH, BACKUP_PATH, STAGING_DIR, bad_versions=bad)
+                # ТОЛЬКО проверяем manifest.json (~1 КБ), ничего не скачиваем и не пишем на диск!
+                res = check_update_available(cfg, APP_VERSION, LAUNCHER_VERSION, bad_versions=bad)
             except Exception:
                 res = {"kind": "error", "source": "check failed"}
             finally:
                 self.update_check_busy = False
-            if res and res.get("kind") in ("core", "exe", "exe_manual"):
+            if res and res.get("kind") == "available":
                 self.ev_queue.put(("upd_ready", res))
             if manual:
                 self.ev_queue.put(("upd_manual", res or {"kind": "error", "source": "no response"}))
@@ -11194,50 +11268,87 @@ class BSSPhoenixCTkApp:
     def _on_upd_ready(self, info):
         self.pending_update_info = info
         self.update_dismissed = False
-        self.btn_ver_pill.configure(text=f"⬆ v{info.get('version')}", fg_color=self.P["GREEN_BG"], text_color="#4ade80")
-        if info.get("kind") == "exe_manual":
-            self.update_msg_var.set(f"New .exe v{info.get('version')} available — click Details")
-            self._show_update_banner()
-            return
-        self.update_countdown = 5
+        ver = info.get("version") or ""
+        self.btn_ver_pill.configure(text=f"⬆ v{ver}", fg_color=self.P["GREEN_BG"], text_color="#4ade80")
+        en = (CURRENT_LANG == "en")
+        self.update_msg_var.set(
+            f"Update available: v{APP_VERSION} → v{ver}" if en
+            else f"Доступно обновление: v{APP_VERSION} → v{ver}"
+        )
+        # Показываем плашку и ЖДЁМ клика пользователя — никакого авто-рестарта!
         self._show_update_banner()
-        self._tick_upd()
 
     def _show_update_banner(self):
         if not self.update_banner.winfo_ismapped():
             self.update_banner.pack(side="top", fill="x", before=self.status_bar)
 
-    def _tick_upd(self):
-        if self.update_dismissed or not self.pending_update_info:
-            return
-        if self.update_countdown <= 0:
-            modal_open = bool(self.settings_win and self.settings_win.winfo_exists())
-            if self.snip_active or self.ocr_busy or modal_open:
-                self.update_timer_id = self.root.after(1000, self._tick_upd)
-                return
-            self._restart_now_for_update()
-            return
-        tag = ".exe " if self.pending_update_info.get("kind") == "exe" else ""
-        self.update_msg_var.set(f"Update {tag}v{self.pending_update_info.get('version')} ready — restarting in {self.update_countdown}s…")
-        self.update_countdown -= 1
-        self.update_timer_id = self.root.after(1000, self._tick_upd)
-
     def _pause_upd_open_details(self):
-        if self.update_timer_id:
-            try:
-                self.root.after_cancel(self.update_timer_id)
-            except Exception:
-                pass
         self.open_settings_modal("updates")
 
     def _defer_update(self):
         self.update_dismissed = True
-        if self.update_timer_id:
+        self.update_banner.pack_forget()
+
+    def _start_download_and_install_update(self):
+        """Вызывается ТОЛЬКО когда пользователь сам нажал кнопку «Update»."""
+        if getattr(self, "_update_downloading", False):
+            return
+        info = self.pending_update_info or {}
+        if info.get("update_type") == "exe_manual" or info.get("kind") == "exe_manual":
+            if info.get("release_url"):
+                webbrowser.open(info["release_url"])
+            return
+        self._update_downloading = True
+        ver = info.get("version") or ""
+        en = (CURRENT_LANG == "en")
+        self.update_msg_var.set(f"Downloading v{ver}…" if en else f"Скачиваю v{ver}…")
+        try:
+            self.btn_upd_now.configure(state="disabled", text="…" if en else "…")
+        except Exception:
+            pass
+        if self.settings_win and self.settings_win.winfo_exists():
             try:
-                self.root.after_cancel(self.update_timer_id)
+                self.btn_m_inst.configure(state="disabled", text="Downloading…" if en else "Скачиваю…")
             except Exception:
                 pass
-        self.update_banner.pack_forget()
+
+        cfg = dict(self.update_cfg)
+        bad = list(load_update_meta().get("bad_versions", []))
+
+        def worker():
+            try:
+                res = check_and_stage_update(cfg, APP_VERSION, LAUNCHER_VERSION, CORE_PATH, BACKUP_PATH, STAGING_DIR, bad_versions=bad)
+            except Exception as err:
+                res = {"kind": "error", "source": str(err)}
+            self.ev_queue.put(("upd_apply_done", res))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_upd_apply_done(self, res):
+        self._update_downloading = False
+        en = (CURRENT_LANG == "en")
+        if res and res.get("kind") in ("core", "exe"):
+            self.pending_update_info = res
+            self._restart_now_for_update()
+            return
+        if res and res.get("kind") == "exe_manual" and res.get("release_url"):
+            webbrowser.open(res["release_url"])
+        # Если не удалось — возвращаем кнопку Update в рабочее состояние
+        ver = (self.pending_update_info or {}).get("version", "")
+        self.update_msg_var.set(
+            f"Update available: v{APP_VERSION} → v{ver}" if en
+            else f"Доступно обновление: v{APP_VERSION} → v{ver}"
+        )
+        try:
+            self.btn_upd_now.configure(state="normal", text="Update" if en else "Обновить")
+        except Exception:
+            pass
+        if self.settings_win and self.settings_win.winfo_exists():
+            try:
+                self.btn_m_inst.configure(state="normal", text="Update" if en else "Обновить")
+            except Exception:
+                pass
+        self._set_status("Update download failed — try again" if en else "Не удалось скачать обновление")
 
     def _restart_now_for_update(self):
         info = self.pending_update_info or {}
@@ -11256,13 +11367,13 @@ class BSSPhoenixCTkApp:
         self._on_close()
 
     def _set_status(self, extra=""):
-        parts = [f"DB: {len(self.db.items)}"]
-        if self.icon_matcher.sigs:
-            parts.append(f"Icons: {len(self.icon_matcher.sigs)}")
+        en = (CURRENT_LANG == "en")
+        parts = [f"{len(self.db.items)} items" if en else f"{len(self.db.items)} предметов"]
         lv = get_live_override_count()
         if lv:
             parts.append(f"Live: {lv}")
-        parts.append(f"{self.ocr_mode_name} • {self.settings['snip_hotkey']['label']}")
+        hk = self.settings["snip_hotkey"]["label"]
+        parts.append(f"Hotkey: {hk}" if en else f"Клавиша: {hk}")
         if extra:
             parts.append(extra)
         self.status_var.set("  •  ".join(parts))
@@ -11313,6 +11424,8 @@ class BSSPhoenixCTkApp:
                     self._on_upd_ready(payload)
                 elif kind == "upd_manual":
                     self._refresh_upd_modal(payload)
+                elif kind == "upd_apply_done":
+                    self._on_upd_apply_done(payload)
                 elif kind == "ocr_match":
                     it, src, bq, co, cands = payload
                     self.switch_tab("inspector")

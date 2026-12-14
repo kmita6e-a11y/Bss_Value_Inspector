@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.1",
+  "app_version": "1.2",
   "launcher_version": "4.1",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-14T17:14:19Z",
+  "released_at": "2026-12-14T17:28:24Z",
   "changelog": [
-    "Instant 500 KB core auto-update for v1.0 users (no full .exe re-download needed)"
+    "Guaranteed full exit when clicking X (zero leftover processes in Task Manager)"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "5ec98cabf40fd04a27e236c884037192fd5b21fe056e0782cf012a9214cef476",
-    "size": 527607,
+    "sha256": "7e08af5cdf268789fc6fc02ff3098de3eb9c8708b777158f4612e87fa3337691",
+    "size": 534316,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "ee1e870502d31e9cd5d1c8672f25b37843cd8d5ade7059676a07f6c6b266c909",
-    "size": 21229573,
+    "sha256": "499f7b2485eabf1a678a82c7fb2896909d4a19e514c2b801e04154a6cfa6e437",
+    "size": 21229946,
     "url": ""
   }
 }
