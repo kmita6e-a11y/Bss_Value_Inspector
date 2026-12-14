@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BSS Value Inspector — Bee Swarm Simulator Value & Wax EV Tool</title>
+  <meta name="description" content="Instant Bee Swarm Simulator value checker with screen OCR, 5-star & Caustic Wax EV pricing, live market overrides, trade calculator, and automatic updates." />
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --bg-card: #131823;
+      --bg-card-alt: #1a2130;
+      --border: #263146;
+      --text: #eef3fb;
+      --muted: #93a1bc;
+      --gold: #f5c542;
+      --gold-hover: #ffd666;
+      --cyan: #38bdf8;
+      --purple: #c084fc;
+      --green: #34d399;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(900px 480px at 50% -10%, rgba(245, 197, 66, 0.14), transparent 60%),
+        radial-gradient(700px 420px at 85% 25%, rgba(192, 132, 252, 0.10), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 36px 20px 64px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 48px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800;
+      font-size: 1.15rem;
+      letter-spacing: 0.2px;
+    }
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #f5c542, #f59e0b);
+      color: #0b0e14;
+      display: grid;
+      place-items: center;
+      font-size: 1.25rem;
+      box-shadow: 0 6px 22px rgba(245, 197, 66, 0.28);
+    }
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.92rem;
+      margin-left: 18px;
+      transition: color 0.15s;
+    }
+    .nav-links a:hover { color: var(--text); }
+
+    .hero {
+      text-align: center;
+      padding: 18px 0 38px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.10);
+      border: 1px solid rgba(56, 189, 248, 0.30);
+      color: var(--cyan);
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+    .pill .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+    h1 {
+      font-size: clamp(2.1rem, 5vw, 3.2rem);
+      font-weight: 800;
+      line-height: 1.12;
+      margin-bottom: 16px;
+      letter-spacing: -0.02em;
+    }
+    h1 span {
+      background: linear-gradient(90deg, var(--gold), #ffdf80);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .subtitle {
+      max-width: 640px;
+      margin: 0 auto 28px;
+      color: var(--muted);
+      font-size: 1.08rem;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: linear-gradient(135deg, var(--gold), #f59e0b);
+      color: #0b0e14;
+      font-weight: 800;
+      font-size: 1.06rem;
+      padding: 15px 28px;
+      border-radius: 12px;
+      text-decoration: none;
+      box-shadow: 0 10px 30px rgba(245, 197, 66, 0.28);
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 36px rgba(245, 197, 66, 0.40);
+    }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-weight: 600;
+      font-size: 0.98rem;
+      padding: 15px 22px;
+      border-radius: 12px;
+      text-decoration: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .btn-secondary:hover {
+      border-color: var(--cyan);
+      background: var(--bg-card-alt);
+    }
+    .meta-note {
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin: 40px 0;
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .card-icon {
+      font-size: 1.45rem;
+      margin-bottom: 10px;
+    }
+    .card h3 {
+      font-size: 1.02rem;
+      margin-bottom: 6px;
+    }
+    .card p {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 18px;
+      margin-top: 10px;
+    }
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+    }
+    .panel h2 {
+      font-size: 1.15rem;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .steps {
+      list-style: none;
+      counter-reset: st;
+    }
+    .steps li {
+      counter-increment: st;
+      display: flex;
+      gap: 12px;
+      margin-bottom: 12px;
+      font-size: 0.94rem;
+      color: var(--text);
+    }
+    .steps li::before {
+      content: counter(st);
+      flex: 0 0 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: rgba(245, 197, 66, 0.14);
+      border: 1px solid rgba(245, 197, 66, 0.4);
+      color: var(--gold);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 0.85rem;
+    }
+    .callout {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+    .callout strong { color: var(--text); }
+    .changelog-list {
+      list-style: none;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+    .changelog-list li {
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    .changelog-list li:last-child { border-bottom: none; }
+    .changelog-list li::before {
+      content: "✦ ";
+      color: var(--purple);
+    }
+    footer {
+      text-align: center;
+      margin-top: 48px;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    footer a { color: var(--cyan); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="brand-icon">🐝</div>
+        <span>BSS Value Inspector</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases" target="_blank" rel="noopener">All Releases</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <div class="pill">
+        <span class="dot"></span>
+        <span id="ver-pill">Latest Release • Windows 10 / 11</span>
+      </div>
+      <h1>Instant <span>Bee Swarm Simulator</span><br />Value &amp; Wax EV Inspector</h1>
+      <p class="subtitle">
+        Snip any beequip, sticker, cub skin, or voucher right from Roblox or Discord.
+        Auto-detects 0–5★ potential, Caustic / Hard / Soft / Swirled waxes, live market prices, and trade verdicts.
+      </p>
+      <div class="cta-row">
+        <a class="btn-primary" href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases/latest/download/BSS_Value_Inspector.exe">
+          ⬇ Download for Windows (.exe)
+        </a>
+        <a class="btn-secondary" href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases/latest" target="_blank" rel="noopener">
+          View Release Notes
+        </a>
+      </div>
+      <div class="meta-note" id="meta-note">Single standalone .exe • No Python needed • Auto-updates itself</div>
+    </section>
+
+    <section id="features" class="grid">
+      <div class="card">
+        <div class="card-icon">✂️</div>
+        <h3>Instant Screen &amp; Discord Scan</h3>
+        <p>Press <strong>Alt+Q</strong> to snip any tooltip in Roblox or Discord (or paste with <strong>Ctrl+V</strong>). Works even on nameless cards using icon &amp; stat matching.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🟣</div>
+        <h3>5★ &amp; Caustic Wax EV Engine</h3>
+        <p>Detects 0–5★ potential and individual wax types. Calculates realistic gamble EV &amp; Swirled Wax re-roll odds for <strong>1/5 Caustic</strong> beequips with open slots.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">📈</div>
+        <h3>Live Market Overrides</h3>
+        <p>Combines the full community Value Sheet with fast GitHub live market updates, trend indicators, dynamic Turpentine cost, and instant <strong>Copy for Discord</strong>.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🤝</div>
+        <h3>Trade Calculator &amp; Sticker Log</h3>
+        <p>Compare Give vs Get totals with WIN / FAIR / LOSE verdicts, plus live Roblox log inspection for sticker Creator, Trades, Duped &amp; Locked flags.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🔄</div>
+        <h3>Automatic Self-Updates</h3>
+        <p>Download once — both code updates and new launcher builds install automatically with SHA-256 verification and crash rollback protection.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🌐</div>
+        <h3>Clean UI • EN / RU Support</h3>
+        <p>Minimal overlay mode, custom laptop-friendly hotkeys, multiple dark themes, and instant English / Russian switching in Settings.</p>
+      </div>
+    </section>
+
+    <section id="install" class="two-col">
+      <div class="panel">
+        <h2>🚀 How to Install (3 Steps)</h2>
+        <ol class="steps">
+          <li><div>Click <strong>Download for Windows (.exe)</strong> above to get <code>BSS_Value_Inspector.exe</code>.</div></li>
+          <li><div>Place the single file anywhere you like (e.g. Desktop) and double-click to launch.</div></li>
+          <li><div>Press <strong>Alt+Q</strong> to snip a card, or type any item name in Search. Updates arrive automatically!</div></li>
+        </ol>
+        <div class="callout">
+          <strong>Windows SmartScreen tip:</strong> Because this is a free community tool without a paid Microsoft certificate, Windows may show <em>"Windows protected your PC"</em> on first run. Click <strong>More info → Run anyway</strong>.
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>✨ What's New <span id="cl-ver" style="color:var(--gold); font-size:0.95rem;"></span></h2>
+        <ul class="changelog-list" id="changelog">
+          <li>Accurate 0–5★ star detector across Roblox light &amp; Discord dark cards</li>
+          <li>Per-slot Wax Type detection (Caustic / Hard / Soft / Swirled) &amp; interactive wax slots</li>
+          <li>Probability-based EV pricing for 1/5 Caustic &amp; partial-wax beequips</li>
+          <li>Live Market price overrides (prices_live.json) synced every 20 minutes</li>
+          <li>Clean English UI with instant EN / RU toggle &amp; Copy for Discord button</li>
+        </ul>
+      </div>
+    </section>
+
+    <footer>
+      Built for Bee Swarm Simulator traders • <a href="https://github.com/kmita6e-a11y/Bss_Value_Inspector" target="_blank" rel="noopener">GitHub Repository</a>
+    </footer>
+  </div>
+
+  <script>
+    (async () => {
+      try {
+        const res = await fetch("https://raw.githubusercontent.com/kmita6e-a11y/Bss_Value_Inspector/main/manifest.json?_t=" + Math.floor(Date.now() / 60000));
+        if (!res.ok) return;
+        const m = await res.json();
+        if (m.app_version) {
+          document.getElementById("ver-pill").textContent = `Latest v${m.app_version} • Windows 10 / 11`;
+          document.getElementById("cl-ver").textContent = `v${m.app_version}`;
+        }
+        if (m.exe && m.exe.size) {
+          const mb = (m.exe.size / (1024 * 1024)).toFixed(1);
+          document.getElementById("meta-note").textContent = `Single standalone .exe (${mb} MB) • No Python needed • Auto-updates itself`;
+        }
+        if (Array.isArray(m.changelog) && m.changelog.length) {
+          const ul = document.getElementById("changelog");
+          ul.innerHTML = "";
+          for (const item of m.changelog) {
+            const li = document.createElement("li");
+            li.textContent = item;
+            ul.appendChild(li);
+          }
+        }
+      } catch (_) {}
+    })();
+  </script>
+</body>
+</html>

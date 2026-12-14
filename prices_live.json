@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-14T01:30:00Z",
+  "turp_cost": 2.5,
+  "wax_ev_config": {
+    "caustic_survive_chance": 0.25,
+    "hard_success_chance": 0.60,
+    "swirl_cost_signs": 0.25,
+    "pot_hit_chance_per_swirl": {
+      "0": 0.04,
+      "1": 0.06,
+      "2": 0.09,
+      "3": 0.13,
+      "4": 0.18,
+      "5": 0.24
+    }
+  },
+  "overrides": {},
+  "caustic_overrides": {}
+}

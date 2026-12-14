@@ -31,13 +31,14 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "14.0"
+APP_VERSION = "15.0"
 MIN_LAUNCHER_VERSION = "1.0"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
 UPDATE_LINK = "https://drive.google.com/file/d/1EAXxBvvCeUd4qJOpWzRVwhGiSXbuvrTD/view?usp=sharing"
-MANIFEST_URL = ""      # Опциональная прямая HTTPS-ссылка на manifest.json
-APP_UPDATE_CHECK_INTERVAL = 2 * 3600  # Тихая проверка обновлений программы раз в 2 часа
+MANIFEST_URL = ""      # Optional direct HTTPS link to manifest.json
+APP_UPDATE_CHECK_INTERVAL = 2 * 3600  # Silent app update check every 2 hours
+LIVE_PRICES_CHECK_INTERVAL = 20 * 60  # Silent live market price sync every 20 min
 # ═════════════════════════════════════════════════════════════
 
 # ───────────── DPI awareness (точные координаты при масштабе 125% / 150%) ─────────────
@@ -75,6 +76,7 @@ except Exception:
     DATA_DIR = APP_DIR
 
 CACHE_PATH = os.path.join(DATA_DIR, "values_cache.json")
+LIVE_PRICES_PATH = os.path.join(DATA_DIR, "prices_live_cache.json")
 SETTINGS_PATH = os.path.join(DATA_DIR, "inspector_settings.json")
 ICON_URLS_PATH = os.path.join(DATA_DIR, "icon_urls_cache.json")
 ICON_SIGS_PATH = os.path.join(DATA_DIR, "icon_signatures.json")
@@ -113,10 +115,364 @@ MOD_NOREPEAT = 0x4000
 
 DEFAULT_SETTINGS = {
     "theme_idx": 0,
-    # Удобные клавиши для ноутбука (работают БЕЗ Fn и на русской раскладке, не конфликтуют с Nvidia Alt+Z)
-    "snip_hotkey": {"mod": MOD_ALT, "vk": 0x51, "label": "Alt+Q"},  # Q / Й
-    "scan_hotkey": {"mod": MOD_ALT, "vk": 0x58, "label": "Alt+X"},  # X / Ч
+    "lang": "en",
+    "scan_debug": False,
+    # Laptop-friendly hotkeys (work without Fn and on any keyboard layout)
+    "snip_hotkey": {"mod": MOD_ALT, "vk": 0x51, "label": "Alt+Q"},
+    "scan_hotkey": {"mod": MOD_ALT, "vk": 0x58, "label": "Alt+X"},
 }
+
+# ───────────── Localization (English default + RU toggle) ─────────────
+CURRENT_LANG = "en"
+
+UI_STRINGS = {
+    "en": {
+        "snip": "✂ Snip ({hk})",
+        "scan": "Scan ({hk})",
+        "search_ph": "Search item…",
+        "tab_values": "Inspector",
+        "tab_classic": "Sticker Log",
+        "tab_trade": "Trade Calc",
+        "mini": "Mini",
+        "full": "Full",
+        "on_top": "On Top",
+        "hover": "Hover",
+        "ready": "Ready to inspect",
+        "hero_hint": "SNIP ({hk}) WORKS IN ROBLOX & DISCORD • CTRL+V",
+        "why_hdr": "VALUE BREAKDOWN",
+        "why_init": "Press {hk} (or click '✂ Snip') and drag around any card in Roblox or Discord.",
+        "extra_init": "Auto-detects stars (0–5★), wax types (Caustic/Hard/Soft/Swirled), live market prices & icons.",
+        "btn_give": "+ Give",
+        "btn_get": "+ Get",
+        "btn_copy": "📋 Copy",
+        "btn_tbl_show": "Table ▾",
+        "btn_tbl_hide": "Table ▴",
+        "copied": "Copied Discord value line!",
+        "lbl_pot": "Potential:",
+        "lbl_waxes": "Wax Slots:",
+        "lbl_wax_hint": "Click a slot to cycle wax type",
+        "wax_unw": "0/5 Unwaxed",
+        "wax_1c": "1/5 Caustic",
+        "wax_5": "5/5 Waxed",
+        "lbl_variant": "Variant:",
+        "lbl_cond": "Condition:",
+        "lbl_stat": "Stat / %:",
+        "lbl_unw_stat": "0/5 Stat:",
+        "recent_hdr": "RECENT ITEMS",
+        "clear": "Clear",
+        "fast_ocr": "Fast OCR",
+        "col_item": "Item",
+        "col_price": "Value (signs)",
+        "col_info": "Details (Del — remove)",
+        "unwaxed_title": "UNWAXED (0/5)",
+        "stats_title": "ROLLED STATS",
+        "live_market_title": "LIVE MARKET",
+        "turp_better": "TURPENTINE ({pot}★) ↑ BETTER",
+        "turp_sub": "TURPENTINE ({pot}★)",
+        "turp_unprof": "Not worth",
+        "ev_title": "CAUSTIC / GAMBLE EV",
+        "demand": "Demand",
+        "sheet_ref": "Sheet",
+        "trend_down": "📉 Dropping",
+        "trend_up": "📈 Rising",
+        "trend_stable": "⚖ Stable",
+        "trade_init": "Add items using '+ Give' / '+ Get' buttons",
+        "trade_reset": "Reset",
+        "trade_give": "GIVING",
+        "trade_get": "GETTING",
+        "trade_total": "Total",
+        "trade_col_item": "Item (double-click to remove)",
+        "classic_title": "Sticker Log Inspector",
+        "classic_sub": "  Click a sticker in Roblox — live log details appear here",
+        "classic_wait": "Waiting for sticker click…",
+        "classic_hist": "STICKER HISTORY",
+        "export_csv": "Export CSV",
+        "copy": "Copy",
+        "roblox_profile": "Roblox Profile",
+        "mini_sub_init": "{hk} — snip • Ctrl+V — paste",
+        "upd_later": "Later",
+        "upd_details": "Details",
+        "upd_now": "Now",
+        "upd_center": "Update Center",
+        "upd_cur_ver": "Current version:",
+        "upd_gh": "Primary channel (GitHub):",
+        "upd_gd": "Backup channel (Google Drive):",
+        "upd_check_btn": "Check now",
+        "upd_checking": "Checking…",
+        "upd_apply_btn": "Install now",
+        "upd_close": "Close",
+        "upd_rollback": "Rollback to v{v}",
+        "upd_rollback_b": "Rollback to bundled",
+        "upd_open_gh": "Open GitHub",
+        "upd_crash_log": "Crash Log",
+        "menu_lang": "Language: English → Русский",
+        "menu_theme": "Next Theme ({name})",
+        "menu_hotkeys": "Hotkeys…",
+        "menu_updates": "Check Updates…",
+        "menu_live_sync": "Sync Live Prices Now",
+        "menu_debug": "Scan Debug Info: {state}",
+        "status_db": "DB",
+        "status_icons": "Icons",
+        "status_live": "Live",
+        "status_snip": "Snip",
+        "status_scan": "Scan",
+        "tbd": "TBD (no price)",
+        "na": "N/A (untradable)",
+        "pot_dep": "Pot-dependant (★)",
+        "zero_common": "0 signs (common)",
+        "dem_high": "High",
+        "dem_mid": "Medium",
+        "dem_low": "Low",
+        "cat_map": {
+            "Стикер": "Sticker", "Биквип": "Beequip", "Скин улья": "Hive Skin",
+            "Скин мишки": "Cub Skin", "Ваучер": "Voucher", "Прочее": "Other",
+        },
+        "wax_names": {
+            "": "Empty", "caustic": "Caustic", "hard": "Hard",
+            "soft": "Soft", "swirled": "Swirled", "other": "Wax",
+        },
+    },
+    "ru": {
+        "snip": "✂ Рамка ({hk})",
+        "scan": "Скан ({hk})",
+        "search_ph": "Поиск…",
+        "tab_values": "Ценник",
+        "tab_classic": "Логи стикеров",
+        "tab_trade": "Трейд",
+        "mini": "Мини",
+        "full": "Полное",
+        "on_top": "Поверх",
+        "hover": "Авто",
+        "ready": "Готов к оценке",
+        "hero_hint": "РАМКА ({hk}) РАБОТАЕТ В ROBLOX И DISCORD • CTRL+V",
+        "why_hdr": "РАЗБОР ЦЕНЫ",
+        "why_init": "Нажмите {hk} (или кнопку «✂ Рамка») и обведите карточку в Roblox или Discord.",
+        "extra_init": "Автодетект звёзд (0–5★), типов воска (Caustic/Hard/Soft/Swirled), живых цен и иконок.",
+        "btn_give": "+ Отдаю",
+        "btn_get": "+ Получаю",
+        "btn_copy": "📋 Копировать",
+        "btn_tbl_show": "Таблица ▾",
+        "btn_tbl_hide": "Таблица ▴",
+        "copied": "Скопировано для Discord!",
+        "lbl_pot": "Звёзды:",
+        "lbl_waxes": "Слоты воска:",
+        "lbl_wax_hint": "Клик по слоту меняет тип воска",
+        "wax_unw": "0/5 Без воска",
+        "wax_1c": "1/5 Caustic",
+        "wax_5": "5/5 С воском",
+        "lbl_variant": "Вариант:",
+        "lbl_cond": "Условие:",
+        "lbl_stat": "Стат / %:",
+        "lbl_unw_stat": "Стат 0/5:",
+        "recent_hdr": "НЕДАВНИЕ ПРЕДМЕТЫ",
+        "clear": "Очистить",
+        "fast_ocr": "Ускорить OCR",
+        "col_item": "Предмет",
+        "col_price": "Цена (signs)",
+        "col_info": "Детали (Del — удалить)",
+        "unwaxed_title": "БЕЗ ВОСКА (0/5)",
+        "stats_title": "ПО СТАТАМ",
+        "live_market_title": "ЖИВОЙ РЫНОК",
+        "turp_better": "TURPENTINE ({pot}★) ↑ ВЫГОДНЕЕ",
+        "turp_sub": "ПОД TURPENTINE ({pot}★)",
+        "turp_unprof": "Невыгодно",
+        "ev_title": "CAUSTIC / ШАНСОВЫЙ EV",
+        "demand": "Спрос",
+        "sheet_ref": "Таблица",
+        "trend_down": "📉 Падает",
+        "trend_up": "📈 Растёт",
+        "trend_stable": "⚖ Стабильно",
+        "trade_init": "Добавляйте предметы кнопками «+ Отдаю» / «+ Получаю»",
+        "trade_reset": "Сброс",
+        "trade_give": "ОТДАЮ",
+        "trade_get": "ПОЛУЧАЮ",
+        "trade_total": "Итого",
+        "trade_col_item": "Предмет (двойной клик — удалить)",
+        "classic_title": "Логи стикеров",
+        "classic_sub": "  Кликните стикер в Roblox — детали из логов появятся здесь",
+        "classic_wait": "Ожидание клика по стикеру…",
+        "classic_hist": "ИСТОРИЯ СТИКЕРОВ",
+        "export_csv": "Экспорт CSV",
+        "copy": "Копировать",
+        "roblox_profile": "Профиль Roblox",
+        "mini_sub_init": "{hk} — рамка • Ctrl+V — скрин",
+        "upd_later": "Отложить",
+        "upd_details": "Детали",
+        "upd_now": "Сейчас",
+        "upd_center": "Центр обновлений",
+        "upd_cur_ver": "Текущая версия:",
+        "upd_gh": "Основной канал (GitHub):",
+        "upd_gd": "Резерв (Google Диск):",
+        "upd_check_btn": "Проверить сейчас",
+        "upd_checking": "Проверяю…",
+        "upd_apply_btn": "Установить сейчас",
+        "upd_close": "Закрыть",
+        "upd_rollback": "Откатить на v{v}",
+        "upd_rollback_b": "Откатить на встроенную",
+        "upd_open_gh": "Открыть GitHub",
+        "upd_crash_log": "Лог ошибок",
+        "menu_lang": "Язык: Русский → English",
+        "menu_theme": "Сменить тему ({name})",
+        "menu_hotkeys": "Горячие клавиши…",
+        "menu_updates": "Проверить обновления…",
+        "menu_live_sync": "Обновить живые цены сейчас",
+        "menu_debug": "Отладка скана: {state}",
+        "status_db": "База",
+        "status_icons": "Иконки",
+        "status_live": "Рынок",
+        "status_snip": "Рамка",
+        "status_scan": "Скан",
+        "tbd": "TBD (нет цены)",
+        "na": "N/A (не торгуется)",
+        "pot_dep": "Зависит от звёзд (★)",
+        "zero_common": "0 signs (обычный)",
+        "dem_high": "Высокий",
+        "dem_mid": "Средний",
+        "dem_low": "Низкий",
+        "cat_map": {
+            "Стикер": "Стикер", "Биквип": "Биквип", "Скин улья": "Скин улья",
+            "Скин мишки": "Скин мишки", "Ваучер": "Ваучер", "Прочее": "Прочее",
+        },
+        "wax_names": {
+            "": "Пусто", "caustic": "Caustic", "hard": "Hard",
+            "soft": "Soft", "swirled": "Swirled", "other": "Воск",
+        },
+    },
+}
+
+
+def tr(key, **kw):
+    pack = UI_STRINGS.get(CURRENT_LANG, UI_STRINGS["en"])
+    val = pack.get(key, UI_STRINGS["en"].get(key, key))
+    if isinstance(val, str) and kw:
+        try:
+            return val.format(**kw)
+        except Exception:
+            return val
+    return val
+
+
+def tr_cat(cat):
+    cmap = UI_STRINGS.get(CURRENT_LANG, UI_STRINGS["en"]).get("cat_map", {})
+    return cmap.get(cat, cat)
+
+
+# ───────────── Живой слой рыночных цен (prices_live.json из GitHub) ─────────────
+DEFAULT_WAX_EV_CFG = {
+    "caustic_survive_chance": 0.25,
+    "hard_success_chance": 0.60,
+    "swirl_cost_signs": 0.25,
+    "pot_hit_chance_per_swirl": {
+        "0": 0.04, "1": 0.06, "2": 0.09, "3": 0.13, "4": 0.18, "5": 0.24,
+    },
+}
+
+LIVE_MARKET_LOCK = threading.Lock()
+LIVE_MARKET = {
+    "updated_at": "",
+    "turp_cost": TURP_COST,
+    "wax_ev_config": dict(DEFAULT_WAX_EV_CFG),
+    "overrides": {},
+    "caustic_overrides": {},
+}
+
+
+def apply_live_market_dict(data):
+    if not isinstance(data, dict):
+        return False
+    with LIVE_MARKET_LOCK:
+        if isinstance(data.get("turp_cost"), (int, float)) and 0.1 <= float(data["turp_cost"]) <= 20.0:
+            LIVE_MARKET["turp_cost"] = float(data["turp_cost"])
+        if isinstance(data.get("wax_ev_config"), dict):
+            merged_ev = dict(DEFAULT_WAX_EV_CFG)
+            merged_ev.update(data["wax_ev_config"])
+            if isinstance(data["wax_ev_config"].get("pot_hit_chance_per_swirl"), dict):
+                pm = dict(DEFAULT_WAX_EV_CFG["pot_hit_chance_per_swirl"])
+                pm.update(data["wax_ev_config"]["pot_hit_chance_per_swirl"])
+                merged_ev["pot_hit_chance_per_swirl"] = pm
+            LIVE_MARKET["wax_ev_config"] = merged_ev
+        if isinstance(data.get("overrides"), dict):
+            LIVE_MARKET["overrides"] = {
+                norm_compact(k): v for k, v in data["overrides"].items()
+                if isinstance(v, dict) and not str(k).startswith("_")
+            }
+        if isinstance(data.get("caustic_overrides"), dict):
+            LIVE_MARKET["caustic_overrides"] = {
+                str(k).strip().lower(): v for k, v in data["caustic_overrides"].items()
+                if isinstance(v, dict) and not str(k).startswith("_")
+            }
+        LIVE_MARKET["updated_at"] = str(data.get("updated_at") or "")
+    return True
+
+
+def load_live_market_cache():
+    candidates = [LIVE_PRICES_PATH]
+    if not IS_FROZEN:
+        candidates.append(os.path.join(APP_DIR, "prices_live.json"))
+    for p in candidates:
+        if os.path.isfile(p):
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if apply_live_market_dict(d):
+                    return True
+            except Exception:
+                pass
+    return False
+
+
+def get_turp_cost():
+    with LIVE_MARKET_LOCK:
+        return float(LIVE_MARKET.get("turp_cost", TURP_COST))
+
+
+def get_wax_ev_config():
+    with LIVE_MARKET_LOCK:
+        return dict(LIVE_MARKET.get("wax_ev_config", DEFAULT_WAX_EV_CFG))
+
+
+def get_live_override(item_key):
+    if not item_key:
+        return None
+    with LIVE_MARKET_LOCK:
+        return LIVE_MARKET.get("overrides", {}).get(norm_compact(item_key))
+
+
+def get_caustic_override(item_key, pot):
+    if not item_key:
+        return None
+    k = norm_compact(item_key)
+    with LIVE_MARKET_LOCK:
+        co = LIVE_MARKET.get("caustic_overrides", {})
+        return co.get(f"{k}:{pot}") or co.get(k)
+
+
+def get_live_override_count():
+    with LIVE_MARKET_LOCK:
+        return len(LIVE_MARKET.get("overrides", {})) + len(LIVE_MARKET.get("caustic_overrides", {}))
+
+
+def fetch_and_save_live_market(cfg):
+    repo = (cfg or {}).get("github_repo", "")
+    branch = (cfg or {}).get("github_branch", "main") or "main"
+    if not repo:
+        return False
+    url = _add_cache_buster(f"https://raw.githubusercontent.com/{repo}/{branch}/prices_live.json")
+    try:
+        raw = _http_get_bytes(url, APP_VERSION, max_bytes=512 * 1024, timeout=15)
+        if not raw:
+            return False
+        d = json.loads(raw.decode("utf-8", "strict"))
+        if not apply_live_market_dict(d):
+            return False
+        os.makedirs(DATA_DIR, exist_ok=True)
+        tmp = LIVE_PRICES_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, LIVE_PRICES_PATH)
+        return True
+    except Exception:
+        return False
 
 # ───────────── Темы оформления (переключение кнопкой 🎨) ─────────────
 THEMES = [
@@ -525,17 +881,17 @@ def pretty_price(raw, lo=None, hi=None, is_per_sign=False):
         return "—"
     low_s = s.lower()
     if low_s == "tbd":
-        return "TBD (нет цены)"
+        return tr("tbd")
     if low_s == "n/a":
-        return "N/A (не торгуется)"
+        return tr("na")
     if "pot-dependant" in low_s:
-        return "Зависит от звёзд (★)"
+        return tr("pot_dep")
     if is_per_sign:
         return s
     if lo is not None:
         suf = "+" if s.endswith("+") else ("~" if s.endswith("~") else "")
         if lo == 0 and (hi is None or hi == 0):
-            return "0 signs (обычный)"
+            return tr("zero_common")
         return fmt_signs(lo, hi, suf)
     return s
 
@@ -563,10 +919,10 @@ def pretty_demand(dem):
         return dem, "MUTED"
     v = float(m.group(1))
     if v >= 7:
-        return f"{dem} (Высокий)", "GREEN"
+        return f"{dem} ({tr('dem_high')})", "GREEN"
     if v >= 4:
-        return f"{dem} (Средний)", "GOLD"
-    return f"{dem} (Низкий)", "RED"
+        return f"{dem} ({tr('dem_mid')})", "GOLD"
+    return f"{dem} ({tr('dem_low')})", "RED"
 
 
 def parse_price_info(raw):
@@ -3140,9 +3496,21 @@ def check_required_ability(req_key, abilities):
 
 
 def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
-    # Поддержка префикса __HB__ от детектора жёлтого шрифта (карточки BSSTRADES.COM без надписи [Hive Bonus])
+    # Support __HB__ prefix from yellow font detector (BSSTRADES / Roblox Hive Bonus)
     clean_lines = [ln[6:].strip() if ln.startswith("__HB__") else ln.strip() for ln in ocr_lines]
     full_low = "\n".join(clean_lines).lower()
+
+    # Unpack visual wax detection: supports int OR {"count": n, "types": [...]} OR list
+    vis_wax_count = None
+    vis_wax_types = []
+    if isinstance(detected_waxes, dict):
+        vis_wax_count = detected_waxes.get("count")
+        vis_wax_types = [str(x).lower() for x in (detected_waxes.get("types") or []) if x][:5]
+    elif isinstance(detected_waxes, (list, tuple)):
+        vis_wax_types = [str(x).lower() for x in detected_waxes if x][:5]
+        vis_wax_count = len(vis_wax_types)
+    elif isinstance(detected_waxes, int):
+        vis_wax_count = detected_waxes
 
     waxes = None
     wm = re.search(r"waxes?\s*used\s*[:\-]?\s*(\d)", full_low)
@@ -3159,21 +3527,55 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         waxes = 0
     elif "full wax" in full_low or "5/5" in full_low or is_lf_or_offering:
         waxes = 5
-    elif (
-        ("potential" in full_low or detected_stars is not None)
-        and ("wax" not in full_low)
+
+    # Parse explicit wax types from Discord text (e.g., "1 caustic", "1/5 caustic", "2c 3h", "caustic waxed")
+    text_wax_types = []
+    m_c_only = re.search(r"\b([1-5])\s*(?:/\s*5\s*)?caustic(?:s|\s*wax(?:es|ed)?)?\b", full_low)
+    m_h_only = re.search(r"\b([1-5])\s*(?:/\s*5\s*)?hard(?:\s*wax(?:es|ed)?)?\b", full_low)
+    m_s_only = re.search(r"\b([1-5])\s*(?:/\s*5\s*)?soft(?:\s*wax(?:es|ed)?)?\b", full_low)
+    m_sw_only = re.search(r"\b([1-5])\s*(?:/\s*5\s*)?swirl(?:ed)?(?:\s*wax(?:es|ed)?)?\b", full_low)
+    if m_c_only:
+        text_wax_types.extend(["caustic"] * int(m_c_only.group(1)))
+    if m_h_only:
+        text_wax_types.extend(["hard"] * int(m_h_only.group(1)))
+    if m_s_only:
+        text_wax_types.extend(["soft"] * int(m_s_only.group(1)))
+    if m_sw_only:
+        text_wax_types.extend(["swirled"] * int(m_sw_only.group(1)))
+    if not text_wax_types:
+        # Short shorthand like "1c 2h", "2c", "1c4h"
+        for m_sh in re.finditer(r"\b([1-5])c(?:\s*([1-5])h)?(?:\s*([1-5])s)?\b", full_low):
+            text_wax_types.extend(["caustic"] * int(m_sh.group(1)))
+            if m_sh.group(2):
+                text_wax_types.extend(["hard"] * int(m_sh.group(2)))
+            if m_sh.group(3):
+                text_wax_types.extend(["soft"] * int(m_sh.group(3)))
+            break
+    text_wax_types = text_wax_types[:5]
+
+    if (
+        waxes is None
+        and not text_wax_types
+        and ("potential" in full_low or detected_stars is not None)
+        and not any(w in full_low for w in ("wax", "caustic", "swirl"))
         and not has_wax_parens
         and not is_roblox_ui
     ):
-        # На чистых карточках BSSTRADES.COM при 0/5 восков строка Waxes Used отсутствует
+        # Clean BSSTRADES.COM cards omit "Waxes Used" at 0/5
         waxes = 0
 
-    # Визуальная страховка по иконкам восков внизу карточки Roblox (спасает от смазанных цифр 5 -> 3)
-    if detected_waxes is not None and 0 <= detected_waxes <= 5:
+    wax_types = vis_wax_types if vis_wax_types else text_wax_types
+    if vis_wax_count is not None and 0 <= vis_wax_count <= 5:
         if waxes is None:
-            waxes = detected_waxes
-        elif detected_waxes == 5 and waxes < 5:
+            waxes = vis_wax_count
+        elif vis_wax_count == 5 and waxes < 5:
             waxes = 5
+    if waxes is None and text_wax_types:
+        waxes = len(text_wax_types)
+    if waxes is not None and len(wax_types) > waxes:
+        wax_types = wax_types[:waxes]
+    elif waxes is not None and 0 < len(wax_types) < waxes:
+        wax_types = wax_types + ["other"] * (waxes - len(wax_types))
 
     pot = detected_stars
     if pot is None:
@@ -3185,7 +3587,14 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
 
     hb_stats, base_stats, abilities, tags = {}, {}, set(), []
     if waxes is not None:
-        tags.append("0/5 без воска" if waxes == 0 else f"Воски {waxes}/5")
+        if waxes == 0:
+            tags.append("0/5 unwaxed")
+        else:
+            c_cnt = sum(1 for x in wax_types if x == "caustic")
+            if c_cnt > 0:
+                tags.append(f"{waxes}/5 ({c_cnt} Caustic)")
+            else:
+                tags.append(f"Waxes {waxes}/5")
     if pot is not None:
         tags.append(f"{pot}★")
 
@@ -3279,7 +3688,7 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             uniq.append(t)
 
     return {
-        "waxes": waxes, "pot": pot,
+        "waxes": waxes, "wax_types": wax_types, "pot": pot,
         "hb_stats": hb_stats, "base_stats": base_stats,
         "abilities": abilities, "tags": uniq[:6],
     }
@@ -3496,13 +3905,183 @@ def _short_range(lo, hi):
     return f"{fmt_num(lo)}–{fmt_num(hi)}"
 
 
-def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count=None, has_req_ability=True, unw_stat_idx=0):
+def _get_item_top_waxed_target(item):
+    """Находит реалистичную верхнюю цель (top-tier rolled value) из таблиц биквипа для расчёта EV."""
+    mids = []
+    for sub in item.get("subtables", []):
+        for _rl, vals in sub.get("rows", []):
+            for cell in vals:
+                _, lo, hi, _, is_ps = parse_price_info(cell)
+                if lo is not None and not is_ps:
+                    hi = lo if hi is None else hi
+                    mid = (lo + hi) / 2.0
+                    if mid > 0.25:
+                        mids.append((mid, lo, hi))
+    if not mids:
+        return None, None
+    mids.sort(key=lambda x: x[0])
+    # Берём 85-й перцентиль (реалистичный сильный ролл вроде Honey Mark / хорошего HB, без единичных сверхредких выбросов 100+)
+    idx = min(len(mids) - 1, int(len(mids) * 0.85))
+    _, lo, hi = mids[idx]
+    return lo, hi
+
+
+def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp_lo, turp_hi, missing_req=False):
+    """
+    Вероятностная оценка (Expected Value) для частично вощёных / Caustic-биквипов по реальной механике BSS:
+      - Caustic Wax: 25% успех (75% уничтожение), Upgrade Power = 4, открывает скрытый пул (Honey Mark / HB)
+      - Hard Wax: 60% успех, Upgrade Power = 2
+      - Soft Wax: 100% успех, Upgrade Power = 1
+      - Swirled Wax: 100% переброс статов с сохранением всех накопленных Upgrade Power (особенно ценно после 1/5 Caustic!)
+      - Potential (0-5★): повышает шанс выпадения редкого стата / способности на каждом перебросе.
+    """
+    slots = [str(s or "").lower() for s in (wax_slots or [])[:5]]
+    used = sum(1 for s in slots if s)
+    rem = max(0, 5 - used)
+    if used <= 0 or rem <= 0:
+        return None
+
+    caustics = sum(1 for s in slots if s == "caustic")
+    hards = sum(1 for s in slots if s == "hard")
+    softs = sum(1 for s in slots if s == "soft")
+    upgrade_pts = caustics * 4 + hards * 2 + softs * 1
+
+    # Если нет ни Caustic, ни заметного потенциала/цены — отдельный блок EV не нужен
+    cfg = get_wax_ev_config()
+    pot_map = cfg.get("pot_hit_chance_per_swirl") or DEFAULT_WAX_EV_CFG["pot_hit_chance_per_swirl"]
+    p_per_swirl = float(pot_map.get(str(pot), 0.12))
+    swirl_cost = float(cfg.get("swirl_cost_signs", 0.25))
+
+    # Проверяем ручной рыночный оверрайд из prices_live.json (для 1/5 Caustic)
+    if caustics == 1 and used == 1:
+        co = get_caustic_override(item["key"], pot)
+        if co and co.get("low") is not None:
+            clo = float(co["low"])
+            chi = float(co.get("high", clo))
+            note = str(co.get("note") or "")
+            p_hit_pct = int(round((1.0 - (1.0 - p_per_swirl) ** rem) * 100))
+            return {
+                "is_caustic": True,
+                "caustics": caustics,
+                "used": used,
+                "rem": rem,
+                "upgrade_pts": upgrade_pts,
+                "hit_pct": p_hit_pct,
+                "ev_lo": clo,
+                "ev_hi": chi,
+                "ev_str": fmt_signs(clo, chi),
+                "badge": f"🟣 1/5 Caustic ({rem} slots left)" if CURRENT_LANG == "en" else f"🟣 1/5 Caustic (осталось {rem} сл.)",
+                "detail": note or (
+                    f"Live 1-Caustic market override • {pot}★ Swirl hit odds: ~{p_hit_pct}% ({rem} tries)"
+                    if CURRENT_LANG == "en"
+                    else f"Живой рынок для 1 Caustic • Шанс {pot}★ за {rem} Swirl: ~{p_hit_pct}%"
+                ),
+            }
+
+    if caustics == 0:
+        return None
+
+    # Вероятность выбить целевой стат/способность (например Honey Mark) за `rem` оставшихся слотов (Swirled Wax)
+    # Бонус к шансу при 2+ успешных Caustic (больше Upgrade Power = выше ролл)
+    eff_p = min(0.55, p_per_swirl * (1.0 + 0.22 * max(0, caustics - 1)))
+    p_hit_rem = 1.0 - ((1.0 - eff_p) ** rem)
+    hit_pct = int(round(p_hit_rem * 100))
+
+    target_lo, target_hi = _get_item_top_waxed_target(item)
+    target_mid = ((target_lo + target_hi) / 2.0) if target_lo is not None else 0.0
+    unw_mid = ((unw_lo + unw_hi) / 2.0) if unw_lo is not None else 0.0
+    stat_mid = ((stat_lo + stat_hi) / 2.0) if stat_lo is not None else 0.0
+    turp_mid = ((turp_lo + turp_hi) / 2.0) if (turp_lo is not None and turp_hi and turp_hi > 0) else 0.0
+
+    # Пол цены — предмет не стоит дешевле текущих статов или Turpentine
+    floor_val = max(stat_mid, turp_mid, 0.0)
+    pot_scale = {0: 0.45, 1: 0.60, 2: 0.78, 3: 0.95, 4: 1.12, 5: 1.32}.get(pot, 1.0)
+
+    # 1) Якорь выживания Caustic (25% выживаемость = 1 из 4 не сгорает; скидка за потраченные слоты и промах)
+    # Для 1/5 Caustic (rem=4) с хорошим Unwaxed: рынок обычно платит ~1.35x..2.1x от Unwaxed (в зависимости от звёзд)
+    surv_mult = 1.0 + (0.48 * min(2, caustics) * (rem / 4.0) * pot_scale)
+    surv_val = unw_mid * surv_mult if unw_mid > 0 else 0.0
+
+    # 2) Вероятностный EV переброса оставшихся слотов Swirled Wax'ами (учитываем цену Swirled и маржу покупателя)
+    swirl_ev = max(0.0, (p_hit_rem * target_mid * 0.58) - (rem * swirl_cost * 0.45)) if target_mid > 0 else 0.0
+
+    # Сценарий А: целевой стат/способность ЕЩЁ НЕ выпали (как Smiley 1/5 Caustic без Honey Mark!)
+    if missing_req or (target_mid > 0 and stat_mid < target_mid * 0.35):
+        if surv_val > 0 and swirl_ev > 0:
+            est_mid = 0.52 * surv_val + 0.48 * swirl_ev
+        else:
+            est_mid = max(surv_val, swirl_ev)
+        est_mid = max(est_mid, floor_val)
+        if target_hi is not None and target_hi > 0:
+            est_mid = min(est_mid, target_hi * 0.80)
+        # Если предмет копеечный и EV < 0.25 знака — не раздуваем цену
+        if est_mid < 0.25:
+            return None
+        ev_lo = round(max(floor_val, est_mid * 0.85), 2)
+        ev_hi = round(max(ev_lo, est_mid * 1.18), 2)
+        if CURRENT_LANG == "en":
+            badge = f"🟣 {caustics}/{used} Caustic Gamble • {rem} slots left"
+            t_txt = f" • Top roll ~{fmt_num(target_mid)}s" if target_mid > 0 else ""
+            detail = (
+                f"Survived 25% Caustic ({upgrade_pts} upg pts locked) • "
+                f"{pot}★ Swirl odds: ~{hit_pct}% across {rem} slots{t_txt}"
+            )
+        else:
+            badge = f"🟣 {caustics}/{used} Caustic (шанс) • осталось {rem} сл."
+            t_txt = f" • Топ-ролл ~{fmt_num(target_mid)} зн." if target_mid > 0 else ""
+            detail = (
+                f"Выжил 25% Caustic ({upgrade_pts} очк. апгрейда) • "
+                f"Шанс {pot}★ за {rem} Swirl: ~{hit_pct}%{t_txt}"
+            )
+        return {
+            "is_caustic": True,
+            "caustics": caustics,
+            "used": used,
+            "rem": rem,
+            "upgrade_pts": upgrade_pts,
+            "hit_pct": hit_pct,
+            "ev_lo": ev_lo,
+            "ev_hi": ev_hi,
+            "ev_str": fmt_signs(ev_lo, ev_hi),
+            "badge": badge,
+            "detail": detail,
+        }
+
+    # Сценарий Б: уже выпал сильный стат/способность + ещё остались свободные слоты после Caustic (премиум сверху!)
+    if stat_lo is not None and stat_mid >= 0.5:
+        bonus_mult = 1.0 + (0.08 * rem * pot_scale)
+        ev_lo = round(stat_lo * (1.0 + 0.05 * rem), 2)
+        ev_hi = round((stat_hi if stat_hi is not None else stat_lo) * bonus_mult, 2)
+        if CURRENT_LANG == "en":
+            badge = f"🟣 {caustics}/{used} Caustic + {rem} open slots ↑"
+            detail = f"Strong roll already landed with {rem} free slots left to stack more stats ({pot}★)"
+        else:
+            badge = f"🟣 {caustics}/{used} Caustic + {rem} своб. слот. ↑"
+            detail = f"Сильный стат уже выпал, осталось {rem} свободных слотов для усиления ({pot}★)"
+        return {
+            "is_caustic": True,
+            "caustics": caustics,
+            "used": used,
+            "rem": rem,
+            "upgrade_pts": upgrade_pts,
+            "hit_pct": hit_pct,
+            "ev_lo": ev_lo,
+            "ev_hi": ev_hi,
+            "ev_str": fmt_signs(ev_lo, ev_hi),
+            "badge": badge,
+            "detail": detail,
+        }
+    return None
+
+
+def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count=None,
+                     has_req_ability=True, unw_stat_idx=0, wax_slots=None):
+    turp_cost = get_turp_cost()
     unw_map = item.get("unwaxed_by_pot", {})
     unw_matrix = item.get("unwaxed_matrix")
     unw_entry = None
     unw_stat_lbl = ""
 
-    # Если у биквипа есть 2D-таблица Unwaxed (Потенциал × Базовый стат), берём точную ячейку оттуда
     if unw_matrix and unw_matrix.get("stats"):
         s_idx = max(0, min(unw_stat_idx, len(unw_matrix["stats"]) - 1))
         unw_stat_lbl = expand_stat_readable(unw_matrix["stats"][s_idx])
@@ -3513,45 +4092,50 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     unw_lo = unw_hi = turp_lo = turp_hi = None
     if unw_entry and unw_entry[1] is not None:
         unw_lo, unw_hi = unw_entry[1], unw_entry[2]
-        turp_lo = max(0.0, round(unw_lo - TURP_COST, 2))
-        turp_hi = max(0.0, round(unw_hi - TURP_COST, 2))
+        turp_lo = max(0.0, round(unw_lo - turp_cost, 2))
+        turp_hi = max(0.0, round(unw_hi - turp_cost, 2))
 
-    # ── Режим «Без воска (0/5)»: одна цена из раздела Unwaxed, блок Turpentine скрыт ──
+    # ── Unwaxed (0/5) ──
     if wax_mode == "unwaxed":
         stat_suffix = f" • {unw_stat_lbl}" if unw_stat_lbl else ""
         if unw_entry and unw_entry[1] is not None:
             p_str = pretty_price(unw_entry[0], unw_lo, unw_hi)
             ck = price_color_key(unw_lo, unw_hi)
             return {
-                "stat_title": "БЕЗ ВОСКА (0/5)",
+                "stat_title": tr("unwaxed_title"),
                 "stat_price_str": p_str, "stat_lo": unw_lo, "stat_hi": unw_hi, "stat_color_key": ck,
                 "show_turp": False, "turp_title": "", "turp_price_str": "",
                 "turp_lo": None, "turp_hi": None, "turp_color_key": "MUTED", "turp_better": False,
+                "wax_ev": None,
                 "price_str": p_str, "lo": unw_lo, "hi": unw_hi, "color_key": ck,
                 "mini_price": p_str, "trade_disp": p_str,
-                "why": f"Без воска (0/5) • {pot}★{stat_suffix}",
-                "extra": "Чистый предмет под вощение.",
+                "why": f"{tr('unwaxed_title')} • {pot}★{stat_suffix}",
+                "extra": "Clean unwaxed beequip ready for waxing." if CURRENT_LANG == "en" else "Чистый предмет под вощение.",
                 "label": f"Unwaxed {pot}★{stat_suffix}"[:34],
             }
         return {
-            "stat_title": "БЕЗ ВОСКА (0/5)",
-            "stat_price_str": "TBD (нет цены)", "stat_lo": None, "stat_hi": None, "stat_color_key": "MUTED",
+            "stat_title": tr("unwaxed_title"),
+            "stat_price_str": tr("tbd"), "stat_lo": None, "stat_hi": None, "stat_color_key": "MUTED",
             "show_turp": False, "turp_title": "", "turp_price_str": "",
             "turp_lo": None, "turp_hi": None, "turp_color_key": "MUTED", "turp_better": False,
-            "price_str": "TBD (нет цены)", "lo": None, "hi": None, "color_key": "MUTED",
+            "wax_ev": None,
+            "price_str": tr("tbd"), "lo": None, "hi": None, "color_key": "MUTED",
             "mini_price": "TBD", "trade_disp": "TBD",
-            "why": f"Без воска (0/5) • {pot}★{stat_suffix} — нет отдельной цены.",
-            "extra": "Попробуйте выбрать другой базовый стат ниже или соседние звёзды.",
+            "why": f"{tr('unwaxed_title')} • {pot}★{stat_suffix} — no listed unwaxed price." if CURRENT_LANG == "en" else f"Без воска (0/5) • {pot}★{stat_suffix} — нет отдельной цены.",
+            "extra": "Try another base stat or adjacent star rating below." if CURRENT_LANG == "en" else "Попробуйте выбрать другой базовый стат ниже или соседние звёзды.",
             "label": f"Unwaxed {pot}★",
         }
 
-    # ── Режимы «С воском (5/5)» и «1–4 воска»: показываем РЕАЛЬНУЮ цену статов и TURPENTINE отдельно ──
-    wax_txt = f"{waxes_count}/5 восков" if (wax_mode == "partial" and waxes_count) else ("1–4 воска" if wax_mode == "partial" else "5/5 восков")
+    # ── Waxed (5/5) & Partial (1–4 waxes) ──
+    if CURRENT_LANG == "en":
+        wax_txt = f"{waxes_count}/5 waxes" if (wax_mode == "partial" and waxes_count) else ("1–4 waxes" if wax_mode == "partial" else "5/5 waxes")
+    else:
+        wax_txt = f"{waxes_count}/5 восков" if (wax_mode == "partial" and waxes_count) else ("1–4 воска" if wax_mode == "partial" else "5/5 восков")
     req_rule = REQUIRED_ABILITY_RULES.get(item["key"])
 
     if unw_lo is not None:
-        turp_formula = f"Unwaxed {pot}★ ({fmt_signs(unw_lo, unw_hi)}) − {fmt_num(TURP_COST)} Turp"
-        turp_price_str = fmt_signs(turp_lo, turp_hi) if turp_hi > 0 else "Невыгодно"
+        turp_formula = f"Unwaxed {pot}★ ({fmt_signs(unw_lo, unw_hi)}) − {fmt_num(turp_cost)} Turp"
+        turp_price_str = fmt_signs(turp_lo, turp_hi) if turp_hi > 0 else tr("turp_unprof")
     else:
         turp_formula = ""
         turp_price_str = "—"
@@ -3563,10 +4147,14 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     if missing_req:
         req_short = req_rule[2]
         stat_lo, stat_hi = 0.0, 0.0
-        stat_price_str = "0 signs (обычный)"
+        stat_price_str = tr("zero_common")
         stat_color_key = "MUTED"
-        combo_str = f"Нет {req_short}"
-        why_txt = f"Нет обязательной способности {req_short}  •  {wax_txt}, {pot}★"
+        combo_str = f"No {req_short}" if CURRENT_LANG == "en" else f"Нет {req_short}"
+        why_txt = (
+            f"Missing required ability {req_short}  •  {wax_txt}, {pot}★"
+            if CURRENT_LANG == "en"
+            else f"Нет обязательной способности {req_short}  •  {wax_txt}, {pot}★"
+        )
     else:
         if req_rule and has_req_ability:
             readable_parts.append(req_rule[2])
@@ -3584,12 +4172,12 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                         readable_parts.append(part)
                 stat_raw, stat_lo, stat_hi, _, _ = parse_price_info(raw_cell)
 
-        combo_str = " + ".join(dict.fromkeys(readable_parts)) or "Базовые статы"
+        combo_str = " + ".join(dict.fromkeys(readable_parts)) or ("Base stats" if CURRENT_LANG == "en" else "Базовые статы")
         why_txt = f"{combo_str}  •  {wax_txt}, {pot}★"
 
         if "pot-dependant" in str(stat_raw).lower():
             stat_lo, stat_hi = None, None
-            stat_price_str = "Зависит от ★"
+            stat_price_str = tr("pot_dep")
             stat_color_key = "MUTED"
         else:
             stat_price_str = pretty_price(stat_raw, stat_lo, stat_hi)
@@ -3597,11 +4185,17 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                 stat_price_str = f"{stat_price_str} ↑"
             stat_color_key = price_color_key(stat_lo, stat_hi)
 
+    # Расчёт вероятностного EV для Caustic / частичного вощения
+    wax_ev = estimate_wax_ev(
+        item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp_lo, turp_hi, missing_req=missing_req,
+    ) if wax_mode == "partial" else None
+
     stat_mid = ((stat_lo + stat_hi) / 2.0) if stat_lo is not None else -1.0
     turp_mid = ((turp_lo + turp_hi) / 2.0) if (turp_lo is not None and turp_hi > 0) else -1.0
-    turp_better = (turp_mid > 0.0) and (stat_lo is None or turp_mid > stat_mid + 0.05)
+    ev_mid = ((wax_ev["ev_lo"] + wax_ev["ev_hi"]) / 2.0) if wax_ev else -1.0
+    turp_better = (turp_mid > 0.0) and (stat_lo is None or turp_mid > stat_mid + 0.05) and (turp_mid > ev_mid)
 
-    turp_title = f"TURPENTINE ({pot}★)  ↑ ВЫГОДНЕЕ" if turp_better else f"ПОД TURPENTINE ({pot}★)"
+    turp_title = tr("turp_better", pot=pot) if turp_better else tr("turp_sub", pot=pot)
     turp_color_key = "GREEN" if turp_better else "MUTED"
 
     extra_parts = []
@@ -3609,13 +4203,25 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         extra_parts.append(turp_formula)
     if wax_mode == "partial":
         rem = (5 - waxes_count) if waxes_count else "1–4"
-        extra_parts.append(f"Осталось восков: {rem} (аукцион ↑)")
+        extra_parts.append(
+            f"Open wax slots: {rem} (overpay upside ↑)" if CURRENT_LANG == "en"
+            else f"Осталось восков: {rem} (аукцион ↑)"
+        )
     if missing_req:
-        extra_parts.append(f"Включите галочку ниже, если есть {req_rule[2]}.")
-    extra_txt = "  •  ".join(extra_parts) if extra_parts else "Оценка по статам."
+        extra_parts.append(
+            f"Enable the checkbox below if it has {req_rule[2]}." if CURRENT_LANG == "en"
+            else f"Включите галочку ниже, если есть {req_rule[2]}."
+        )
+    extra_txt = "  •  ".join(extra_parts) if extra_parts else ("Rolled stat valuation." if CURRENT_LANG == "en" else "Оценка по статам.")
 
-    # Лучшая из двух цен — для калькулятора «Трейд» и списка «Недавние»
-    if turp_better:
+    if wax_ev and ev_mid >= max(stat_mid, turp_mid):
+        best_lo, best_hi = wax_ev["ev_lo"], wax_ev["ev_hi"]
+        trade_disp = wax_ev["ev_str"]
+        best_color = "PURPLE"
+        label = f"{pot}★ ({wax_ev['caustics']}/{wax_ev['used']} Caustic)"
+        recent_price = f"{trade_disp} (Caustic)"
+        mini_price = f"{_short_range(best_lo, best_hi)} (Caustic)"
+    elif turp_better:
         best_lo, best_hi = turp_lo, turp_hi
         trade_disp = fmt_signs(turp_lo, turp_hi)
         best_color = "GREEN"
@@ -3628,80 +4234,174 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         best_lo, best_hi = stat_lo, stat_hi
         trade_disp = stat_price_str
         best_color = stat_color_key
-        label = f"{combo_str[:22]} ({pot}★, статы)"
+        label = f"{combo_str[:22]} ({pot}★)"
         recent_price = stat_price_str
         mini_price = stat_price_str
 
     return {
-        "stat_title": "ПО СТАТАМ",
+        "stat_title": tr("stats_title"),
         "stat_price_str": stat_price_str, "stat_lo": stat_lo, "stat_hi": stat_hi, "stat_color_key": stat_color_key,
         "show_turp": True, "turp_title": turp_title, "turp_price_str": turp_price_str,
         "turp_lo": turp_lo, "turp_hi": turp_hi, "turp_color_key": turp_color_key, "turp_better": turp_better,
+        "wax_ev": wax_ev,
         "price_str": recent_price, "lo": best_lo, "hi": best_hi, "color_key": best_color,
         "mini_price": mini_price, "trade_disp": trade_disp,
         "why": why_txt, "extra": extra_txt, "label": label,
     }
 
 
-# ───────────── Подсчёт звёзд Potential по картинке (справа ИЛИ снизу — для Roblox и Discord!) ─────────────
-def _count_stars_in_crop(crop):
+# ───────────── Улучшенный подсчёт звёзд Potential (0..5★) — Roblox + Discord (светлый и тёмный фон!) ─────────────
+def _count_stars_in_crop(crop_rgb):
     """
-    Считает заполненные звёзды (0..5) по внутренней сердцевине (50%) каждой звезды
-    и относительному контрасту между звёздами — не путает пустые серые звёзды на синем фоне BSSTRADES.
+    Надёжный детектор 5 звёзд Potential:
+      - работает на светлых карточках Roblox, синих BSSTRADES и тёмном Discord;
+      - комбинирует абсолютный контраст яркости + золотой цвет звёзд;
+      - отсекает рамки карточки и правый скроллбар по разрывам и высоте кластеров (не превращает 5★ в 3★!).
     """
+    crop = crop_rgb.convert("RGB")
     cw, ch = crop.size
     if cw < 16 or ch < 5:
         return None
     px = crop.load()
-    border_vals = [px[x, 0] for x in range(cw)] + [px[x, ch - 1] for x in range(cw)]
-    border_vals.sort()
-    bg = border_vals[int(len(border_vals) * 0.75)]
-    outline_thr = min(175, int(bg - 18))
 
-    active_x = [x for x in range(cw) if any(px[x, y] < outline_thr for y in range(ch))]
-    if len(active_x) < 12:
-        return None
-    lx, rx = active_x[0], active_x[-1] + 1
-    span = rx - lx
-    if span < 12:
+    # Определяем медианный цвет фона по верхней и нижней кромкам
+    br_l, bg_l, bb_l, blum_l = [], [], [], []
+    for x in range(cw):
+        for y in (0, ch - 1):
+            r, g, b = px[x, y]
+            br_l.append(r); bg_l.append(g); bb_l.append(b)
+            blum_l.append(0.299 * r + 0.587 * g + 0.114 * b)
+    br_l.sort(); bg_l.sort(); bb_l.sort(); blum_l.sort()
+    mid_i = len(blum_l) // 2
+    bg_r, bg_g, bg_b = br_l[mid_i], bg_l[mid_i], bb_l[mid_i]
+    bg_lum = blum_l[mid_i]
+
+    def _pix_fg_score(r, g, b):
+        lum = 0.299 * r + 0.587 * g + 0.114 * b
+        lum_diff = abs(lum - bg_lum)
+        col_diff = (abs(r - bg_r) + abs(g - bg_g) + abs(b - bg_b)) / 3.0
+        gold = max(0.0, min(r - b, g - b) * 0.9) if (r > 130 and g > 105 and r >= g - 25) else 0.0
+        return max(lum_diff, col_diff, gold)
+
+    # Строим 1D-профиль активности по колонкам X (исключая вертикальные сплошные линии рамки карточки)
+    fg_thr = 22.0
+    col_hits = []
+    col_ymin = []
+    col_ymax = []
+    for x in range(cw):
+        hits = 0
+        y0, y1 = ch, -1
+        for y in range(ch):
+            r, g, b = px[x, y]
+            if _pix_fg_score(r, g, b) >= fg_thr:
+                hits += 1
+                if y < y0:
+                    y0 = y
+                if y > y1:
+                    y1 = y
+        col_hits.append(hits)
+        col_ymin.append(y0)
+        col_ymax.append(y1)
+
+    # Находим горизонтальные кластеры (отдельные звёзды)
+    blobs = []
+    in_b = False
+    b_start = 0
+    for x, h in enumerate(col_hits):
+        active = h >= 2
+        if active and not in_b:
+            in_b = True
+            b_start = x
+        elif not active and in_b:
+            in_b = False
+            blobs.append((b_start, x))
+    if in_b:
+        blobs.append((b_start, cw))
+
+    # Фильтруем явный мусор (двоеточие ':' шириной 1-2px в самом начале или правую тонкую рамку на всю высоту)
+    clean_blobs = []
+    for x0, x1 in blobs:
+        bw = x1 - x0
+        if bw < 2:
+            continue
+        # Если в самом левом краю кропа узкое двоеточие перед большим зазором — пропускаем
+        if not clean_blobs and x0 <= 4 and bw <= max(3, int(ch * 0.35)):
+            continue
+        # Останавливаемся, если до следующего кластера огромный пустой разрыв (дальше идёт другой UI / рамка)
+        if clean_blobs:
+            prev_x0, prev_x1 = clean_blobs[-1]
+            prev_w = max(4, prev_x1 - prev_x0)
+            gap = x0 - prev_x1
+            if gap > max(8, int(max(ch, prev_w) * 1.15)):
+                break
+        clean_blobs.append((x0, x1))
+        if len(clean_blobs) >= 5:
+            break
+
+    if not clean_blobs:
         return None
 
-    active_y = [y for y in range(ch) if any(px[x, y] < outline_thr for x in range(lx, rx))]
-    ty = active_y[0] if active_y else 0
-    by = (active_y[-1] + 1) if active_y else ch
+    # Определяем 5 слотов звёзд:
+    # 1) Если нашлось ровно 5 отдельных кластеров с разумной шириной — используем точные границы каждого!
+    slots = None
+    if len(clean_blobs) == 5:
+        widths = [x1 - x0 for x0, x1 in clean_blobs]
+        if min(widths) >= max(3, int(max(widths) * 0.45)):
+            slots = clean_blobs
+
+    if slots is None:
+        lx = clean_blobs[0][0]
+        rx = clean_blobs[-1][1]
+        span = rx - lx
+        # Ограничиваем span сверху, если вдруг правая граница зацепила лишний хвост (> 7.5 высоты строки)
+        max_sane_span = int(ch * 7.2)
+        if span > max_sane_span:
+            rx = lx + max_sane_span
+            span = rx - lx
+        if span < 12:
+            return None
+        slots = [
+            (lx + int(i * span / 5.0), lx + int((i + 1) * span / 5.0))
+            for i in range(5)
+        ]
+
+    # Вертикальные границы ряда звёзд
+    all_y0 = [col_ymin[x] for ax, bx in slots for x in range(ax, min(cw, bx)) if col_ymax[x] >= col_ymin[x]]
+    all_y1 = [col_ymax[x] for ax, bx in slots for x in range(ax, min(cw, bx)) if col_ymax[x] >= col_ymin[x]]
+    ty = min(all_y0) if all_y0 else 0
+    by = (max(all_y1) + 1) if all_y1 else ch
     sh = max(3, by - ty)
+    cy1 = ty + max(1, int(sh * 0.20))
+    cy2 = max(cy1 + 1, by - max(1, int(sh * 0.20)))
 
-    # Измеряем потемнение в центре каждой из 5 звёзд (пропускаем внешнюю рамку 22% с каждой стороны)
-    cy1 = ty + max(1, int(sh * 0.22))
-    cy2 = max(cy1 + 1, by - max(1, int(sh * 0.22)))
-    deltas = []
-    for i in range(5):
-        ax = lx + int(i * span / 5)
-        bx = lx + int((i + 1) * span / 5)
+    # Измеряем заполненность сердцевины каждой из 5 звёзд (учитывает и тёмную заливку на светлом фоне, и золотую на тёмном!)
+    scores = []
+    for ax, bx in slots:
         sw = max(2, bx - ax)
-        cx1 = ax + max(1, int(sw * 0.22))
-        cx2 = max(cx1 + 1, bx - max(1, int(sw * 0.22)))
-        vals = [px[x, y] for x in range(cx1, cx2) for y in range(cy1, cy2)]
+        cx1 = ax + max(1, int(sw * 0.20))
+        cx2 = max(cx1 + 1, bx - max(1, int(sw * 0.20)))
+        vals = []
+        for x in range(max(0, cx1), min(cw, cx2)):
+            for y in range(max(0, cy1), min(ch, cy2)):
+                r, g, b = px[x, y]
+                vals.append(_pix_fg_score(r, g, b))
         if not vals:
-            deltas.append(0.0)
+            scores.append(0.0)
         else:
-            # Берём среднее самых тёмных 60% пикселей центра (чтобы центр звезды не размывался краями лучей)
-            vals.sort()
-            k = max(1, int(len(vals) * 0.60))
-            core_mean = sum(vals[:k]) / k
-            deltas.append(max(0.0, bg - core_mean))
+            vals.sort(reverse=True)
+            k = max(1, int(len(vals) * 0.55))
+            scores.append(sum(vals[:k]) / k)
 
-    max_d = max(deltas)
-    if max_d < 36.0:
+    max_s = max(scores)
+    if max_s < 32.0:
         return 0
-    # Относительный порог: пустая полая звезда на синем фоне имеет delta ~15-35, заполненная ~90-160
-    thr = max(38.0, max_d * 0.58)
+    # Относительный порог: полая звезда имеет низкий core score (~10-30), заполненная ~70-180
+    thr = max(34.0, max_s * 0.54)
     filled = 0
-    for d in deltas:
-        if d >= thr:
+    for sc in scores:
+        if sc >= thr:
             filled += 1
         elif filled > 0:
-            # Звёзды заполняются строго слева направо — останавливаемся на первой пустой
             break
     return filled
 
@@ -3929,15 +4629,40 @@ def detect_icon_color_pil(img):
         return None
 
 
+def _classify_wax_hue(r, g, b):
+    mx, mn = max(r, g, b), min(r, g, b)
+    d = mx - mn
+    if mx <= 68 or d <= 36 or (d / float(mx)) <= 0.28:
+        return None
+    if mx == r:
+        hue = (60.0 * ((g - b) / float(d))) % 360.0
+    elif mx == g:
+        hue = 60.0 * ((b - r) / float(d) + 2.0)
+    else:
+        hue = 60.0 * ((r - g) / float(d) + 4.0)
+    if 258.0 <= hue <= 338.0:
+        return "caustic"
+    if 170.0 <= hue < 258.0:
+        return "swirled"
+    if 35.0 <= hue < 78.0:
+        return "soft"
+    if hue < 35.0 or hue > 338.0:
+        return "hard"
+    return "other"
+
+
 def count_waxes_from_pil(img, wax_bbox):
-    """Считает количество цветных иконок восков (0..5) в полосе под надписью 'Waxes Used' по кластерам."""
+    """
+    Определяет количество и ТИПЫ цветных иконок восков (Caustic / Hard / Soft / Swirled)
+    в полосе под надписью 'Waxes Used'. Возвращает dict {'count': n, 'types': [...]}.
+    """
     try:
         xs = [p[0] for p in wax_bbox]
         ys = [p[1] for p in wax_bbox]
         x1, x2, y1, y2 = int(min(xs)), int(max(xs)), int(min(ys)), int(max(ys))
         h_word = max(8, y2 - y1)
         bx1 = max(0, x1 - int(h_word * 0.8))
-        bx2 = min(img.width, x1 + int((x2 - x1) * 2.2))
+        bx2 = min(img.width, x1 + int((x2 - x1) * 2.3))
         by1 = min(img.height, y2 + 3)
         by2 = min(img.height, y2 + int(h_word * 4.2))
         if bx2 - bx1 < 45 or by2 - by1 < 12:
@@ -3945,36 +4670,55 @@ def count_waxes_from_pil(img, wax_bbox):
         crop = img.crop((bx1, by1, bx2, by2)).convert("RGB")
         cw, ch = crop.size
         px = crop.load()
-        # Для каждого x считаем число насыщенных пикселей (цветные воски)
+
         col_hits = []
+        col_votes = []
         for x in range(0, cw, 2):
             hits = 0
+            votes = {}
             for y in range(0, ch, 2):
                 r, g, b = px[x, y]
-                mx, mn = max(r, g, b), min(r, g, b)
-                if mx > 68 and (mx - mn) > 36 and ((mx - mn) / float(mx)) > 0.28:
+                wt = _classify_wax_hue(r, g, b)
+                if wt:
                     hits += 1
+                    votes[wt] = votes.get(wt, 0) + 1
             col_hits.append(hits >= 3)
-        # Подсчёт отдельных кластеров (иконок воска) с допуском мелкого разрыва в 1 шаг
-        clusters = 0
+            col_votes.append(votes)
+
+        wax_types = []
+        run_votes = {}
         run = 0
         gap = 0
         min_run = max(3, int(cw / 32))
-        for active in col_hits:
+
+        def _flush_cluster():
+            if run >= min_run and len(wax_types) < 5:
+                # Swirled Wax часто имеет смесь голубого + фиолетового; Caustic — преимущественно фиолетовый/пурпурный
+                c_v = run_votes.get("caustic", 0)
+                sw_v = run_votes.get("swirled", 0)
+                tot_v = sum(run_votes.values()) or 1
+                if sw_v >= max(4, int(tot_v * 0.30)) and c_v >= max(3, int(tot_v * 0.22)):
+                    wax_types.append("swirled")
+                else:
+                    best_wt = max(run_votes.items(), key=lambda kv: kv[1])[0] if run_votes else "other"
+                    wax_types.append(best_wt)
+
+        for idx, active in enumerate(col_hits):
             if active:
                 run += 1
                 gap = 0
+                for k, v in col_votes[idx].items():
+                    run_votes[k] = run_votes.get(k, 0) + v
             else:
                 if run > 0:
                     gap += 1
                     if gap >= 2:
-                        if run >= min_run:
-                            clusters += 1
+                        _flush_cluster()
                         run = 0
                         gap = 0
-        if run >= min_run:
-            clusters += 1
-        return min(5, clusters)
+                        run_votes = {}
+        _flush_cluster()
+        return {"count": len(wax_types), "types": wax_types}
     except Exception:
         return None
 
@@ -3987,19 +4731,23 @@ def count_stars_from_pil(img, pot_bbox):
         w_word = max(20, x2 - x1)
         h_word = max(8, y2 - y1)
 
-        # 1. Пробуем справа от "Potential:" (Roblox и Discord Toy Drum)
-        rx1, rx2 = x2 + 2, min(img.width, x2 + 2 + int(w_word * 1.05))
-        ry1, ry2 = max(0, y1 - 2), min(img.height, y2 + 2)
+        # 1. Широкая полоса справа от "Potential:" (2.15× ширины слова — гарантированно вмещает все 5 звёзд!)
+        rx1 = x2 + 1
+        rx2 = min(img.width, x2 + 2 + int(w_word * 2.15))
+        ry1 = max(0, y1 - max(3, int(h_word * 0.25)))
+        ry2 = min(img.height, y2 + max(3, int(h_word * 0.25)))
         if rx2 - rx1 >= 18 and ry2 - ry1 >= 5:
-            res = _count_stars_in_crop(img.crop((rx1, ry1, rx2, ry2)).convert("L"))
+            res = _count_stars_in_crop(img.crop((rx1, ry1, rx2, ry2)))
             if res is not None:
                 return res
 
-        # 2. Если справа пусто — пробуем СНИЗУ под "Potential:" (карточки Discord Smiley Sticker!)
-        bx1, bx2 = max(0, x1 - 4), min(img.width, x1 + int(w_word * 1.45))
-        by1, by2 = min(img.height, y2 + 1), min(img.height, y2 + int(h_word * 1.7) + 4)
+        # 2. Если справа пусто — пробуем СНИЗУ под "Potential:" (карточки Discord!)
+        bx1 = max(0, x1 - 4)
+        bx2 = min(img.width, x1 + int(w_word * 2.05))
+        by1 = min(img.height, y2 + 1)
+        by2 = min(img.height, y2 + int(h_word * 1.9) + 5)
         if bx2 - bx1 >= 18 and by2 - by1 >= 5:
-            return _count_stars_in_crop(img.crop((bx1, by1, bx2, by2)).convert("L"))
+            return _count_stars_in_crop(img.crop((bx1, by1, bx2, by2)))
     except Exception:
         pass
     return None
@@ -4101,61 +4849,143 @@ Function Await($WinRtTask, $ResultType) {
 Function CountStarsBox($bmp, $x1, $y1, $x2, $y2) {
     $cw = $x2 - $x1; $ch = $y2 - $y1
     if ($cw -lt 16 -or $ch -lt 5) { return -1 }
-    $bvals = New-Object System.Collections.Generic.List[double]
+    $brL = New-Object System.Collections.Generic.List[double]
+    $bgL = New-Object System.Collections.Generic.List[double]
+    $bbL = New-Object System.Collections.Generic.List[double]
+    $blL = New-Object System.Collections.Generic.List[double]
+    $ey2 = $y2 - 1
     for ($px = $x1; $px -lt $x2; $px++) {
-        $c1 = $bmp.GetPixel($px, $y1); $bvals.Add(($c1.R + $c1.G + $c1.B) / 3.0)
-        $c2 = $bmp.GetPixel($px, $y2 - 1); $bvals.Add(($c2.R + $c2.G + $c2.B) / 3.0)
+        foreach ($ey in @($y1, $ey2)) {
+            $c = $bmp.GetPixel($px, $ey)
+            $brL.Add([double]$c.R); $bgL.Add([double]$c.G); $bbL.Add([double]$c.B)
+            $blL.Add(0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B)
+        }
     }
-    $bvals.Sort()
-    $bg = $bvals[[int]($bvals.Count * 0.75)]
-    $outThr = [Math]::Min(175.0, $bg - 18.0)
-    $firstX = -1; $lastX = -1; $firstY = $y2; $lastY = $y1
-    for ($px = $x1; $px -lt $x2; $px++) {
-        for ($py = $y1; $py -lt $y2; $py++) {
-            $c = $bmp.GetPixel($px, $py)
-            if ((($c.R + $c.G + $c.B) / 3.0) -lt $outThr) {
-                if ($firstX -lt 0) { $firstX = $px }
-                $lastX = $px
-                if ($py -lt $firstY) { $firstY = $py }
-                if ($py -gt $lastY) { $lastY = $py }
+    $brL.Sort(); $bgL.Sort(); $bbL.Sort(); $blL.Sort()
+    $mi = [int]($blL.Count / 2)
+    $bgR = $brL[$mi]; $bgG = $bgL[$mi]; $bgB = $bbL[$mi]; $bgLum = $blL[$mi]
+
+    $colHits = New-Object int[] $cw
+    $colY0 = New-Object int[] $cw
+    $colY1 = New-Object int[] $cw
+    for ($ix = 0; $ix -lt $cw; $ix++) {
+        $px = $x1 + $ix
+        $hits = 0; $ym0 = $ch; $ym1 = -1
+        for ($iy = 0; $iy -lt $ch; $iy++) {
+            $c = $bmp.GetPixel($px, $y1 + $iy)
+            $r = [double]$c.R; $g = [double]$c.G; $b = [double]$c.B
+            $lum = 0.299 * $r + 0.587 * $g + 0.114 * $b
+            $sc = [Math]::Max([Math]::Abs($lum - $bgLum), ([Math]::Abs($r - $bgR) + [Math]::Abs($g - $bgG) + [Math]::Abs($b - $bgB)) / 3.0)
+            if ($r -gt 130 -and $g -gt 105 -and $r -ge ($g - 25)) {
+                $gd = [Math]::Min($r - $b, $g - $b) * 0.9
+                if ($gd -gt $sc) { $sc = $gd }
+            }
+            if ($sc -ge 22.0) {
+                $hits++
+                if ($iy -lt $ym0) { $ym0 = $iy }
+                if ($iy -gt $ym1) { $ym1 = $iy }
+            }
+        }
+        $colHits[$ix] = $hits; $colY0[$ix] = $ym0; $colY1[$ix] = $ym1
+    }
+
+    $blobs = New-Object System.Collections.Generic.List[object]
+    $inB = $false; $bSt = 0
+    for ($ix = 0; $ix -lt $cw; $ix++) {
+        if ($colHits[$ix] -ge 2 -and -not $inB) { $inB = $true; $bSt = $ix }
+        elseif ($colHits[$ix] -lt 2 -and $inB) { $inB = $false; $blobs.Add(@($bSt, $ix)) }
+    }
+    if ($inB) { $blobs.Add(@($bSt, $cw)) }
+
+    $clean = New-Object System.Collections.Generic.List[object]
+    foreach ($bl in $blobs) {
+        $bw = $bl[1] - $bl[0]
+        if ($bw -lt 2) { continue }
+        if ($clean.Count -eq 0 -and $bl[0] -le 4 -and $bw -le [Math]::Max(3, [int]($ch * 0.35))) { continue }
+        if ($clean.Count -gt 0) {
+            $prev = $clean[$clean.Count - 1]
+            $pw = [Math]::Max(4, $prev[1] - $prev[0])
+            if (($bl[0] - $prev[1]) -gt [Math]::Max(8, [int]([Math]::Max($ch, $pw) * 1.15))) { break }
+        }
+        $clean.Add($bl)
+        if ($clean.Count -ge 5) { break }
+    }
+    if ($clean.Count -eq 0) { return -1 }
+
+    $slots = $null
+    if ($clean.Count -eq 5) {
+        $minW = 9999; $maxW = 0
+        foreach ($bl in $clean) {
+            $w = $bl[1] - $bl[0]
+            if ($w -lt $minW) { $minW = $w }
+            if ($w -gt $maxW) { $maxW = $w }
+        }
+        if ($minW -ge [Math]::Max(3, [int]($maxW * 0.45))) { $slots = $clean }
+    }
+    if ($null -eq $slots) {
+        $lx = $clean[0][0]; $rx = $clean[$clean.Count - 1][1]
+        $span = $rx - $lx
+        $maxSane = [int]($ch * 7.2)
+        if ($span -gt $maxSane) { $rx = $lx + $maxSane; $span = $rx - $lx }
+        if ($span -lt 12) { return -1 }
+        $slots = New-Object System.Collections.Generic.List[object]
+        for ($si = 0; $si -lt 5; $si++) {
+            $s0 = $lx + [int]($si * $span / 5.0)
+            $s1 = $lx + [int](($si + 1) * $span / 5.0)
+            $slots.Add(@($s0, $s1))
+        }
+    }
+
+    $ty = $ch; $by = 0
+    foreach ($sl in $slots) {
+        for ($ix = $sl[0]; $ix -lt [Math]::Min($cw, $sl[1]); $ix++) {
+            if ($colY1[$ix] -ge $colY0[$ix]) {
+                if ($colY0[$ix] -lt $ty) { $ty = $colY0[$ix] }
+                if (($colY1[$ix] + 1) -gt $by) { $by = $colY1[$ix] + 1 }
             }
         }
     }
-    if ($firstX -lt 0 -or ($lastX - $firstX) -lt 12) { return -1 }
-    $span = $lastX - $firstX + 1
-    $sh = [Math]::Max(3, $lastY - $firstY + 1)
-    $cy1 = $firstY + [Math]::Max(1, [int]($sh * 0.22))
-    $cy2 = [Math]::Max($cy1 + 1, $lastY + 1 - [Math]::Max(1, [int]($sh * 0.22)))
-    $deltas = New-Object double[] 5
-    $maxD = 0.0
+    if ($by -le $ty) { $ty = 0; $by = $ch }
+    $sh = [Math]::Max(3, $by - $ty)
+    $cy1 = $ty + [Math]::Max(1, [int]($sh * 0.20))
+    $cy2 = [Math]::Max($cy1 + 1, $by - [Math]::Max(1, [int]($sh * 0.20)))
+
+    $scores = New-Object double[] 5
+    $maxS = 0.0
     for ($si = 0; $si -lt 5; $si++) {
-        $ax = $firstX + [int]($si * $span / 5.0)
-        $bx = $firstX + [int](($si + 1) * $span / 5.0)
+        $ax = $slots[$si][0]; $bx = $slots[$si][1]
         $sw = [Math]::Max(2, $bx - $ax)
-        $cx1 = $ax + [Math]::Max(1, [int]($sw * 0.22))
-        $cx2 = [Math]::Max($cx1 + 1, $bx - [Math]::Max(1, [int]($sw * 0.22)))
+        $cx1 = $ax + [Math]::Max(1, [int]($sw * 0.20))
+        $cx2 = [Math]::Max($cx1 + 1, $bx - [Math]::Max(1, [int]($sw * 0.20)))
         $vals = New-Object System.Collections.Generic.List[double]
-        for ($px = $cx1; $px -lt $cx2; $px++) {
-            for ($py = $cy1; $py -lt $cy2; $py++) {
-                $c = $bmp.GetPixel($px, $py)
-                $vals.Add(($c.R + $c.G + $c.B) / 3.0)
+        for ($ix = [Math]::Max(0, $cx1); $ix -lt [Math]::Min($cw, $cx2); $ix++) {
+            for ($iy = [Math]::Max(0, $cy1); $iy -lt [Math]::Min($ch, $cy2); $iy++) {
+                $c = $bmp.GetPixel($x1 + $ix, $y1 + $iy)
+                $r = [double]$c.R; $g = [double]$c.G; $b = [double]$c.B
+                $lum = 0.299 * $r + 0.587 * $g + 0.114 * $b
+                $sc = [Math]::Max([Math]::Abs($lum - $bgLum), ([Math]::Abs($r - $bgR) + [Math]::Abs($g - $bgG) + [Math]::Abs($b - $bgB)) / 3.0)
+                if ($r -gt 130 -and $g -gt 105 -and $r -ge ($g - 25)) {
+                    $gd = [Math]::Min($r - $b, $g - $b) * 0.9
+                    if ($gd -gt $sc) { $sc = $gd }
+                }
+                $vals.Add($sc)
             }
         }
         if ($vals.Count -gt 0) {
-            $vals.Sort()
-            $k = [Math]::Max(1, [int]($vals.Count * 0.60))
+            $vals.Sort(); $vals.Reverse()
+            $k = [Math]::Max(1, [int]($vals.Count * 0.55))
             $sum = 0.0
             for ($vi = 0; $vi -lt $k; $vi++) { $sum += $vals[$vi] }
-            $d = [Math]::Max(0.0, $bg - ($sum / $k))
-            $deltas[$si] = $d
-            if ($d -gt $maxD) { $maxD = $d }
+            $avg = $sum / $k
+            $scores[$si] = $avg
+            if ($avg -gt $maxS) { $maxS = $avg }
         }
     }
-    if ($maxD -lt 36.0) { return 0 }
-    $thr = [Math]::Max(38.0, $maxD * 0.58)
+    if ($maxS -lt 32.0) { return 0 }
+    $thr = [Math]::Max(34.0, $maxS * 0.54)
     $filled = 0
     for ($si = 0; $si -lt 5; $si++) {
-        if ($deltas[$si] -ge $thr) { $filled++ }
+        if ($scores[$si] -ge $thr) { $filled++ }
         elseif ($filled -gt 0) { break }
     }
     return $filled
@@ -4299,12 +5129,14 @@ Function DetectIconColor($bmp) {
 Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2) {
     $hw = [Math]::Max(8, $wy2 - $wy1)
     $bx1 = [Math]::Max(0, $wx1 - [int]($hw * 0.8))
-    $bx2 = [Math]::Min($bmp.Width, $wx1 + [int](($wx2 - $wx1) * 2.2))
+    $bx2 = [Math]::Min($bmp.Width, $wx1 + [int](($wx2 - $wx1) * 2.3))
     $by1 = [Math]::Min($bmp.Height, $wy2 + 3)
     $by2 = [Math]::Min($bmp.Height, $wy2 + [int]($hw * 4.2))
     $cw = $bx2 - $bx1; $ch = $by2 - $by1
-    if ($cw -lt 45 -or $ch -lt 12) { return -1 }
-    $clusters = 0; $run = 0; $gap = 0
+    if ($cw -lt 45 -or $ch -lt 12) { return "" }
+    $types = New-Object System.Collections.Generic.List[string]
+    $run = 0; $gap = 0
+    $votes = @{ caustic=0; swirled=0; soft=0; hard=0; other=0 }
     $minRun = [Math]::Max(3, [int]($cw / 32))
     for ($px = $bx1; $px -lt $bx2; $px += 2) {
         $hits = 0
@@ -4313,19 +5145,50 @@ Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2) {
             $r = [int]$c.R; $g = [int]$c.G; $bl = [int]$c.B
             $mx = [Math]::Max($r, [Math]::Max($g, $bl))
             $mn = [Math]::Min($r, [Math]::Min($g, $bl))
-            if ($mx -gt 68 -and ($mx - $mn) -gt 36 -and (($mx - $mn) / [double]$mx) -gt 0.28) { $hits++ }
+            $d = $mx - $mn
+            if ($mx -gt 68 -and $d -gt 36 -and ($d / [double]$mx) -gt 0.28) {
+                $hits++
+                if ($mx -eq $r) { $hue = (60.0 * (($g - $bl) / [double]$d)) % 360.0; if ($hue -lt 0) { $hue += 360.0 } }
+                elseif ($mx -eq $g) { $hue = 60.0 * (($bl - $r) / [double]$d + 2.0) }
+                else { $hue = 60.0 * (($r - $g) / [double]$d + 4.0) }
+                if ($hue -ge 258 -and $hue -le 338) { $votes["caustic"]++ }
+                elseif ($hue -ge 170 -and $hue -lt 258) { $votes["swirled"]++ }
+                elseif ($hue -ge 35 -and $hue -lt 78) { $votes["soft"]++ }
+                elseif ($hue -lt 35 -or $hue -gt 338) { $votes["hard"]++ }
+                else { $votes["other"]++ }
+            }
         }
         if ($hits -ge 3) { $run++; $gap = 0 }
         elseif ($run -gt 0) {
             $gap++
             if ($gap -ge 2) {
-                if ($run -ge $minRun) { $clusters++ }
-                $run = 0; $gap = 0
+                if ($run -ge $minRun -and $types.Count -lt 5) {
+                    $totV = $votes["caustic"] + $votes["swirled"] + $votes["soft"] + $votes["hard"] + $votes["other"]
+                    if ($totV -lt 1) { $totV = 1 }
+                    if ($votes["swirled"] -ge [Math]::Max(4, [int]($totV * 0.30)) -and $votes["caustic"] -ge [Math]::Max(3, [int]($totV * 0.22))) {
+                        $types.Add("swirled")
+                    } else {
+                        $bk = "other"; $bv = -1
+                        foreach ($k in @("caustic","swirled","hard","soft","other")) { if ($votes[$k] -gt $bv) { $bv = $votes[$k]; $bk = $k } }
+                        $types.Add($bk)
+                    }
+                }
+                $run = 0; $gap = 0; $votes = @{ caustic=0; swirled=0; soft=0; hard=0; other=0 }
             }
         }
     }
-    if ($run -ge $minRun) { $clusters++ }
-    return [Math]::Min(5, $clusters)
+    if ($run -ge $minRun -and $types.Count -lt 5) {
+        $totV = $votes["caustic"] + $votes["swirled"] + $votes["soft"] + $votes["hard"] + $votes["other"]
+        if ($totV -lt 1) { $totV = 1 }
+        if ($votes["swirled"] -ge [Math]::Max(4, [int]($totV * 0.30)) -and $votes["caustic"] -ge [Math]::Max(3, [int]($totV * 0.22))) {
+            $types.Add("swirled")
+        } else {
+            $bk = "other"; $bv = -1
+            foreach ($k in @("caustic","swirled","hard","soft","other")) { if ($votes[$k] -gt $bv) { $bv = $votes[$k]; $bk = $k } }
+            $types.Add($bk)
+        }
+    }
+    return ($types -join ",")
 }
 Function EmitThumb($bmp, $tag, $x1, $y1, $x2, $y2) {
     $cw = $x2 - $x1; $ch = $y2 - $y1
@@ -4414,22 +5277,28 @@ if ($null -ne $engine) {
         EmitThumb $bmp "mid" ([int]($bmp.Width * 0.04)) ([int]($bmp.Height * 0.18)) ([int]($bmp.Width * 0.96)) ([int]($bmp.Height * 0.82))
     }
     if ($null -ne $waxBox) {
-        $wc = CountWaxesBox $bmp $waxBox[0] $waxBox[1] $waxBox[2] $waxBox[3]
-        if ($wc -ge 0) { Write-Output ("__WAXES__:" + $wc) }
+        $wtStr = CountWaxesBox $bmp $waxBox[0] $waxBox[1] $waxBox[2] $waxBox[3]
+        if ($wtStr -ne "") {
+            $wtArr = $wtStr.Split(",")
+            Write-Output ("__WAXES__:" + $wtArr.Count)
+            Write-Output ("__WAX_TYPES__:" + $wtStr)
+        } else {
+            Write-Output "__WAXES__:0"
+        }
     }
     if ($null -ne $potRect) {
         $px1 = [int]($potRect.X / $sc); $py1 = [int]($potRect.Y / $sc)
         $pw = [int]([Math]::Max(20, $potRect.Width / $sc)); $ph = [int]([Math]::Max(8, $potRect.Height / $sc))
-        $rx1 = $px1 + $pw + 2
-        $rx2 = [Math]::Min($bmp.Width, $rx1 + [int]($pw * 1.05))
-        $ry1 = [Math]::Max(0, $py1 - 2)
-        $ry2 = [Math]::Min($bmp.Height, $py1 + $ph + 2)
+        $rx1 = $px1 + $pw + 1
+        $rx2 = [Math]::Min($bmp.Width, $rx1 + [int]($pw * 2.15))
+        $ry1 = [Math]::Max(0, $py1 - [Math]::Max(3, [int]($ph * 0.25)))
+        $ry2 = [Math]::Min($bmp.Height, $py1 + $ph + [Math]::Max(3, [int]($ph * 0.25)))
         $st = CountStarsBox $bmp $rx1 $ry1 $rx2 $ry2
         if ($st -lt 0) {
             $bx1 = [Math]::Max(0, $px1 - 4)
-            $bx2 = [Math]::Min($bmp.Width, $px1 + [int]($pw * 1.45))
+            $bx2 = [Math]::Min($bmp.Width, $px1 + [int]($pw * 2.05))
             $by1 = [Math]::Min($bmp.Height, $py1 + $ph + 1)
-            $by2 = [Math]::Min($bmp.Height, $py1 + [int]($ph * 2.7) + 4)
+            $by2 = [Math]::Min($bmp.Height, $py1 + [int]($ph * 2.9) + 5)
             $st = CountStarsBox $bmp $bx1 $by1 $bx2 $by2
         }
         if ($st -ge 0) { Write-Output ("__STARS__:" + $st) }
@@ -4479,7 +5348,7 @@ def _exec_ps_ocr(ps_code):
             pass
     if proc.returncode != 0 and not proc.stdout.strip():
         raise RuntimeError(proc.stderr.strip()[:120] or "Windows OCR не ответил")
-    lines, ypass_lines, gpass_lines, stars, icon_color, waxes_vis, thumbs = [], [], [], None, None, None, {}
+    lines, ypass_lines, gpass_lines, stars, icon_color, waxes_vis, wax_types_vis, thumbs = [], [], [], None, None, None, [], {}
     for raw in proc.stdout.splitlines():
         s = raw.strip()
         if not s:
@@ -4496,6 +5365,9 @@ def _exec_ps_ocr(ps_code):
                 waxes_vis = int(s.split(":", 1)[1])
             except ValueError:
                 pass
+        elif s.startswith("__WAX_TYPES__:"):
+            raw_wt = s.split(":", 1)[1].strip()
+            wax_types_vis = [x.strip().lower() for x in raw_wt.split(",") if x.strip()][:5]
         elif s.startswith("__YPASS__:"):
             yl = s.split(":", 1)[1].strip()
             if yl:
@@ -4519,7 +5391,8 @@ def _exec_ps_ocr(ps_code):
         else:
             lines.append(s)
     lines = _merge_ocr_pass_lines(lines, ypass_lines, gpass_lines)
-    return lines, stars, icon_color, waxes_vis, thumbs
+    waxes_out = {"count": waxes_vis, "types": wax_types_vis} if (waxes_vis is not None or wax_types_vis) else None
+    return lines, stars, icon_color, waxes_out, thumbs
 
 
 def run_windows_ocr_screen(x, y, w, h, app_rect=None):
@@ -4625,7 +5498,11 @@ class SnipOverlay:
         sw = root.winfo_screenwidth()
         self.canvas.create_text(
             sw // 2 - self.vx, 48 - self.vy,
-            text="Обведите мышкой карточку в Roblox или Discord  •  Esc / правый клик — отмена",
+            text=(
+                "Drag around a card in Roblox or Discord  •  Esc / Right-click to cancel"
+                if CURRENT_LANG == "en"
+                else "Обведите мышкой карточку в Roblox или Discord  •  Esc / правый клик — отмена"
+            ),
             fill=theme["GOLD"], font=(FONT, 13, "bold"),
         )
 
@@ -4708,19 +5585,28 @@ class HotkeyDialog:
         self.win.transient(parent)
         self.win.grab_set()
 
+        en = (CURRENT_LANG == "en")
         tk.Label(
-            self.win, text="Настройка горячих клавиш", bg=theme["BG"], fg=theme["GOLD"],
+            self.win, text="Hotkey Settings" if en else "Настройка горячих клавиш", bg=theme["BG"], fg=theme["GOLD"],
             font=(FONT, 12, "bold"),
         ).pack(anchor="w", padx=16, pady=(14, 4))
         tk.Label(
-            self.win, text="На ноутбуках лучше использовать Alt+буква (без Fn).\nРаботает и на русской, и на английской раскладке.",
+            self.win,
+            text=(
+                "Alt+letter works best on laptops (no Fn needed).\nWorks on any keyboard layout."
+                if en
+                else "На ноутбуках лучше использовать Alt+буква (без Fn).\nРаботает и на русской, и на английской раскладке."
+            ),
             bg=theme["BG"], fg=theme["MUTED"], font=(FONT, 8), justify="left",
         ).pack(anchor="w", padx=16, pady=(0, 10))
 
         self.snip_var = tk.StringVar(value=self.snip["label"])
         self.scan_var = tk.StringVar(value=self.scan["label"])
 
-        for key_id, lbl, var in [("snip", "✂ Рамка (скриншот):", self.snip_var), ("scan", "Быстрый скан:", self.scan_var)]:
+        for key_id, lbl, var in [
+            ("snip", "✂ Snip (region):" if en else "✂ Рамка (скриншот):", self.snip_var),
+            ("scan", "Quick Scan:" if en else "Быстрый скан:", self.scan_var),
+        ]:
             row = tk.Frame(self.win, bg=theme["PANEL"], highlightthickness=1, highlightbackground=theme["BORDER"])
             row.pack(fill="x", padx=16, pady=4)
             tk.Label(row, text=lbl, bg=theme["PANEL"], fg=theme["TEXT"], font=(FONT, 9), padx=10, pady=7).pack(side="left")
@@ -4731,18 +5617,20 @@ class HotkeyDialog:
             )
             btn.pack(side="right", padx=8, pady=4)
 
-        self.hint_var = tk.StringVar(value="Нажмите на клавишу справа, затем зажмите новое сочетание")
+        self.hint_var = tk.StringVar(
+            value="Click a hotkey button, then press a new combination" if en else "Нажмите на клавишу справа, затем зажмите новое сочетание"
+        )
         tk.Label(self.win, textvariable=self.hint_var, bg=theme["BG"], fg=theme["PRIMARY"], font=(FONT, 8)).pack(pady=(6, 6))
 
         foot = tk.Frame(self.win, bg=theme["BG"])
         foot.pack(fill="x", padx=16, pady=(2, 10))
         tk.Button(
-            foot, text="Сбросить (Alt+Q / Alt+X)", relief="flat", bd=0, cursor="hand2",
+            foot, text="Reset (Alt+Q / Alt+X)" if en else "Сбросить (Alt+Q / Alt+X)", relief="flat", bd=0, cursor="hand2",
             bg=theme["PANEL_ALT"], fg=theme["MUTED"], font=(FONT, 8), padx=8, pady=5,
             command=self._reset_defaults,
         ).pack(side="left")
         tk.Button(
-            foot, text="Сохранить", relief="flat", bd=0, cursor="hand2",
+            foot, text="Save" if en else "Сохранить", relief="flat", bd=0, cursor="hand2",
             bg=theme["PRIMARY"], fg=theme["BG"], font=(FONT, 9, "bold"), padx=14, pady=5,
             command=self._save,
         ).pack(side="right")
@@ -4801,7 +5689,8 @@ class UpdateDialog:
         self.app = app
         T = app.T
         self.win = tk.Toplevel(app.root)
-        self.win.title(f"Обновления — BSS Value Inspector v{APP_VERSION}")
+        en = (CURRENT_LANG == "en")
+        self.win.title(f"{tr('upd_center')} — BSS Value Inspector v{APP_VERSION}")
         self.win.configure(bg=T["BG"])
         self.win.resizable(False, False)
         self.win.attributes("-topmost", True)
@@ -4816,21 +5705,21 @@ class UpdateDialog:
         wrap.pack(fill="both", expand=True)
 
         tk.Label(
-            wrap, text="Центр обновлений", bg=T["BG"], fg=T["TEXT"],
+            wrap, text=tr("upd_center"), bg=T["BG"], fg=T["TEXT"],
             font=(FONT, 12, "bold"), anchor="w",
         ).pack(fill="x")
 
         cfg = app.update_cfg
-        repo_lbl = cfg.get("github_repo") or "не подключён (укажите в update_config.json)"
-        drive_lbl = "подключён" if cfg.get("fallback_link") else "не задан"
-        mode_lbl = f".exe (лаунчер v{LAUNCHER_VERSION})" if IS_FROZEN else "Python (.pyw)"
+        repo_lbl = cfg.get("github_repo") or ("not configured" if en else "не подключён")
+        drive_lbl = ("connected" if en else "подключён") if cfg.get("fallback_link") else ("not set" if en else "не задан")
+        mode_lbl = (f".exe (launcher v{LAUNCHER_VERSION})" if en else f".exe (лаунчер v{LAUNCHER_VERSION})") if IS_FROZEN else "Python (.pyw)"
 
         info_card = tk.Frame(wrap, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"], padx=10, pady=8)
         info_card.pack(fill="x", pady=(8, 8))
         for k, val in [
-            ("Текущая версия:", f"v{APP_VERSION}  •  {mode_lbl}"),
-            ("Основной канал (GitHub):", repo_lbl),
-            ("Резерв (Google Диск):", drive_lbl),
+            (tr("upd_cur_ver"), f"v{APP_VERSION}  •  {mode_lbl}"),
+            (tr("upd_gh"), repo_lbl),
+            (tr("upd_gd"), drive_lbl),
         ]:
             row = tk.Frame(info_card, bg=T["PANEL"])
             row.pack(fill="x", pady=1)
@@ -4854,21 +5743,21 @@ class UpdateDialog:
         row1 = tk.Frame(wrap, bg=T["BG"])
         row1.pack(fill="x", pady=(0, 6))
         self.btn_check = tk.Button(
-            row1, text="Проверить сейчас", command=self._on_check,
+            row1, text=tr("upd_check_btn"), command=self._on_check,
             bg=T["PRIMARY"], fg=T["BG"], font=(FONT, 9, "bold"),
             relief="flat", bd=0, padx=11, pady=5, cursor="hand2",
         )
         self.btn_check.pack(side="left")
 
         self.btn_apply = tk.Button(
-            row1, text="Установить сейчас", command=self._on_apply,
+            row1, text=tr("upd_apply_btn"), command=self._on_apply,
             bg=T["GREEN"], fg=T["BG"], font=(FONT, 9, "bold"),
             relief="flat", bd=0, padx=11, pady=5, cursor="hand2",
         )
         self.btn_apply.pack(side="left", padx=(6, 0))
 
         tk.Button(
-            row1, text="Закрыть", command=self.win.destroy,
+            row1, text=tr("upd_close"), command=self.win.destroy,
             bg=T["PANEL_ALT"], fg=T["MUTED"], font=(FONT, 9),
             relief="flat", bd=0, padx=10, pady=5, cursor="hand2",
         ).pack(side="right")
@@ -4877,7 +5766,7 @@ class UpdateDialog:
         row2.pack(fill="x")
         if can_rollback_core():
             bver = get_backup_version()
-            rb_lbl = f"Откатить на v{bver}" if bver else "Откатить на встроенную"
+            rb_lbl = tr("upd_rollback", v=bver) if bver else tr("upd_rollback_b")
             tk.Button(
                 row2, text=rb_lbl, command=self._on_rollback,
                 bg=T["PANEL_ALT"], fg=T["GOLD"], font=(FONT, 8, "bold"),
@@ -4886,14 +5775,14 @@ class UpdateDialog:
 
         if cfg.get("github_repo"):
             tk.Button(
-                row2, text="Открыть GitHub",
+                row2, text=tr("upd_open_gh"),
                 command=lambda: webbrowser.open(f"https://github.com/{cfg['github_repo']}/releases"),
                 bg=T["PANEL_ALT"], fg=T["MUTED"], font=(FONT, 8),
                 relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
             ).pack(side="right")
         if os.path.isfile(CRASH_LOG_PATH):
             tk.Button(
-                row2, text="Лог ошибок",
+                row2, text=tr("upd_crash_log"),
                 command=lambda: os.startfile(CRASH_LOG_PATH),
                 bg=T["PANEL_ALT"], fg=T["MUTED"], font=(FONT, 8),
                 relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
@@ -4995,11 +5884,14 @@ class UpdateDialog:
 # ───────────── Главное приложение ─────────────
 class BSSValueInspectorApp:
     def __init__(self, root):
+        global CURRENT_LANG
         self.root = root
         self.settings = load_settings()
+        CURRENT_LANG = "ru" if self.settings.get("lang") == "ru" else "en"
         self.theme_idx = int(self.settings.get("theme_idx", 0)) % len(THEMES)
         self.T = THEMES[self.theme_idx]
         self.db = ValueDatabase()
+        load_live_market_cache()
         self.icon_matcher = IconMatcher()
         self.ev_queue = queue.Queue()
 
@@ -5042,12 +5934,14 @@ class BSSValueInspectorApp:
 
         self.bq_wax_mode = "waxed"
         self.bq_waxes_num = 5
+        self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
         self.bq_pot = 3
         self.bq_sub_idx = 0
         self.bq_row_idx = 0
         self.bq_col_idx = 0
         self.bq_unw_stat_idx = 0
         self._suppress_cb = False
+        self.ocr_mode_name = "Fast OCR" if RAPID_OCR_LIBS else "Windows OCR"
 
         self.classic_entries = {}
         self.classic_history = []
@@ -5083,6 +5977,8 @@ class BSSValueInspectorApp:
             self.update_meta.update(meta_patch)
             patch_update_meta(meta_patch)
         self.root.after(150, self._poll_events)
+        if self.update_cfg.get("github_repo"):
+            self.root.after(1800, self._start_live_prices_sync)
         if LAUNCHER_ACTIVE and (self.update_cfg.get("github_repo") or self.update_cfg.get("manifest_url") or self.effective_update_link):
             self.root.after(3500, self._start_app_update_check)
 
@@ -5159,10 +6055,10 @@ class BSSValueInspectorApp:
         snip_lbl = self.settings["snip_hotkey"]["label"]
         scan_lbl = self.settings["scan_hotkey"]["label"]
 
-        # 1. Строка статуса
+        # 1. Status bar
         self.status_bar = tk.Frame(self.root, bg=T["PANEL_ALT"])
         self.status_bar.pack(side="bottom", fill="x")
-        self.status_var = tk.StringVar(value="Загрузка базы цен…")
+        self.status_var = tk.StringVar(value="Loading values…" if CURRENT_LANG == "en" else "Загрузка базы цен…")
         tk.Label(
             self.status_bar, textvariable=self.status_var, bg=T["PANEL_ALT"], fg=T["MUTED"],
             font=(FONT, 8), anchor="w", padx=10, pady=4,
@@ -5175,18 +6071,18 @@ class BSSValueInspectorApp:
         self.btn_ver_badge.pack(side="right", padx=(0, 4))
         self._refresh_ver_badge()
 
-        # 2. Верхняя панель
+        # 2. Top bar
         self.top_bar = tk.Frame(self.root, bg=T["BG"])
         self.top_bar.pack(side="top", fill="x", padx=10, pady=(10, 5))
 
         self.btn_snip = self._btn(
-            self.top_bar, f"✂ Рамка ({snip_lbl})", self.start_snip_scan,
+            self.top_bar, tr("snip", hk=snip_lbl), self.start_snip_scan,
             accent="primary", padx=9, pady=5, font_size=8,
         )
         self.btn_snip.pack(side="left", padx=(0, 4))
 
         self.btn_scan = self._btn(
-            self.top_bar, f"Скан ({scan_lbl})", lambda: self.trigger_scan("Кнопка"),
+            self.top_bar, tr("scan", hk=scan_lbl), lambda: self.trigger_scan("Scan"),
             accent="gold", padx=8, pady=5, font_size=8,
         )
         self.btn_scan.pack(side="left", padx=(0, 5))
@@ -5206,39 +6102,43 @@ class BSSValueInspectorApp:
         self.search_entry.bind("<FocusIn>", self._clear_search_placeholder)
         self.search_entry.bind("<FocusOut>", self._restore_search_placeholder)
 
+        self.btn_settings = self._btn(self.top_bar, "⚙", self._open_settings_menu, accent="ghost", padx=7, pady=5, font_size=9)
+        self.btn_settings.pack(side="right", padx=(2, 0))
         self.btn_refresh = self._btn(self.top_bar, "↻", self._on_refresh_click, accent="ghost", padx=6, pady=5, font_size=9)
         self.btn_refresh.bind("<Button-1>", self._capture_refresh_shift)
         self.btn_refresh.pack(side="right", padx=(2, 0))
         if self.refresh_busy:
             self.btn_refresh.configure(state="disabled")
-        self._btn(self.top_bar, "🎨", self.cycle_theme, accent="ghost", padx=6, pady=5, font_size=9).pack(side="right", padx=(2, 0))
-        self._btn(self.top_bar, "⌨", self.open_hotkey_dialog, accent="ghost", padx=6, pady=5, font_size=9).pack(side="right")
 
-        # 3. Вторая строка: вкладки + опции
+        # 3. Navigation bar
         self.nav_bar = tk.Frame(self.root, bg=T["BG"])
         self.nav_bar.pack(side="top", fill="x", padx=10, pady=(0, 7))
 
         self.nav_btns = {}
-        for vid, lbl in [("values", "Ценник"), ("classic", "Старое окно"), ("trade", "Трейд")]:
+        for vid, lbl in [
+            ("values", tr("tab_values")),
+            ("trade", tr("tab_trade")),
+            ("classic", tr("tab_classic")),
+        ]:
             b = self._btn(self.nav_bar, lbl, lambda v=vid: self.switch_view(v), padx=9, pady=3, font_size=8)
             b.pack(side="left", padx=(0, 4))
             self.nav_btns[vid] = b
 
-        self._btn(self.nav_bar, "Мини", self.toggle_mini_mode, accent="ghost", padx=8, pady=3, font_size=8).pack(side="right")
+        self._btn(self.nav_bar, tr("mini"), self.toggle_mini_mode, accent="ghost", padx=8, pady=3, font_size=8).pack(side="right")
 
         tk.Checkbutton(
-            self.nav_bar, text="Поверх", variable=self.topmost_var, command=self._toggle_topmost,
+            self.nav_bar, text=tr("on_top"), variable=self.topmost_var, command=self._toggle_topmost,
             bg=T["BG"], fg=T["MUTED"], selectcolor=T["PANEL_ALT"], activebackground=T["BG"],
             activeforeground=T["PRIMARY"], font=(FONT, 8), bd=0, highlightthickness=0, cursor="hand2",
         ).pack(side="right", padx=(0, 4))
 
         tk.Checkbutton(
-            self.nav_bar, text="Авто", variable=self.hover_enabled, command=self._toggle_hover,
+            self.nav_bar, text=tr("hover"), variable=self.hover_enabled, command=self._toggle_hover,
             bg=T["BG"], fg=T["MUTED"], selectcolor=T["PANEL_ALT"], activebackground=T["BG"],
             activeforeground=T["PRIMARY"], font=(FONT, 8), bd=0, highlightthickness=0, cursor="hand2",
         ).pack(side="right", padx=(0, 4))
 
-        # 3.5. Плашка автообновления программы (появляется на 5 сек перед перезапуском)
+        # 3.5. Auto-update bar
         self.update_bar = tk.Frame(
             self.root, bg=T["EXPLAIN_BG"], highlightthickness=1, highlightbackground=T["GREEN"],
         )
@@ -5248,21 +6148,21 @@ class BSSValueInspectorApp:
             bg=T["EXPLAIN_BG"], fg=T["TEXT"], font=(FONT, 8, "bold"), anchor="w", padx=8, pady=5,
         ).pack(side="left", fill="x", expand=True)
         self.btn_upd_later = tk.Button(
-            self.update_bar, text="Отложить", command=self._defer_update_restart,
+            self.update_bar, text=tr("upd_later"), command=self._defer_update_restart,
             relief="flat", bd=0, cursor="hand2", font=(FONT, 8, "bold"),
             padx=8, pady=3, bg=T["PANEL_ALT"], fg=T["MUTED"],
             activebackground=T["SELECT"], activeforeground=T["TEXT"],
         )
         self.btn_upd_later.pack(side="right", padx=(4, 6), pady=4)
         self.btn_upd_info = tk.Button(
-            self.update_bar, text="Детали", command=self._open_update_details_from_bar,
+            self.update_bar, text=tr("upd_details"), command=self._open_update_details_from_bar,
             relief="flat", bd=0, cursor="hand2", font=(FONT, 8, "bold"),
             padx=8, pady=3, bg=T["SELECT"], fg=T["TEXT"],
             activebackground=T["BTN_H"], activeforeground=T["TEXT"],
         )
         self.btn_upd_info.pack(side="right", padx=(4, 0), pady=4)
         self.btn_do_update = tk.Button(
-            self.update_bar, text="Сейчас", command=self._restart_now_for_update,
+            self.update_bar, text=tr("upd_now"), command=self._restart_now_for_update,
             relief="flat", bd=0, cursor="hand2", font=(FONT, 8, "bold"),
             padx=8, pady=3, bg=T["GREEN"], fg=T["BG"],
             activebackground=T["PRIMARY"], activeforeground=T["BG"],
@@ -5296,7 +6196,7 @@ class BSSValueInspectorApp:
     def _set_search_placeholder(self):
         self._has_placeholder = True
         self.search_entry.delete(0, "end")
-        self.search_entry.insert(0, "Поиск…")
+        self.search_entry.insert(0, tr("search_ph"))
         self.search_entry.configure(fg=self.T["MUTED"])
 
     def _clear_search_placeholder(self, _e=None):
@@ -5326,19 +6226,19 @@ class BSSValueInspectorApp:
         top_r = tk.Frame(self.main_card, bg=T["PANEL"])
         top_r.pack(fill="x", padx=14, pady=(10, 0))
         snip_lbl = self.settings["snip_hotkey"]["label"]
-        self.c_cat = tk.StringVar(value=f"РАМКА ({snip_lbl}) РАБОТАЕТ В ROBLOX И DISCORD • CTRL+V")
+        self.c_cat = tk.StringVar(value=tr("hero_hint", hk=snip_lbl))
         tk.Label(top_r, textvariable=self.c_cat, bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold")).pack(side="left")
         self.c_badges = tk.StringVar(value="")
         tk.Label(top_r, textvariable=self.c_badges, bg=T["PANEL"], fg=T["GOLD"], font=(FONT, 8, "bold")).pack(side="right")
 
-        self.c_name = tk.StringVar(value="Готов к оценке")
+        self.c_name = tk.StringVar(value=tr("ready"))
         tk.Label(self.main_card, textvariable=self.c_name, bg=T["PANEL"], fg=T["TEXT"],
                  font=(FONT, 16, "bold"), anchor="w").pack(fill="x", padx=14, pady=(2, 0))
 
         self.pr_row = tk.Frame(self.main_card, bg=T["PANEL"])
-        self.pr_row.pack(fill="x", padx=14, pady=(4, 7))
+        self.pr_row.pack(fill="x", padx=14, pady=(4, 6))
 
-        # Левый блок: реальная цена (по статам / без воска / фиксированная)
+        # Left block: primary value (Stats / Unwaxed / Live Market)
         self.stat_price_box = tk.Frame(self.pr_row, bg=T["PANEL"])
         self.stat_price_box.pack(side="left", fill="x", expand=True)
         self.c_stat_title = tk.StringVar(value="")
@@ -5353,7 +6253,7 @@ class BSSValueInspectorApp:
         )
         self.c_price_lbl.pack(fill="x")
 
-        # Правый блок (для биквипов с воском): отдельная цена под Turpentine
+        # Right block (waxed beequips): Turpentine valuation
         self.turp_box = tk.Frame(
             self.pr_row, bg=T["PANEL_ALT"], highlightthickness=1, highlightbackground=T["BORDER"],
         )
@@ -5370,31 +6270,48 @@ class BSSValueInspectorApp:
         )
         self.c_turp_price_lbl.pack(fill="x", padx=9, pady=(0, 4))
 
-        # Спрос (для стикеров / кубов / ваучеров — показывается вместо блока Turpentine)
+        # Demand / Trend (for non-beequips)
         self.c_demand = tk.StringVar(value="")
         self.c_demand_lbl = tk.Label(self.pr_row, textvariable=self.c_demand, bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 9, "bold"))
         self.c_demand_lbl.pack(side="right", pady=(9, 0))
 
-        why_box = tk.Frame(self.main_card, bg=T["EXPLAIN_BG"], highlightthickness=1, highlightbackground=T["BORDER"])
-        why_box.pack(fill="x", padx=14, pady=(0, 9))
-        tk.Label(why_box, text="ЗА ЧТО ЭТА ЦЕНА", bg=T["EXPLAIN_BG"], fg=T["PRIMARY"],
+        # Caustic / Partial Wax Probability EV callout (auto-shown when Caustic Wax + open slots)
+        self.ev_box = tk.Frame(
+            self.main_card, bg=T["EXPLAIN_BG"], highlightthickness=1, highlightbackground=T["PURPLE"],
+        )
+        ev_top = tk.Frame(self.ev_box, bg=T["EXPLAIN_BG"])
+        ev_top.pack(fill="x", padx=10, pady=(5, 1))
+        self.c_ev_badge = tk.StringVar(value="")
+        tk.Label(ev_top, textvariable=self.c_ev_badge, bg=T["EXPLAIN_BG"], fg=T["PURPLE"], font=(FONT, 8, "bold"), anchor="w").pack(side="left")
+        self.c_ev_price = tk.StringVar(value="")
+        tk.Label(ev_top, textvariable=self.c_ev_price, bg=T["EXPLAIN_BG"], fg=T["PURPLE"], font=(FONT, 11, "bold"), anchor="e").pack(side="right")
+        self.c_ev_detail = tk.StringVar(value="")
+        tk.Label(
+            self.ev_box, textvariable=self.c_ev_detail, bg=T["EXPLAIN_BG"], fg=T["TEXT"],
+            font=(FONT, 8), anchor="w", justify="left", wraplength=430,
+        ).pack(fill="x", padx=10, pady=(0, 5))
+
+        self.why_box = tk.Frame(self.main_card, bg=T["EXPLAIN_BG"], highlightthickness=1, highlightbackground=T["BORDER"])
+        self.why_box.pack(fill="x", padx=14, pady=(0, 9))
+        tk.Label(self.why_box, text=tr("why_hdr"), bg=T["EXPLAIN_BG"], fg=T["PRIMARY"],
                  font=(FONT, 7, "bold"), anchor="w").pack(fill="x", padx=10, pady=(6, 1))
-        self.c_why = tk.StringVar(value=f"Нажмите {snip_lbl} (или кнопку «✂ Рамка») и обведите карточку в Roblox или Discord.")
-        self.c_why_lbl = tk.Label(why_box, textvariable=self.c_why, bg=T["EXPLAIN_BG"], fg=T["TEXT"],
+        self.c_why = tk.StringVar(value=tr("why_init", hk=snip_lbl))
+        self.c_why_lbl = tk.Label(self.why_box, textvariable=self.c_why, bg=T["EXPLAIN_BG"], fg=T["TEXT"],
                                   font=(FONT, 9, "bold"), anchor="w", justify="left", wraplength=435)
         self.c_why_lbl.pack(fill="x", padx=10)
-        self.c_extra = tk.StringVar(value="Работает даже на карточках Discord без названия и на коротких сообщениях (вроде «4ar mel charm»).")
-        tk.Label(why_box, textvariable=self.c_extra, bg=T["EXPLAIN_BG"], fg=T["MUTED"],
+        self.c_extra = tk.StringVar(value=tr("extra_init"))
+        tk.Label(self.why_box, textvariable=self.c_extra, bg=T["EXPLAIN_BG"], fg=T["MUTED"],
                  font=(FONT, 8), anchor="w", justify="left", wraplength=435).pack(fill="x", padx=10, pady=(2, 7))
 
         act = tk.Frame(self.main_card, bg=T["PANEL"])
         act.pack(fill="x", padx=14, pady=(0, 10))
-        self._btn(act, "+ Отдаю", lambda: self.add_current_to_trade("give"), padx=10, pady=4, font_size=8).pack(side="left", padx=(0, 5))
-        self._btn(act, "+ Получаю", lambda: self.add_current_to_trade("get"), accent="gold", padx=10, pady=4, font_size=8).pack(side="left", padx=(0, 8))
-        self.btn_toggle_tbl = self._btn(act, "Таблица ▾", self.toggle_raw_table, accent="ghost", padx=9, pady=4, font_size=8)
+        self._btn(act, tr("btn_give"), lambda: self.add_current_to_trade("give"), padx=9, pady=4, font_size=8).pack(side="left", padx=(0, 4))
+        self._btn(act, tr("btn_get"), lambda: self.add_current_to_trade("get"), accent="gold", padx=9, pady=4, font_size=8).pack(side="left", padx=(0, 4))
+        self._btn(act, tr("btn_copy"), self.copy_current_for_discord, accent="ghost", padx=8, pady=4, font_size=8).pack(side="left", padx=(0, 4))
+        self.btn_toggle_tbl = self._btn(act, tr("btn_tbl_show"), self.toggle_raw_table, accent="ghost", padx=9, pady=4, font_size=8)
         self.btn_toggle_tbl.pack(side="right")
 
-        # ── НАСТРОЙЩИК БИКВИПА ──
+        # ── BEEQUIP CONFIGURATOR (Potential + 5 Interactive Wax Slots) ──
         self.bq_panel = tk.Frame(v, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
 
         self.req_ab_frame = tk.Frame(self.bq_panel, bg=T["EXPLAIN_BG"])
@@ -5406,19 +6323,9 @@ class BSSValueInspectorApp:
         )
         self.req_ab_chk.pack(fill="x", padx=10, pady=5)
 
-        r_wax = tk.Frame(self.bq_panel, bg=T["PANEL"])
-        r_wax.pack(fill="x", padx=12, pady=(8, 5))
-        tk.Label(r_wax, text="Воски:", bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 9, "bold"), width=8, anchor="w").pack(side="left")
-        self.wax_btns = {}
-        for wk, wlbl in [("waxed", "С воском (5/5)"), ("partial", "1–4 воска"), ("unwaxed", "Без воска (0/5)")]:
-            b = tk.Button(r_wax, text=wlbl, relief="flat", bd=0, cursor="hand2",
-                          font=(FONT, 8, "bold"), padx=8, pady=4, command=lambda m=wk: self._set_wax_mode(m))
-            b.pack(side="left", padx=(0, 4))
-            self.wax_btns[wk] = b
-
         r_pot = tk.Frame(self.bq_panel, bg=T["PANEL"])
-        r_pot.pack(fill="x", padx=12, pady=(0, 7))
-        tk.Label(r_pot, text="Звёзды:", bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 9, "bold"), width=8, anchor="w").pack(side="left")
+        r_pot.pack(fill="x", padx=12, pady=(8, 5))
+        tk.Label(r_pot, text=tr("lbl_pot"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
         self.pot_btns = {}
         for p in range(6):
             b = tk.Button(r_pot, text=f"{p}★", relief="flat", bd=0, cursor="hand2",
@@ -5426,30 +6333,57 @@ class BSSValueInspectorApp:
             b.pack(side="left", padx=(0, 4))
             self.pot_btns[p] = b
 
+        # Quick Wax Presets + 5 Interactive Wax Slots
+        r_wax = tk.Frame(self.bq_panel, bg=T["PANEL"])
+        r_wax.pack(fill="x", padx=12, pady=(0, 4))
+        tk.Label(r_wax, text=tr("lbl_waxes"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
+        self.wax_btns = {}
+        for wk, wlbl, wcmd in [
+            ("unwaxed", tr("wax_unw"), lambda: self._set_wax_preset("unwaxed")),
+            ("partial", tr("wax_1c"), lambda: self._set_wax_preset("1caustic")),
+            ("waxed", tr("wax_5"), lambda: self._set_wax_preset("waxed")),
+        ]:
+            b = tk.Button(r_wax, text=wlbl, relief="flat", bd=0, cursor="hand2",
+                          font=(FONT, 8, "bold"), padx=7, pady=3, command=wcmd)
+            b.pack(side="left", padx=(0, 4))
+            self.wax_btns[wk] = b
+
+        r_slots = tk.Frame(self.bq_panel, bg=T["PANEL"])
+        r_slots.pack(fill="x", padx=12, pady=(0, 7))
+        tk.Label(r_slots, text="", bg=T["PANEL"], width=9).pack(side="left")
+        self.wax_slot_btns = []
+        for idx in range(5):
+            sb = tk.Button(
+                r_slots, text="·", relief="flat", bd=0, cursor="hand2",
+                font=(FONT, 8, "bold"), width=8, pady=3,
+                command=lambda i=idx: self._cycle_wax_slot(i),
+            )
+            sb.pack(side="left", padx=(0, 3))
+            self.wax_slot_btns.append(sb)
+
         self.stat_pickers_box = tk.Frame(self.bq_panel, bg=T["PANEL"])
         self.stat_pickers_box.pack(fill="x", padx=12, pady=(0, 9))
 
         self.sub_row_frame = tk.Frame(self.stat_pickers_box, bg=T["PANEL"])
-        tk.Label(self.sub_row_frame, text="Вариант:", bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 9, "bold"), width=8, anchor="w").pack(side="left")
+        tk.Label(self.sub_row_frame, text=tr("lbl_variant"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
         self.cb_sub = ttk.Combobox(self.sub_row_frame, state="readonly", font=(FONT, 9))
         self.cb_sub.pack(side="left", fill="x", expand=True)
         self.cb_sub.bind("<<ComboboxSelected>>", self._on_sub_select)
 
         self.row_pick_frame = tk.Frame(self.stat_pickers_box, bg=T["PANEL"])
-        tk.Label(self.row_pick_frame, text="Условие:", bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 9, "bold"), width=8, anchor="w").pack(side="left")
+        tk.Label(self.row_pick_frame, text=tr("lbl_cond"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
         self.cb_row = ttk.Combobox(self.row_pick_frame, state="readonly", font=(FONT, 9))
         self.cb_row.pack(side="left", fill="x", expand=True)
         self.cb_row.bind("<<ComboboxSelected>>", self._on_stat_combo_change)
 
         self.col_pick_frame = tk.Frame(self.stat_pickers_box, bg=T["PANEL"])
-        tk.Label(self.col_pick_frame, text="Стат / %:", bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 9, "bold"), width=8, anchor="w").pack(side="left")
+        tk.Label(self.col_pick_frame, text=tr("lbl_stat"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
         self.cb_col = ttk.Combobox(self.col_pick_frame, state="readonly", font=(FONT, 9))
         self.cb_col.pack(side="left", fill="x", expand=True)
         self.cb_col.bind("<<ComboboxSelected>>", self._on_stat_combo_change)
 
-        # Выбор базового стата для Unwaxed (Kazoo, Candy Ring, Snow Tiara, Festive Wreath, Lipbalm и т.д.)
         self.unw_pick_frame = tk.Frame(self.bq_panel, bg=T["PANEL"])
-        tk.Label(self.unw_pick_frame, text="Стат 0/5:", bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 9, "bold"), width=8, anchor="w").pack(side="left")
+        tk.Label(self.unw_pick_frame, text=tr("lbl_unw_stat"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
         self.cb_unw = ttk.Combobox(self.unw_pick_frame, state="readonly", font=(FONT, 9))
         self.cb_unw.pack(side="left", fill="x", expand=True)
         self.cb_unw.bind("<<ComboboxSelected>>", self._on_unw_stat_change)
@@ -5476,10 +6410,10 @@ class BSSValueInspectorApp:
 
         rh = tk.Frame(self.recent_frame, bg=T["BG"])
         rh.pack(fill="x", pady=(0, 4))
-        tk.Label(rh, text="НЕДАВНИЕ ПРЕДМЕТЫ", bg=T["BG"], fg=T["MUTED"], font=(FONT, 8, "bold")).pack(side="left")
-        self._btn(rh, "Очистить", self.clear_recent, accent="ghost", padx=8, pady=2, font_size=8).pack(side="right")
+        tk.Label(rh, text=tr("recent_hdr"), bg=T["BG"], fg=T["MUTED"], font=(FONT, 8, "bold")).pack(side="left")
+        self._btn(rh, tr("clear"), self.clear_recent, accent="ghost", padx=8, pady=2, font_size=8).pack(side="right")
         if (not RAPID_OCR_LIBS) and (not IS_FROZEN):
-            self.btn_fast_ocr = self._btn(rh, "Ускорить OCR", self.install_rapid_ocr, accent="ghost", padx=7, pady=2, font_size=8)
+            self.btn_fast_ocr = self._btn(rh, tr("fast_ocr"), self.install_rapid_ocr, accent="ghost", padx=7, pady=2, font_size=8)
             self.btn_fast_ocr.pack(side="right", padx=(0, 4))
 
         rw = tk.Frame(self.recent_frame, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
@@ -5488,9 +6422,9 @@ class BSSValueInspectorApp:
         rw.grid_columnconfigure(0, weight=1)
 
         self.recent_tree = ttk.Treeview(rw, columns=("name", "price", "info"), show="headings", height=5)
-        self.recent_tree.heading("name", text="Предмет", anchor="w")
-        self.recent_tree.heading("price", text="Цена (signs)", anchor="w")
-        self.recent_tree.heading("info", text="Детали (Del — удалить)", anchor="w")
+        self.recent_tree.heading("name", text=tr("col_item"), anchor="w")
+        self.recent_tree.heading("price", text=tr("col_price"), anchor="w")
+        self.recent_tree.heading("info", text=tr("col_info"), anchor="w")
         self.recent_tree.column("name", width=145, anchor="w")
         self.recent_tree.column("price", width=115, anchor="w")
         self.recent_tree.column("info", width=185, anchor="w")
@@ -5557,9 +6491,9 @@ class BSSValueInspectorApp:
 
         hdr = tk.Frame(v, bg=T["BG"])
         hdr.pack(fill="x", padx=14, pady=(2, 4))
-        tk.Label(hdr, text="Sticker Inspector (Старое окно)", bg=T["BG"], fg=T["GOLD"],
+        tk.Label(hdr, text=tr("classic_title"), bg=T["BG"], fg=T["GOLD"],
                  font=(FONT, 14, "bold")).pack(side="left")
-        tk.Label(hdr, text="  Кликните стикер в Roblox — детали из логов появятся здесь",
+        tk.Label(hdr, text=tr("classic_sub"),
                  bg=T["BG"], fg=T["MUTED"], font=(FONT, 9)).pack(side="left", pady=(4, 0))
 
         card = tk.Frame(v, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
@@ -5567,7 +6501,7 @@ class BSSValueInspectorApp:
 
         top_c = tk.Frame(card, bg=T["PANEL"])
         top_c.pack(fill="x", padx=14, pady=(10, 4))
-        self.cl_title = tk.StringVar(value="Ожидание клика по стикеру…")
+        self.cl_title = tk.StringVar(value=tr("classic_wait"))
         tk.Label(top_c, textvariable=self.cl_title, bg=T["PANEL"], fg=T["TEXT"], font=(FONT, 14, "bold")).pack(side="left")
         self.cl_price = tk.StringVar(value="—")
         tk.Label(top_c, textvariable=self.cl_price, bg=T["PANEL"], fg=T["GOLD"], font=(FONT, 13, "bold")).pack(side="right")
@@ -5597,11 +6531,11 @@ class BSSValueInspectorApp:
 
         tb = tk.Frame(v, bg=T["BG"])
         tb.pack(fill="x", padx=14, pady=(0, 4))
-        tk.Label(tb, text="ИСТОРИЯ СТИКЕРОВ", bg=T["BG"], fg=T["MUTED"], font=(FONT, 8, "bold")).pack(side="left")
-        self._btn(tb, "Очистить", self.classic_clear, accent="ghost", padx=8, pady=3, font_size=8).pack(side="right", padx=(5, 0))
-        self._btn(tb, "Экспорт CSV", self.classic_export_csv, padx=8, pady=3, font_size=8).pack(side="right", padx=(5, 0))
-        self._btn(tb, "Копировать", self.classic_copy_row, padx=8, pady=3, font_size=8).pack(side="right", padx=(5, 0))
-        self._btn(tb, "Профиль Roblox", self.classic_open_profile, accent="gold", padx=9, pady=3, font_size=8).pack(side="right", padx=(5, 0))
+        tk.Label(tb, text=tr("classic_hist"), bg=T["BG"], fg=T["MUTED"], font=(FONT, 8, "bold")).pack(side="left")
+        self._btn(tb, tr("clear"), self.classic_clear, accent="ghost", padx=8, pady=3, font_size=8).pack(side="right", padx=(5, 0))
+        self._btn(tb, tr("export_csv"), self.classic_export_csv, padx=8, pady=3, font_size=8).pack(side="right", padx=(5, 0))
+        self._btn(tb, tr("copy"), self.classic_copy_row, padx=8, pady=3, font_size=8).pack(side="right", padx=(5, 0))
+        self._btn(tb, tr("roblox_profile"), self.classic_open_profile, accent="gold", padx=9, pady=3, font_size=8).pack(side="right", padx=(5, 0))
 
         tw = tk.Frame(v, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
         tw.pack(fill="both", expand=True, padx=14, pady=(0, 8))
@@ -5645,13 +6579,13 @@ class BSSValueInspectorApp:
 
         top = tk.Frame(v, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
         top.pack(fill="x", padx=10, pady=(0, 8))
-        self.trade_verdict = tk.StringVar(value="Добавляйте предметы кнопками «+ Отдаю» / «+ Получаю»")
+        self.trade_verdict = tk.StringVar(value=tr("trade_init"))
         self.trade_verdict_lbl = tk.Label(
             top, textvariable=self.trade_verdict, bg=T["PANEL"], fg=T["GOLD"],
             font=(FONT, 10, "bold"), padx=10, pady=8, anchor="w",
         )
         self.trade_verdict_lbl.pack(side="left", fill="x", expand=True)
-        self._btn(top, "Сброс", self.clear_trade, accent="ghost", padx=9, pady=4, font_size=8).pack(side="right", padx=8)
+        self._btn(top, tr("trade_reset"), self.clear_trade, accent="ghost", padx=9, pady=4, font_size=8).pack(side="right", padx=8)
 
         cols = tk.Frame(v, bg=T["BG"])
         cols.pack(fill="both", expand=True, padx=10, pady=(0, 8))
@@ -5659,8 +6593,8 @@ class BSSValueInspectorApp:
         cols.grid_rowconfigure(1, weight=1)
         cols.grid_columnconfigure(0, weight=1)
 
-        self.give_tree, self.give_sum_var = self._build_trade_side(cols, 0, "ОТДАЮ", "give")
-        self.get_tree, self.get_sum_var = self._build_trade_side(cols, 1, "ПОЛУЧАЮ", "get")
+        self.give_tree, self.give_sum_var = self._build_trade_side(cols, 0, tr("trade_give"), "give")
+        self.get_tree, self.get_sum_var = self._build_trade_side(cols, 1, tr("trade_get"), "get")
 
     def _build_trade_side(self, parent, row_i, title, side):
         T = self.T
@@ -5669,29 +6603,29 @@ class BSSValueInspectorApp:
         hdr = tk.Frame(box, bg=T["PANEL"])
         hdr.pack(fill="x", padx=10, pady=5)
         tk.Label(hdr, text=title, bg=T["PANEL"], fg=T["RED"] if side == "give" else T["GREEN"], font=(FONT, 9, "bold")).pack(side="left")
-        sum_var = tk.StringVar(value="Итого: 0 signs")
+        sum_var = tk.StringVar(value=f"{tr('trade_total')}: 0 signs")
         tk.Label(hdr, textvariable=sum_var, bg=T["PANEL"], fg=T["GOLD"], font=(FONT, 9, "bold")).pack(side="right")
 
-        tr = ttk.Treeview(box, columns=("item", "price"), show="headings", height=5)
-        tr.heading("item", text="Предмет (двойной клик — удалить)", anchor="w")
-        tr.heading("price", text="signs", anchor="e")
-        tr.column("item", width=300, anchor="w")
-        tr.column("price", width=110, anchor="e")
-        tr.pack(fill="both", expand=True, padx=4, pady=(0, 4))
-        tr.bind("<Double-1>", lambda _e, s=side: self.remove_trade_item(s))
-        tr.bind("<Delete>", lambda _e, s=side: self.remove_trade_item(s))
-        return tr, sum_var
+        tr_w = ttk.Treeview(box, columns=("item", "price"), show="headings", height=5)
+        tr_w.heading("item", text=tr("trade_col_item"), anchor="w")
+        tr_w.heading("price", text="signs", anchor="e")
+        tr_w.column("item", width=300, anchor="w")
+        tr_w.column("price", width=110, anchor="e")
+        tr_w.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+        tr_w.bind("<Double-1>", lambda _e, s=side: self.remove_trade_item(s))
+        tr_w.bind("<Delete>", lambda _e, s=side: self.remove_trade_item(s))
+        return tr_w, sum_var
 
-    # ───────────── ЭКРАН 4: МИНИ-РЕЖИМ ─────────────
+    # ───────────── MINI MODE ─────────────
     def _build_mini_view(self):
         T = self.T
         snip_lbl = self.settings["snip_hotkey"]["label"]
         self.mini_wrap = tk.Frame(self.root, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["PRIMARY"])
         left = tk.Frame(self.mini_wrap, bg=T["PANEL"])
         left.pack(side="left", fill="both", expand=True, padx=10, pady=6)
-        self.mini_title = tk.StringVar(value="Готов к оценке")
+        self.mini_title = tk.StringVar(value=tr("ready"))
         tk.Label(left, textvariable=self.mini_title, bg=T["PANEL"], fg=T["TEXT"], font=(FONT, 10, "bold"), anchor="w").pack(fill="x")
-        self.mini_sub = tk.StringVar(value=f"{snip_lbl} — рамка • Ctrl+V — скрин")
+        self.mini_sub = tk.StringVar(value=tr("mini_sub_init", hk=snip_lbl))
         tk.Label(left, textvariable=self.mini_sub, bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8), anchor="w").pack(fill="x")
 
         right = tk.Frame(self.mini_wrap, bg=T["PANEL"])
@@ -5700,15 +6634,44 @@ class BSSValueInspectorApp:
         tk.Label(right, textvariable=self.mini_price, bg=T["PANEL"], fg=T["GOLD"], font=(FONT, 12, "bold")).pack(side="left", padx=(0, 8))
         self.btn_mini_snip = self._btn(right, f"✂ {snip_lbl}", self.start_snip_scan, accent="primary", padx=7, pady=3, font_size=8)
         self.btn_mini_snip.pack(side="left", padx=(0, 4))
-        self._btn(right, "Полное", self.toggle_mini_mode, accent="ghost", padx=7, pady=3, font_size=8).pack(side="left")
+        self._btn(right, tr("full"), self.toggle_mini_mode, accent="ghost", padx=7, pady=3, font_size=8).pack(side="left")
 
-    # ───────────── Переключение темы ─────────────
-    def cycle_theme(self):
-        self.theme_idx = (self.theme_idx + 1) % len(THEMES)
-        self.T = THEMES[self.theme_idx]
-        self.settings["theme_idx"] = self.theme_idx
+    # ───────────── Settings Menu & Language / Theme Rebuild ─────────────
+    def _open_settings_menu(self):
+        T = self.T
+        m = tk.Menu(
+            self.root, tearoff=0, bg=T["PANEL"], fg=T["TEXT"],
+            activebackground=T["SELECT"], activeforeground=T["PRIMARY"], bd=0, font=(FONT, 9),
+        )
+        m.add_command(label=tr("menu_lang"), command=self.toggle_language)
+        m.add_command(label=tr("menu_theme", name=self.T["name"]), command=self.cycle_theme)
+        m.add_command(label=tr("menu_hotkeys"), command=self.open_hotkey_dialog)
+        m.add_separator()
+        m.add_command(label=tr("menu_live_sync"), command=lambda: self._start_live_prices_sync(manual=True))
+        m.add_command(label=tr("menu_updates"), command=self.open_update_dialog)
+        dbg_state = "ON" if self.settings.get("scan_debug") else "OFF"
+        m.add_separator()
+        m.add_command(label=tr("menu_debug", state=dbg_state), command=self.toggle_scan_debug)
+        bx = self.btn_settings.winfo_rootx()
+        by = self.btn_settings.winfo_rooty() + self.btn_settings.winfo_height() + 2
+        m.tk_popup(bx, by)
+
+    def toggle_language(self):
+        global CURRENT_LANG
+        CURRENT_LANG = "ru" if CURRENT_LANG == "en" else "en"
+        self.settings["lang"] = CURRENT_LANG
         save_settings(self.settings)
+        self._rebuild_ui_preserving_state("Language: English" if CURRENT_LANG == "en" else "Язык: Русский")
 
+    def toggle_scan_debug(self):
+        self.settings["scan_debug"] = not bool(self.settings.get("scan_debug", False))
+        save_settings(self.settings)
+        st = "ON" if self.settings["scan_debug"] else "OFF"
+        self._set_status(f"Scan Debug: {st}")
+        if self.current_item and self.current_item["type"] == "beequip":
+            self._recalc_beequip_card()
+
+    def _rebuild_ui_preserving_state(self, status_msg):
         saved_item = self.current_item
         saved_meta = self.current_log_meta
         saved_view = self.active_view
@@ -5746,12 +6709,19 @@ class BSSValueInspectorApp:
         self._recalc_trade()
 
         if saved_item:
-            self.show_item(saved_item, source="Тема", log_meta=saved_meta, add_recent=False, preserve_state=True, candidates=saved_cands)
+            self.show_item(saved_item, source="UI", log_meta=saved_meta, add_recent=False, preserve_state=True, candidates=saved_cands)
         if saved_view != "mini":
             self.switch_view(saved_view)
         if self.pending_update_ver and not self.update_dismissed:
             self._show_update_countdown_bar()
-        self._set_status(f"Стиль: {self.T['name']}")
+        self._set_status(status_msg)
+
+    def cycle_theme(self):
+        self.theme_idx = (self.theme_idx + 1) % len(THEMES)
+        self.T = THEMES[self.theme_idx]
+        self.settings["theme_idx"] = self.theme_idx
+        save_settings(self.settings)
+        self._rebuild_ui_preserving_state(f"Theme: {self.T['name']}" if CURRENT_LANG == "en" else f"Стиль: {self.T['name']}")
 
     # ───────────── Переключение экранов ─────────────
     def switch_view(self, view_id):
@@ -5823,10 +6793,10 @@ class BSSValueInspectorApp:
         self.table_visible = not self.table_visible
         if self.table_visible and self.current_item and self.current_item["type"] == "beequip":
             self.raw_tbl_frame.pack(fill="both", expand=True, padx=10, pady=(0, 6), before=self.recent_frame)
-            self.btn_toggle_tbl.configure(text="Таблица ▴")
+            self.btn_toggle_tbl.configure(text=tr("btn_tbl_hide"))
         else:
             self.raw_tbl_frame.pack_forget()
-            self.btn_toggle_tbl.configure(text="Таблица ▾")
+            self.btn_toggle_tbl.configure(text=tr("btn_tbl_show"))
             self.table_visible = False
 
     # ───────────── Загрузка базы, перенос кэша и умное автообновление ─────────────
@@ -5837,6 +6807,21 @@ class BSSValueInspectorApp:
         force = self._shift_refresh
         self._shift_refresh = False
         self.start_db_refresh(force=force, auto=False)
+        self._start_live_prices_sync(manual=False)
+
+    def _start_live_prices_sync(self, manual=False):
+        if not self.update_cfg.get("github_repo"):
+            return
+        cfg = dict(self.update_cfg)
+
+        def worker():
+            ok = fetch_and_save_live_market(cfg)
+            if ok or manual:
+                self.ev_queue.put(("live_prices_synced", (ok, manual)))
+
+        threading.Thread(target=worker, daemon=True).start()
+        if not manual:
+            self.root.after(LIVE_PRICES_CHECK_INTERVAL * 1000, self._start_live_prices_sync)
 
     def _set_refresh_btn_state(self, busy):
         try:
@@ -6167,7 +7152,15 @@ class BSSValueInspectorApp:
         s_lbl = self.settings["snip_hotkey"]["label"]
         c_lbl = self.settings["scan_hotkey"]["label"]
         ic_cnt = len(self.icon_matcher.sigs)
-        parts = [f"База: {len(self.db.items)}", f"Иконки: {ic_cnt}", f"{self.ocr_mode_name}", f"Рамка: {s_lbl} • Скан: {c_lbl}"]
+        lv_cnt = get_live_override_count()
+        parts = [
+            f"{tr('status_db')}: {len(self.db.items)}",
+            f"{tr('status_icons')}: {ic_cnt}",
+        ]
+        if lv_cnt > 0:
+            parts.append(f"{tr('status_live')}: {lv_cnt}")
+        parts.append(f"{self.ocr_mode_name}")
+        parts.append(f"{tr('status_snip')}: {s_lbl} • {tr('status_scan')}: {c_lbl}")
         if extra:
             parts.append(extra)
         self.status_var.set("  •  ".join(parts))
@@ -6184,12 +7177,16 @@ class BSSValueInspectorApp:
         self.settings["snip_hotkey"] = new_snip
         self.settings["scan_hotkey"] = new_scan
         save_settings(self.settings)
-        self.btn_snip.configure(text=f"✂ Рамка ({new_snip['label']})")
-        self.btn_scan.configure(text=f"Скан ({new_scan['label']})")
+        self.btn_snip.configure(text=tr("snip", hk=new_snip["label"]))
+        self.btn_scan.configure(text=tr("scan", hk=new_scan["label"]))
         if hasattr(self, "btn_mini_snip"):
             self.btn_mini_snip.configure(text=f"✂ {new_snip['label']}")
         self._restart_hotkey_thread()
-        self._set_status(f"Клавиши сохранены: {new_snip['label']} / {new_scan['label']}")
+        self._set_status(
+            f"Hotkeys saved: {new_snip['label']} / {new_scan['label']}"
+            if CURRENT_LANG == "en"
+            else f"Клавиши сохранены: {new_snip['label']} / {new_scan['label']}"
+        )
 
     def _restart_hotkey_thread(self):
         if self._hk_thread_id:
@@ -6679,6 +7676,21 @@ class BSSValueInspectorApp:
                 elif kind == "app_update_manual_result":
                     if self.update_dialog and self.update_dialog.win.winfo_exists():
                         self.update_dialog.on_manual_result(payload)
+                elif kind == "live_prices_synced":
+                    ok, is_manual = payload
+                    if ok and self.current_item:
+                        self.show_item(
+                            self.current_item, source="Live", log_meta=self.current_log_meta,
+                            add_recent=False, preserve_state=True, candidates=self.inferred_candidates,
+                        )
+                    if is_manual:
+                        msg = (
+                            "Live market prices synced!" if (ok and CURRENT_LANG == "en")
+                            else ("Живые цены обновлены!" if ok else ("Live sync failed" if CURRENT_LANG == "en" else "Нет связи с живыми ценами"))
+                        )
+                        self._set_status(msg)
+                    elif ok:
+                        self._set_status()
                 elif kind == "ocr_match":
                     item, source, bq_info, card_open, cands = payload
                     self.show_item(item, source=source, bq_info=bq_info, card_open=card_open, candidates=cands)
@@ -6724,7 +7736,7 @@ class BSSValueInspectorApp:
         self.inferred_candidates = candidates or []
         self._show_candidate_bar(self.inferred_candidates)
 
-        self.c_cat.set(f"{item['category'].upper()}  •  {source.upper()}")
+        self.c_cat.set(f"{tr_cat(item['category']).upper()}  •  {source.upper()}")
         self.c_name.set(item["name"])
 
         if item["type"] == "beequip":
@@ -6737,12 +7749,17 @@ class BSSValueInspectorApp:
             if not preserve_state:
                 if bq_info:
                     w = bq_info.get("waxes")
+                    wtypes = list(bq_info.get("wax_types") or [])
                     if w == 0:
                         self.bq_wax_mode, self.bq_waxes_num = "unwaxed", 0
+                        self.bq_wax_slots = ["", "", "", "", ""]
                     elif w is not None and 1 <= w <= 4:
                         self.bq_wax_mode, self.bq_waxes_num = "partial", w
+                        filled = (wtypes + ["hard"] * 5)[:w]
+                        self.bq_wax_slots = filled + [""] * (5 - w)
                     else:
                         self.bq_wax_mode, self.bq_waxes_num = "waxed", 5
+                        self.bq_wax_slots = (wtypes + ["hard"] * 5)[:5]
                     self.bq_pot = bq_info["pot"] if bq_info.get("pot") is not None else 3
                     si, ri, ci = find_best_cell_for_ocr(item, bq_info)
                     self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx = si, ri, ci
@@ -6750,6 +7767,7 @@ class BSSValueInspectorApp:
                     self.req_ab_var.set(check_required_ability(req_rule[0], bq_info["abilities"]) if req_rule else True)
                 else:
                     self.bq_wax_mode, self.bq_waxes_num = "waxed", 5
+                    self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
                     self.bq_pot = 3
                     self.bq_sub_idx = self.bq_row_idx = self.bq_col_idx = self.bq_unw_stat_idx = 0
                     self.req_ab_var.set(False if req_rule else True)
@@ -6762,11 +7780,16 @@ class BSSValueInspectorApp:
 
             self._populate_beequip_controls(item)
             self._fill_raw_table(item)
-            warn = None if card_open else "На скрине не видны статы — выберите их вручную ниже."
+            warn = None if card_open else (
+                "Stats not visible in screenshot — pick them manually below."
+                if CURRENT_LANG == "en"
+                else "На скрине не видны статы — выберите их вручную ниже."
+            )
             self._recalc_beequip_card(ocr_tags=(bq_info["tags"] if bq_info else None), extra_warn=warn)
             if add_recent and self.current_eval:
                 state = {
                     "wax_mode": self.bq_wax_mode, "waxes_num": self.bq_waxes_num,
+                    "wax_slots": list(self.bq_wax_slots),
                     "pot": self.bq_pot, "sub": self.bq_sub_idx,
                     "row": self.bq_row_idx, "col": self.bq_col_idx,
                     "unw_stat": self.bq_unw_stat_idx,
@@ -6776,23 +7799,49 @@ class BSSValueInspectorApp:
         else:
             self.bq_panel.pack_forget()
             self.raw_tbl_frame.pack_forget()
+            self.ev_box.pack_forget()
             self.table_visible = False
-            self.btn_toggle_tbl.configure(text="Таблица ▾", state="disabled")
+            self.btn_toggle_tbl.configure(text=tr("btn_tbl_show"), state="disabled")
 
-            self.c_badges.set("")
-            self.c_stat_title_lbl.pack_forget()
+            # Check Live Market Override (prices_live.json) vs Google Sheet price
+            ov = get_live_override(item["key"])
+            disp_lo, disp_hi = item["low"], item["high"]
+            disp_price = item["price_pretty"]
+            disp_dem = item["demand"]
+            trend_badge = ""
+            live_note = ""
+            if ov and ov.get("low") is not None:
+                disp_lo = float(ov["low"])
+                disp_hi = float(ov.get("high", disp_lo))
+                disp_price = fmt_signs(disp_lo, disp_hi)
+                if ov.get("demand"):
+                    disp_dem = str(ov["demand"])
+                t_dir = str(ov.get("trend") or "").lower()
+                if t_dir == "down":
+                    trend_badge = tr("trend_down")
+                elif t_dir == "up":
+                    trend_badge = tr("trend_up")
+                elif t_dir == "stable":
+                    trend_badge = tr("trend_stable")
+                live_note = str(ov.get("note") or "")
+                self.c_stat_title.set(f"{tr('live_market_title')}  ({tr('sheet_ref')}: {item['price_pretty']})")
+                self.c_stat_title_lbl.pack(fill="x", before=self.c_price_lbl)
+            else:
+                self.c_stat_title_lbl.pack_forget()
+
+            self.c_badges.set(trend_badge)
             self.turp_box.pack_forget()
-            self.c_price_lbl.configure(font=(FONT, 22, "bold"), fg=T[price_color_key(item["low"], item["high"])])
-            self.c_price.set(item["price_pretty"])
-            dem_txt, dem_ck = pretty_demand(item["demand"])
-            self.c_demand.set(f"Спрос: {dem_txt}" if dem_txt != "—" else "")
+            self.c_price_lbl.configure(font=(FONT, 22, "bold"), fg=T[price_color_key(disp_lo, disp_hi)])
+            self.c_price.set(disp_price)
+            dem_txt, dem_ck = pretty_demand(disp_dem)
+            self.c_demand.set(f"{tr('demand')}: {dem_txt}" if dem_txt != "—" else "")
             self.c_demand_lbl.configure(fg=T[dem_ck])
             self.c_demand_lbl.pack(side="right", pady=(9, 0))
 
             self.current_eval = {
-                "price_str": item["price_pretty"],
-                "trade_disp": item["price_pretty"],
-                "lo": item["low"], "hi": item["high"],
+                "price_str": disp_price,
+                "trade_disp": disp_price,
+                "lo": disp_lo, "hi": disp_hi,
                 "label": item["name"],
             }
 
@@ -6802,20 +7851,31 @@ class BSSValueInspectorApp:
                     fl.append("DUPED!")
                 if log_meta["locked"] == "true":
                     fl.append("LOCKED!")
-                self.c_why.set(f"Создатель: {log_meta['creator']} • Обменов: {log_meta['trades']}" + (f" • {' '.join(fl)}" if fl else " • Чистый стикер"))
+                clean_tag = "Clean sticker" if CURRENT_LANG == "en" else "Чистый стикер"
+                self.c_why.set(f"Creator: {log_meta['creator']} • Trades: {log_meta['trades']}" + (f" • {' '.join(fl)}" if fl else f" • {clean_tag}"))
                 self.c_why_lbl.configure(fg=T["RED"] if fl else T["GREEN"])
-                self.c_extra.set(f"Создан: {log_meta['created']} UTC • Подробности во вкладке «Старое окно»")
+                self.c_extra.set(f"Created: {log_meta['created']} UTC" + (f" • {live_note}" if live_note else ""))
                 self.mini_sub.set(self.c_why.get())
             else:
-                self.c_why.set(f"{item['category']} — фиксированная цена ({item['price_pretty']}).")
+                cat_disp = tr_cat(item["category"])
+                if ov and ov.get("low") is not None:
+                    self.c_why.set(f"{cat_disp} — {tr('live_market_title')}: {disp_price} ({tr('sheet_ref')}: {item['price_pretty']})")
+                else:
+                    self.c_why.set(f"{cat_disp} — {disp_price}")
                 self.c_why_lbl.configure(fg=T["TEXT"])
-                self.c_extra.set("Кликните на стикер в игре, чтобы проверить создателя и флаги Duped / Locked.")
-                self.mini_sub.set(f"{item['category']} • {dem_txt}")
+                self.c_extra.set(
+                    live_note or (
+                        "Click a sticker in Roblox to inspect creator, trades & Duped/Locked flags."
+                        if CURRENT_LANG == "en"
+                        else "Кликните на стикер в игре, чтобы проверить создателя и флаги Duped / Locked."
+                    )
+                )
+                self.mini_sub.set(f"{cat_disp} • {dem_txt}")
 
             self.mini_title.set(item["name"])
-            self.mini_price.set(item["price_pretty"])
+            self.mini_price.set(disp_price)
             if add_recent:
-                self._push_recent(item, item["price_pretty"], item["category"])
+                self._push_recent(item, disp_price, tr_cat(item["category"]))
 
     def _populate_beequip_controls(self, item):
         self._suppress_cb = True
@@ -6868,6 +7928,16 @@ class BSSValueInspectorApp:
             self.bq_col_idx = 0
             self.col_pick_frame.pack_forget()
 
+    def _sync_wax_mode_from_slots(self):
+        used = sum(1 for s in self.bq_wax_slots if s)
+        self.bq_waxes_num = used
+        if used == 0:
+            self.bq_wax_mode = "unwaxed"
+        elif used >= 5:
+            self.bq_wax_mode = "waxed"
+        else:
+            self.bq_wax_mode = "partial"
+
     def _refresh_bq_buttons(self):
         T = self.T
         for wk, b in self.wax_btns.items():
@@ -6876,6 +7946,21 @@ class BSSValueInspectorApp:
         for p, b in self.pot_btns.items():
             b.configure(bg=T["PRIMARY"] if p == self.bq_pot else T["PANEL_ALT"],
                         fg=T["BG"] if p == self.bq_pot else T["MUTED"])
+
+        # Style 5 interactive wax slot buttons by wax type
+        slot_styles = {
+            "": ("·", T["PANEL_ALT"], T["MUTED"]),
+            "caustic": ("🟣 Caustic", T["PURPLE"], T["BG"]),
+            "hard": ("🟠 Hard", "#d97706", T["BG"]),
+            "soft": ("🟡 Soft", T["GOLD"], T["BG"]),
+            "swirled": ("🔵 Swirl", T["PRIMARY"], T["BG"]),
+            "other": ("🟢 Wax", T["GREEN"], T["BG"]),
+        }
+        for i, sb in enumerate(self.wax_slot_btns):
+            wt = self.bq_wax_slots[i] if i < len(self.bq_wax_slots) else ""
+            lbl, bg, fg = slot_styles.get(wt, slot_styles["other"])
+            sb.configure(text=lbl, bg=bg, fg=fg)
+
         has_unw_stats = bool(self.current_item and self.current_item.get("unwaxed_matrix") and self.current_item["unwaxed_matrix"].get("stats"))
         if self.bq_wax_mode == "unwaxed":
             self.stat_pickers_box.pack_forget()
@@ -6887,10 +7972,47 @@ class BSSValueInspectorApp:
             self.unw_pick_frame.pack_forget()
             self.stat_pickers_box.pack(fill="x", padx=12, pady=(0, 9))
 
-    def _set_wax_mode(self, mode):
-        self.bq_wax_mode = mode
-        self.bq_waxes_num = 0 if mode == "unwaxed" else (5 if mode == "waxed" else 3)
+    def _set_wax_preset(self, preset):
+        if preset == "unwaxed":
+            self.bq_wax_slots = ["", "", "", "", ""]
+        elif preset == "1caustic":
+            self.bq_wax_slots = ["caustic", "", "", "", ""]
+        else:
+            self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
+        self._sync_wax_mode_from_slots()
         self._recalc_beequip_card()
+
+    def _cycle_wax_slot(self, idx):
+        order = ["", "caustic", "hard", "soft", "swirled"]
+        cur = self.bq_wax_slots[idx] if idx < len(self.bq_wax_slots) else ""
+        nxt = order[(order.index(cur) + 1) % len(order)] if cur in order else ""
+        self.bq_wax_slots[idx] = nxt
+        self._sync_wax_mode_from_slots()
+        self._recalc_beequip_card()
+
+    def _set_wax_mode(self, mode):
+        self._set_wax_preset("1caustic" if mode == "partial" else mode)
+
+    def copy_current_for_discord(self):
+        if not self.current_item or not self.current_eval:
+            return
+        it = self.current_item
+        ev = self.current_eval
+        if it["type"] == "beequip":
+            used = sum(1 for s in self.bq_wax_slots if s)
+            c_cnt = sum(1 for s in self.bq_wax_slots if s == "caustic")
+            wax_desc = "0/5 Unwaxed" if used == 0 else (f"{used}/5 ({c_cnt} Caustic)" if c_cnt else f"{used}/5 Waxed")
+            line = f"{it['name']} • {self.bq_pot}★ • {wax_desc} • Est: {ev['trade_disp']}"
+            if ev.get("wax_ev"):
+                line += f" ({ev['wax_ev']['hit_pct']}% Swirl odds, {ev['wax_ev']['rem']} slots left)"
+        else:
+            line = f"{it['name']} • Est: {ev['trade_disp']}"
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(line)
+            self._set_status(tr("copied"))
+        except Exception:
+            pass
 
     def _set_pot(self, p):
         self.bq_pot = p
@@ -6938,18 +8060,21 @@ class BSSValueInspectorApp:
             self.current_item, self.bq_wax_mode, self.bq_pot,
             self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx,
             waxes_count=self.bq_waxes_num, has_req_ability=self.req_ab_var.get(),
-            unw_stat_idx=self.bq_unw_stat_idx,
+            unw_stat_idx=self.bq_unw_stat_idx, wax_slots=self.bq_wax_slots,
         )
         self.current_eval = ev
 
         stars = "★" * self.bq_pot + "☆" * (5 - self.bq_pot)
         wb = "0/5" if self.bq_wax_mode == "unwaxed" else ("5/5" if self.bq_wax_mode == "waxed" else f"{self.bq_waxes_num}/5")
-        self.c_badges.set(f"{stars}  •  Воски {wb}")
+        c_cnt = sum(1 for s in self.bq_wax_slots if s == "caustic")
+        w_lbl = "Waxes" if CURRENT_LANG == "en" else "Воски"
+        c_sfx = f" ({c_cnt}C)" if c_cnt > 0 else ""
+        self.c_badges.set(f"{stars}  •  {w_lbl} {wb}{c_sfx}")
 
         self.c_demand_lbl.pack_forget()
         self.c_demand.set("")
 
-        # Левый блок: реальная цена (ПО СТАТАМ / БЕЗ ВОСКА)
+        # Left block: primary value (Stats / Unwaxed)
         self.c_stat_title.set(ev["stat_title"])
         self.c_stat_title_lbl.pack(fill="x", before=self.c_price_lbl)
         self.c_price.set(ev["stat_price_str"])
@@ -6958,7 +8083,7 @@ class BSSValueInspectorApp:
             fg=T[ev["stat_color_key"]],
         )
 
-        # Правый блок: отдельная цена под Turpentine (только когда предмет вощён)
+        # Right block: Turpentine value
         if ev["show_turp"]:
             self.c_turp_title.set(ev["turp_title"])
             self.c_turp_price.set(ev["turp_price_str"])
@@ -6970,6 +8095,17 @@ class BSSValueInspectorApp:
         else:
             self.turp_box.pack_forget()
 
+        # Caustic / Gamble EV callout box
+        wev = ev.get("wax_ev")
+        if wev:
+            self.c_ev_badge.set(wev["badge"])
+            self.c_ev_price.set(wev["ev_str"])
+            self.c_ev_detail.set(wev["detail"])
+            if not self.ev_box.winfo_ismapped():
+                self.ev_box.pack(fill="x", padx=14, pady=(0, 8), before=self.why_box)
+        else:
+            self.ev_box.pack_forget()
+
         self.c_why.set(ev["why"])
         self.c_why_lbl.configure(fg=T["TEXT"])
         extra_lines = [ev["extra"]]
@@ -6977,11 +8113,17 @@ class BSSValueInspectorApp:
             extra_lines.append(extra_warn)
         elif ocr_tags:
             extra_lines.append("OCR: " + " • ".join(ocr_tags))
+        if self.settings.get("scan_debug") and self.last_ocr_bq_info:
+            dbg = self.last_ocr_bq_info
+            extra_lines.append(
+                f"[DEBUG] pot={dbg.get('pot')} waxes={dbg.get('waxes')} types={dbg.get('wax_types')} "
+                f"hb={dbg.get('hb_stats')} abs={sorted(dbg.get('abilities') or [])}"
+            )
         self.c_extra.set("\n".join(extra_lines))
 
         self.mini_title.set(f"{self.current_item['name']} ({self.bq_pot}★)")
         self.mini_price.set(ev["mini_price"])
-        self.mini_sub.set(ev["why"])
+        self.mini_sub.set(wev["badge"] if wev else ev["why"])
 
     def _fill_raw_table(self, item):
         self.raw_tree.delete(*self.raw_tree.get_children())
@@ -7025,15 +8167,19 @@ class BSSValueInspectorApp:
         if st and rec["item"]["type"] == "beequip":
             self.bq_wax_mode = st["wax_mode"]
             self.bq_waxes_num = st["waxes_num"]
+            if st.get("wax_slots"):
+                self.bq_wax_slots = list(st["wax_slots"])[:5]
+            else:
+                self.bq_wax_slots = ["hard"] * self.bq_waxes_num + [""] * max(0, 5 - self.bq_waxes_num)
             self.bq_pot = st["pot"]
             self.bq_sub_idx = st["sub"]
             self.bq_row_idx = st["row"]
             self.bq_col_idx = st["col"]
             self.bq_unw_stat_idx = st.get("unw_stat", 0)
             self.req_ab_var.set(st["req_ab"])
-            self.show_item(rec["item"], source="Недавние", add_recent=False, preserve_state=True)
+            self.show_item(rec["item"], source="Recent", add_recent=False, preserve_state=True)
         else:
-            self.show_item(rec["item"], source="Недавние", add_recent=False)
+            self.show_item(rec["item"], source="Recent", add_recent=False)
 
     def delete_selected_recent(self, _e=None):
         sel = [i for i in self.recent_tree.selection() if i in self.recent_map]
@@ -7231,22 +8377,22 @@ class BSSValueInspectorApp:
         T = self.T
         g_lo, g_hi = sum(x["low"] for x in self.trade_give), sum(x["high"] for x in self.trade_give)
         r_lo, r_hi = sum(x["low"] for x in self.trade_get), sum(x["high"] for x in self.trade_get)
-        self.give_sum_var.set(f"Итого: {fmt_signs(g_lo, g_hi)}")
-        self.get_sum_var.set(f"Итого: {fmt_signs(r_lo, r_hi)}")
+        self.give_sum_var.set(f"{tr('trade_total')}: {fmt_signs(g_lo, g_hi)}")
+        self.get_sum_var.set(f"{tr('trade_total')}: {fmt_signs(r_lo, r_hi)}")
         if not self.trade_give and not self.trade_get:
-            self.trade_verdict.set("Добавляйте предметы кнопками «+ Отдаю» / «+ Получаю»")
+            self.trade_verdict.set(tr("trade_init"))
             self.trade_verdict_lbl.configure(fg=T["GOLD"])
             return
         g_mid, r_mid = (g_lo + g_hi) / 2, (r_lo + r_hi) / 2
         diff = r_mid - g_mid
         pct = (diff / g_mid * 100) if g_mid > 0 else 0
         if abs(diff) <= max(0.25, g_mid * 0.05):
-            v, c = "FAIR — Ровный трейд", T["GOLD"]
+            v, c = ("FAIR — Even trade" if CURRENT_LANG == "en" else "FAIR — Ровный трейд"), T["GOLD"]
         elif diff > 0:
             v, c = f"WIN (+{fmt_num(diff)} signs / +{pct:.0f}%)", T["GREEN"]
         else:
             v, c = f"LOSE ({fmt_num(diff)} signs / {pct:.0f}%)", T["RED"]
-        self.trade_verdict.set(f"Итог: {v}")
+        self.trade_verdict.set(("Verdict: " if CURRENT_LANG == "en" else "Итог: ") + v)
         self.trade_verdict_lbl.configure(fg=c)
 
     def _toggle_topmost(self):

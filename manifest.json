@@ -1,26 +1,26 @@
 {
   "schema_version": 2,
-  "app_version": "14.0",
+  "app_version": "15.0",
   "launcher_version": "2.0",
   "min_launcher_version": "1.0",
-  "released_at": "2026-12-14T00:09:31Z",
+  "released_at": "2026-12-14T00:39:19Z",
   "changelog": [
-    "Умное автообновление через GitHub (manifest.json + SHA-256 + Releases)",
-    "Резервный канал обновлений через Google Диск",
-    "Самообновление самого .exe при выходе новой версии лаунчера",
-    "Центр обновлений в приложении: ручная проверка, список изменений и откат",
-    "Лаунчер v2.0 с краш-логом и расширенным набором модулей Python"
+    "Improved 0-5 star Potential detector across Roblox light and Discord dark themes (fixes 5★ misread as 3★)",
+    "Per-slot Wax Type detection (Caustic / Hard / Soft / Swirled) with 5 interactive wax slots",
+    "Probability & Swirl EV calculator for 1/5 Caustic and partial-wax beequips",
+    "Live Market price overrides (prices_live.json) synced every 20 min + dynamic Turpentine cost",
+    "Clean English UI by default with instant EN/RU switcher in Settings & Copy for Discord button"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "afa2331b6de4c76ad8ab2118fa0b59aae7725af27ca0bc01590f7069f9034a12",
-    "size": 326479,
+    "sha256": "260b534529b729812996f046b644bff3b8aebadb3be7cd2a006c110172b3dec1",
+    "size": 376356,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "944c056c420798ee6f820156e4ebe15826b98c907867f71ff00c20369d82890d",
-    "size": 12822432,
+    "sha256": "0860fb830527ac916d09015b44012c5992c4701547470aca2e4482224386e8f7",
+    "size": 12835764,
     "url": ""
   }
 }
