@@ -295,7 +295,7 @@
           View Release Notes
         </a>
       </div>
-      <div class="meta-note" id="meta-note">Single standalone .exe • ~52 MB RAM, 0% idle CPU • No Python needed • Auto-updates itself</div>
+      <div class="meta-note" id="meta-note">Single standalone .exe • ~52 MB RAM, 0.0% idle CPU • No Python needed • Clean 1-click uninstall</div>
     </section>
 
     <section id="features" class="grid">
@@ -336,10 +336,13 @@
         <h2>🚀 How to Install (3 Steps)</h2>
         <ol class="steps">
           <li><div>Click <strong>Download for Windows (.exe)</strong> above to get <code>BSS_Value_Inspector.exe</code>.</div></li>
-          <li><div>Double-click to launch — click <strong>Install &amp; Pin</strong> in the top bar to add the custom Desktop &amp; Start Menu shortcut automatically!</div></li>
-          <li><div>Press <strong>Alt+Q</strong> to snip any card, <strong>Ctrl+V</strong> to paste from Discord, or search by name. Updates arrive automatically.</div></li>
+          <li><div>Double-click to launch — click <strong>Install &amp; Pin</strong> in the top bar to install to <code>C:\Users\&lt;Name&gt;\BSS Value Inspector</code>, create Desktop &amp; Start Menu shortcuts, and clean up the old copy in Downloads!</div></li>
+          <li><div>Press <strong>Alt+Q</strong> to snip any card, <strong>Ctrl+V</strong> to paste from Discord, or search by name. Updates arrive automatically (v1.0 → 1.1 → 1.2…).</div></li>
         </ol>
         <div class="callout">
+          <strong>Easy 1-click Uninstall:</strong> Remove completely anytime via <strong>⚙ Settings → Uninstall App</strong>, the <em>Uninstall</em> shortcut inside the app folder, or <strong>Windows Start Menu → Right-click → Uninstall</strong>.
+        </div>
+        <div class="callout" style="margin-top:10px;">
           <strong>Windows SmartScreen tip:</strong> Because this is a free community tool without a paid Microsoft certificate, Windows may show <em>"Windows protected your PC"</em> on first run. Click <strong>More info → Run anyway</strong>.
         </div>
       </div>
@@ -373,7 +376,7 @@
         }
         if (m.exe && m.exe.size) {
           const mb = (m.exe.size / (1024 * 1024)).toFixed(1);
-          document.getElementById("meta-note").textContent = `Single standalone .exe (${mb} MB) • ~52 MB RAM, 0% idle CPU • Auto-updates itself`;
+          document.getElementById("meta-note").textContent = `Single standalone .exe (${mb} MB) • ~52 MB RAM, 0.0% idle CPU • Clean 1-click uninstall`;
         }
         if (Array.isArray(m.changelog) && m.changelog.length) {
           const ul = document.getElementById("changelog");

@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 import ctypes
 import difflib
+import gc
 import glob
 import hashlib
 import io
@@ -23,6 +24,7 @@ import tkinter as tk
 import urllib.error
 import urllib.request
 import webbrowser
+import winreg
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from tkinter import filedialog, messagebox, ttk
@@ -31,8 +33,8 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "17.0"
-MIN_LAUNCHER_VERSION = "4.0"
+APP_VERSION = "1.0"
+MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
 UPDATE_LINK = "https://drive.google.com/file/d/1EAXxBvvCeUd4qJOpWzRVwhGiSXbuvrTD/view?usp=sharing"
@@ -66,6 +68,7 @@ except Exception:
 # ───────────── Константы ─────────────
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if IS_FROZEN else __file__))
+INSTALL_DIR = globals().get("BSS_INSTALL_DIR") or os.path.join(os.path.expanduser("~"), "BSS Value Inspector")
 DATA_DIR = os.path.join(
     os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
     "BSS_Value_Inspector",
@@ -2446,6 +2449,19 @@ def is_newer_version(remote_ver, local_ver):
     return (rt + (0,) * (n - len(rt))) > (lt + (0,) * (n - len(lt)))
 
 
+def _app_version_key(ver_str):
+    """Новая линейка версий 1.0, 1.1, 1.2... (major < 10) всегда выше legacy v10..v17."""
+    t = parse_version_tuple(ver_str)
+    if not t or t == (0,):
+        return (0, 0, 0)
+    epoch = 0 if t[0] >= 10 else 1
+    return (epoch,) + t + (0,) * max(0, 3 - len(t))
+
+
+def is_newer_app_version(remote_ver, local_ver):
+    return _app_version_key(remote_ver) > _app_version_key(local_ver)
+
+
 def extract_const_from_code(code_text, const_name):
     if not code_text:
         return ""
@@ -2715,9 +2731,9 @@ def _validate_and_stage_core_text(raw_text, cur_version, cur_launcher_ver, core_
         return None
     if expected_ver and parse_version_tuple(remote_ver) != parse_version_tuple(expected_ver):
         # При несоответствии версии в коде и манифесте доверяем только если код строго новее текущего
-        if not is_newer_version(remote_ver, cur_version):
+        if not is_newer_app_version(remote_ver, cur_version):
             return None
-    if not is_newer_version(remote_ver, cur_version):
+    if not is_newer_app_version(remote_ver, cur_version):
         return None
     min_lver = extract_const_from_code(raw_text, "MIN_LAUNCHER_VERSION")
     if min_lver and is_newer_version(min_lver, cur_launcher_ver):
@@ -2734,8 +2750,8 @@ def _validate_and_stage_core_text(raw_text, cur_version, cur_launcher_ver, core_
         try:
             with open(core_path, "r", encoding="utf-8") as f:
                 existing_ver = extract_app_version_from_code(f.read(8000))
-            if existing_ver and not is_newer_version(remote_ver, existing_ver):
-                return existing_ver if is_newer_version(existing_ver, cur_version) else None
+            if existing_ver and not is_newer_app_version(remote_ver, existing_ver):
+                return existing_ver if is_newer_app_version(existing_ver, cur_version) else None
         except Exception:
             pass
 
@@ -2860,7 +2876,7 @@ def check_and_stage_update(cfg, cur_version, cur_launcher_ver, core_path, backup
                         }
 
             # 1B. Быстрое хот-обновление Python-ядра
-            if remote_ver and is_newer_version(remote_ver, cur_version) and (remote_ver not in bad_set):
+            if remote_ver and is_newer_app_version(remote_ver, cur_version) and (remote_ver not in bad_set):
                 core_urls = []
                 if str(core_info.get("url") or "").startswith("https://"):
                     core_urls.append(str(core_info["url"]).strip())
@@ -3027,54 +3043,34 @@ def apply_staged_exe_update_and_restart(staged_exe_path, target_version=""):
         except Exception:
             pass
     target_exe = os.path.abspath(sys.executable)
-    exe_name = os.path.basename(target_exe)
+    proc_name = os.path.splitext(os.path.basename(target_exe))[0]
     old_exe = target_exe + ".old"
-    os.makedirs(STAGING_DIR, exist_ok=True)
-    bat_path = os.path.join(STAGING_DIR, f"apply_exe_update_{os.getpid()}.cmd")
-    script = (
-        "@echo off\r\n"
-        "setlocal\r\n"
-        f'set "EXENAME={exe_name}"\r\n'
-        f'set "SRC={staged_exe_path}"\r\n'
-        f'set "DST={target_exe}"\r\n'
-        f'set "BAK={old_exe}"\r\n'
-        "set /a TRIES=0\r\n"
-        ":waitloop\r\n"
-        'tasklist /FI "IMAGENAME eq %EXENAME%" 2>nul | find /I "%EXENAME%" >nul\r\n'
-        "if errorlevel 1 goto swap\r\n"
-        "set /a TRIES+=1\r\n"
-        "if %TRIES% GEQ 20 goto swap\r\n"
-        "ping -n 2 127.0.0.1 >nul\r\n"
-        "goto waitloop\r\n"
-        ":swap\r\n"
-        "set /a SW=0\r\n"
-        ":swaptry\r\n"
-        'if exist "%BAK%" del /F /Q "%BAK%" >nul 2>&1\r\n'
-        'move /Y "%DST%" "%BAK%" >nul 2>&1\r\n'
-        'copy /Y "%SRC%" "%DST%" >nul 2>&1\r\n'
-        "if not errorlevel 1 goto donecopy\r\n"
-        "set /a SW+=1\r\n"
-        "if %SW% LSS 4 (\r\n"
-        "  ping -n 2 127.0.0.1 >nul\r\n"
-        "  goto swaptry\r\n"
-        ")\r\n"
-        'if exist "%BAK%" if not exist "%DST%" move /Y "%BAK%" "%DST%" >nul 2>&1\r\n'
-        "goto launch\r\n"
-        ":donecopy\r\n"
-        'del /F /Q "%SRC%" >nul 2>&1\r\n'
-        ":launch\r\n"
-        'start "" "%DST%"\r\n'
-        'del /F /Q "%~f0" >nul 2>&1\r\n'
-    )
-    with open(bat_path, "w", encoding="utf-8") as f:
-        f.write(script)
-    st = subprocess.STARTUPINFO()
-    st.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    es_src = staged_exe_path.replace("'", "''")
+    es_dst = target_exe.replace("'", "''")
+    es_bak = old_exe.replace("'", "''")
+    es_pn = proc_name.replace("'", "''")
+    ps_script = "\n".join([
+        f"for ($i = 0; $i -lt 30; $i++) {{ if (-not (Get-Process -Name '{es_pn}' -ErrorAction SilentlyContinue)) {{ break }}; Start-Sleep -Milliseconds 300 }}",
+        "Start-Sleep -Milliseconds 350",
+        "$ok = $false",
+        "for ($t = 0; $t -lt 5; $t++) {",
+        "  try {",
+        f"    if (Test-Path -LiteralPath '{es_bak}') {{ Remove-Item -LiteralPath '{es_bak}' -Force -ErrorAction SilentlyContinue }}",
+        f"    if (Test-Path -LiteralPath '{es_dst}') {{ Move-Item -LiteralPath '{es_dst}' -Destination '{es_bak}' -Force }}",
+        f"    Copy-Item -LiteralPath '{es_src}' -Destination '{es_dst}' -Force",
+        "    $ok = $true; break",
+        "  } catch { Start-Sleep -Milliseconds 500 }",
+        "}",
+        f"if ($ok) {{ Remove-Item -LiteralPath '{es_src}' -Force -ErrorAction SilentlyContinue }} elseif ((Test-Path -LiteralPath '{es_bak}') -and (-not (Test-Path -LiteralPath '{es_dst}'))) {{ Move-Item -LiteralPath '{es_bak}' -Destination '{es_dst}' -Force -ErrorAction SilentlyContinue }}",
+        f"if (Test-Path -LiteralPath '{es_dst}') {{ Start-Process -FilePath '{es_dst}' }}",
+    ])
+    enc = base64.b64encode(ps_script.encode("utf-16le")).decode("ascii")
+    cno = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     subprocess.Popen(
-        ["cmd.exe", "/c", bat_path],
+        ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", enc],
+        cwd=tempfile.gettempdir(),
         env=_clean_restart_env(),
-        creationflags=0x08000000,
-        startupinfo=st,
+        creationflags=cno | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200),
         close_fds=True,
     )
 
@@ -6856,7 +6852,8 @@ class BSSValueInspectorApp:
             pass
 
     def _load_initial_db(self):
-        self.icon_matcher.load()
+        # icon_matcher загружается лениво только при первом OCR-скане (экономит RAM и время старта)
+        self._icon_matcher_loaded = False
         self.update_meta = load_update_meta()
         cache_candidates = [
             CACHE_PATH,
@@ -8425,22 +8422,23 @@ class BSSValueInspectorApp:
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  v16.0 — DISCORD PHOENIX UI (WebView2) + WIN32 SNIP OVERLAY + DESKTOP INSTALLER
+#  v1.0 — ULTRA-LIGHT DISCORD PHOENIX UI + CLEAN INSTALLER & UNINSTALLER
 # ═════════════════════════════════════════════════════════════════════════════
 
 APP_ICON_ICO = globals().get("BSS_APP_ICON_ICO") or os.path.join(APP_DIR, "assets", "app_icon.ico")
 APP_ICON_PNG = globals().get("BSS_APP_ICON_PNG") or os.path.join(APP_DIR, "assets", "app_icon.png")
-INSTALLED_EXE_PATH = os.path.join(DATA_DIR, "BSS_Value_Inspector.exe")
+INSTALLED_EXE_PATH = os.path.join(INSTALL_DIR, "BSS_Value_Inspector.exe")
+UNINSTALL_REG_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BSSValueInspector"
 
 
-def _get_app_icon_data_uri():
-    if APP_ICON_PNG and os.path.isfile(APP_ICON_PNG):
-        try:
-            with open(APP_ICON_PNG, "rb") as f:
-                return "data:image/png;base64," + base64.b64encode(f.read()).decode("ascii")
-        except Exception:
-            pass
-    return ""
+def _sh_folder_path(csidl, fallback=""):
+    try:
+        buf = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buf) == 0 and buf.value:
+            return buf.value
+    except Exception:
+        pass
+    return fallback
 
 
 def is_running_from_install_dir():
@@ -8453,44 +8451,80 @@ def is_running_from_install_dir():
 
 
 def _desktop_and_start_lnk_paths():
-    desktop = os.path.join(os.path.expanduser("~"), "Desktop")
-    try:
-        ps = "[Environment]::GetFolderPath('Desktop') + '|' + [Environment]::GetFolderPath('Programs')"
-        st = subprocess.STARTUPINFO()
-        st.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        out = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command", ps],
-            text=True, encoding="utf-8", errors="replace",
-            creationflags=0x08000000, startupinfo=st, timeout=5,
-        ).strip()
-        if "|" in out:
-            d, p = out.split("|", 1)
-            return os.path.join(d.strip(), "BSS Value Inspector.lnk"), os.path.join(p.strip(), "BSS Value Inspector.lnk")
-    except Exception:
-        pass
-    start_p = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs")
-    return os.path.join(desktop, "BSS Value Inspector.lnk"), os.path.join(start_p, "BSS Value Inspector.lnk")
+    desktop = _sh_folder_path(0x0010, os.path.join(os.path.expanduser("~"), "Desktop"))
+    start_p = _sh_folder_path(
+        0x0002,
+        os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs"),
+    )
+    return (
+        os.path.join(desktop, "BSS Value Inspector.lnk"),
+        os.path.join(start_p, "BSS Value Inspector.lnk"),
+    )
 
 
 def get_install_status():
     d_lnk, s_lnk = _desktop_and_start_lnk_paths()
     return {
         "is_frozen": IS_FROZEN,
+        "installed_in_dir": is_running_from_install_dir(),
         "installed_in_appdata": is_running_from_install_dir(),
         "exe_installed": os.path.isfile(INSTALLED_EXE_PATH),
         "has_desktop_shortcut": os.path.isfile(d_lnk),
         "has_start_shortcut": os.path.isfile(s_lnk),
         "current_exe": sys.executable if IS_FROZEN else os.path.abspath(globals().get("__file__", "")),
+        "install_dir": INSTALL_DIR,
         "installed_exe": INSTALLED_EXE_PATH,
     }
 
 
+def register_windows_uninstall(exe_path):
+    """Регистрирует приложение в «Параметры → Приложения» и «Пуск → Удалить» (HKCU, без прав админа)."""
+    try:
+        size_kb = max(1024, int(os.path.getsize(exe_path) // 1024)) if os.path.isfile(exe_path) else 22000
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_REG_KEY) as k:
+            winreg.SetValueEx(k, "DisplayName", 0, winreg.REG_SZ, "BSS Value Inspector")
+            winreg.SetValueEx(k, "DisplayVersion", 0, winreg.REG_SZ, APP_VERSION)
+            winreg.SetValueEx(k, "Publisher", 0, winreg.REG_SZ, "BSS Value Inspector")
+            winreg.SetValueEx(k, "InstallLocation", 0, winreg.REG_SZ, os.path.dirname(exe_path))
+            winreg.SetValueEx(k, "DisplayIcon", 0, winreg.REG_SZ, f"{exe_path},0")
+            winreg.SetValueEx(k, "UninstallString", 0, winreg.REG_SZ, f'"{exe_path}" --uninstall')
+            winreg.SetValueEx(k, "URLInfoAbout", 0, winreg.REG_SZ, "https://kmita6e-a11y.github.io/Bss_Value_Inspector/")
+            winreg.SetValueEx(k, "NoModify", 0, winreg.REG_DWORD, 1)
+            winreg.SetValueEx(k, "NoRepair", 0, winreg.REG_DWORD, 1)
+            winreg.SetValueEx(k, "EstimatedSize", 0, winreg.REG_DWORD, size_kb)
+    except Exception:
+        pass
+
+
+def unregister_windows_uninstall():
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, UNINSTALL_REG_KEY)
+    except Exception:
+        pass
+
+
+def _is_downloads_or_temp_exe(path):
+    if not path:
+        return False
+    low = os.path.abspath(path).lower()
+    home = os.path.expanduser("~").lower()
+    checks = [
+        os.path.join(home, "downloads"),
+        os.path.join(home, "desktop"),
+        _sh_folder_path(0x0010, "").lower(),
+        tempfile.gettempdir().lower(),
+    ]
+    return any(c and low.startswith(c) for c in checks)
+
+
 def install_app_and_shortcuts(create_desktop=True, create_start_menu=True):
-    """Устанавливает .exe в %LOCALAPPDATA%\\BSS_Value_Inspector и создаёт ярлыки с фирменной иконкой."""
+    """Устанавливает .exe в C:\\Users\\<Имя>\\BSS Value Inspector, создаёт ярлыки + Uninstall и регистрирует в Windows."""
+    os.makedirs(INSTALL_DIR, exist_ok=True)
     os.makedirs(DATA_DIR, exist_ok=True)
     target = INSTALLED_EXE_PATH
     args_str = ""
     icon_loc = f"{target},0"
+    cleanup_src = ""
 
     if IS_FROZEN:
         cur_exe = os.path.abspath(sys.executable)
@@ -8498,8 +8532,9 @@ def install_app_and_shortcuts(create_desktop=True, create_start_menu=True):
             tmp = target + ".inst.tmp"
             shutil.copy2(cur_exe, tmp)
             os.replace(tmp, target)
+            if _is_downloads_or_temp_exe(cur_exe):
+                cleanup_src = cur_exe
     else:
-        # При запуске из исходников — создаём ярлык на готовый .exe если он есть, иначе на launcher.pyw
         local_exe = os.path.join(APP_DIR, "BSS_Value_Inspector.exe")
         if os.path.isfile(local_exe):
             tmp = target + ".inst.tmp"
@@ -8510,36 +8545,55 @@ def install_app_and_shortcuts(create_desktop=True, create_start_menu=True):
             if not os.path.isfile(target):
                 target = sys.executable
             args_str = f'"{os.path.join(APP_DIR, "launcher.pyw")}"'
-            icon_dst = os.path.join(DATA_DIR, "app_icon.ico")
+            icon_dst = os.path.join(INSTALL_DIR, "app_icon.ico")
             if APP_ICON_ICO and os.path.isfile(APP_ICON_ICO):
                 shutil.copy2(APP_ICON_ICO, icon_dst)
                 icon_loc = f"{icon_dst},0"
             else:
                 icon_loc = f"{target},0"
 
+    # Подчищаем старый .exe из скрытой AppData (если остался от legacy v16/v17)
+    legacy_exe = os.path.join(DATA_DIR, "BSS_Value_Inspector.exe")
+    if os.path.isfile(legacy_exe) and os.path.abspath(legacy_exe).lower() != os.path.abspath(target).lower():
+        try:
+            os.remove(legacy_exe)
+        except Exception:
+            pass
+
     d_lnk, s_lnk = _desktop_and_start_lnk_paths()
+    u_lnk = os.path.join(INSTALL_DIR, "Uninstall BSS Value Inspector.lnk")
     ps_lines = ["$ws = New-Object -ComObject WScript.Shell"]
     work_dir = os.path.dirname(target)
 
-    def _add_lnk(lnk_path):
+    def _add_lnk(lnk_path, t_path=target, a_str=args_str, desc="BSS Value Inspector — Bee Swarm Simulator Value & Wax EV Tool", ic_loc=icon_loc):
         lp = lnk_path.replace("'", "''")
-        tp = target.replace("'", "''")
+        tp = t_path.replace("'", "''")
         wd = work_dir.replace("'", "''")
-        ic = icon_loc.replace("'", "''")
-        ar = args_str.replace("'", "''")
+        ic = ic_loc.replace("'", "''")
+        ar = a_str.replace("'", "''")
+        ds = desc.replace("'", "''")
         ps_lines.append(f"$s = $ws.CreateShortcut('{lp}')")
         ps_lines.append(f"$s.TargetPath = '{tp}'")
         if ar:
             ps_lines.append(f"$s.Arguments = '{ar}'")
         ps_lines.append(f"$s.WorkingDirectory = '{wd}'")
         ps_lines.append(f"$s.IconLocation = '{ic}'")
-        ps_lines.append("$s.Description = 'BSS Value Inspector — Bee Swarm Simulator Value & Wax EV Tool'")
+        ps_lines.append(f"$s.Description = '{ds}'")
         ps_lines.append("$s.Save()")
 
     if create_desktop:
         _add_lnk(d_lnk)
     if create_start_menu:
         _add_lnk(s_lnk)
+    if target.lower().endswith(".exe"):
+        _add_lnk(
+            u_lnk,
+            t_path=target,
+            a_str="--uninstall",
+            desc="Uninstall BSS Value Inspector completely",
+            ic_loc="imageres.dll,-5304",
+        )
+        register_windows_uninstall(target)
 
     st = subprocess.STARTUPINFO()
     st.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -8549,24 +8603,110 @@ def install_app_and_shortcuts(create_desktop=True, create_start_menu=True):
     )
     return {
         "ok": True,
+        "install_dir": INSTALL_DIR,
         "installed_exe": target,
         "desktop_lnk": d_lnk if create_desktop else "",
         "start_lnk": s_lnk if create_start_menu else "",
+        "uninstall_lnk": u_lnk,
+        "cleanup_source_exe": cleanup_src,
         "should_relaunch": bool(IS_FROZEN and os.path.abspath(sys.executable).lower() != os.path.abspath(target).lower()),
     }
+
+
+def launch_installed_and_cleanup_source(installed_exe, source_exe=""):
+    """Запускает установленный .exe из C:\\Users\\<Имя>\\BSS Value Inspector и удаляет старый файл из Загрузок."""
+    rel = globals().get("BSS_RELEASE_MUTEX")
+    if callable(rel):
+        try:
+            rel()
+        except Exception:
+            pass
+    cno = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    if source_exe and os.path.isfile(source_exe) and os.path.abspath(source_exe).lower() != os.path.abspath(installed_exe).lower():
+        es_src = source_exe.replace("'", "''")
+        es_dst = installed_exe.replace("'", "''")
+        ps_script = "\n".join([
+            "for ($i = 0; $i -lt 25; $i++) { if (-not (Get-Process -Name 'BSS_Value_Inspector' -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 250 }",
+            "Start-Sleep -Milliseconds 300",
+            f"Remove-Item -LiteralPath '{es_src}' -Force -ErrorAction SilentlyContinue",
+            f"Start-Process -FilePath '{es_dst}'",
+        ])
+        enc = base64.b64encode(ps_script.encode("utf-16le")).decode("ascii")
+        subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", enc],
+            cwd=tempfile.gettempdir(),
+            env=_clean_restart_env(),
+            creationflags=cno | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200),
+            close_fds=True,
+        )
+    else:
+        subprocess.Popen([installed_exe], cwd=os.path.dirname(installed_exe), env=_clean_restart_env(), close_fds=True)
 
 
 def uninstall_shortcuts():
     d_lnk, s_lnk = _desktop_and_start_lnk_paths()
     removed = []
-    for p in (d_lnk, s_lnk):
+    for p in (d_lnk, s_lnk, os.path.join(INSTALL_DIR, "Uninstall BSS Value Inspector.lnk")):
         if p and os.path.isfile(p):
             try:
                 os.remove(p)
                 removed.append(p)
             except Exception:
                 pass
+    unregister_windows_uninstall()
     return {"ok": True, "removed": removed}
+
+
+def uninstall_full_app(parent=None, silent=False):
+    """Полное чистое удаление программы, папки, кэша, ярлыков и записи в Приложениях Windows."""
+    en = (CURRENT_LANG == "en")
+    if not silent:
+        title = "Uninstall BSS Value Inspector" if en else "Удаление BSS Value Inspector"
+        msg = (
+            f"Completely remove BSS Value Inspector from your PC?\n\n"
+            f"Will delete:\n"
+            f"• App folder: {INSTALL_DIR}\n"
+            f"• Settings & cache: {DATA_DIR}\n"
+            f"• Desktop & Start Menu shortcuts + Windows Apps entry"
+        ) if en else (
+            f"Полностью удалить BSS Value Inspector с компьютера?\n\n"
+            f"Будут удалены:\n"
+            f"• Папка программы: {INSTALL_DIR}\n"
+            f"• Кэш и настройки: {DATA_DIR}\n"
+            f"• Ярлыки (Рабочий стол, Пуск) и запись в Приложениях Windows"
+        )
+        if not messagebox.askyesno(title, msg, icon="warning", parent=parent):
+            return False
+
+    uninstall_shortcuts()
+    rel = globals().get("BSS_RELEASE_MUTEX")
+    if callable(rel):
+        try:
+            rel()
+        except Exception:
+            pass
+
+    tmp_dir = tempfile.gettempdir()
+    cur_exe = os.path.abspath(sys.executable) if IS_FROZEN else ""
+    paths_to_del = [INSTALL_DIR, DATA_DIR]
+    if cur_exe and os.path.isfile(cur_exe):
+        low = cur_exe.lower()
+        if not low.startswith(os.path.abspath(INSTALL_DIR).lower()) and not low.startswith(os.path.abspath(DATA_DIR).lower()):
+            paths_to_del.append(cur_exe)
+
+    ps_lines = [
+        "for ($i = 0; $i -lt 30; $i++) { if (-not (Get-Process -Name 'BSS_Value_Inspector' -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 250 }",
+        "Start-Sleep -Milliseconds 350",
+    ] + [f"Remove-Item -LiteralPath '{p.replace(chr(39), chr(39)*2)}' -Recurse -Force -ErrorAction SilentlyContinue" for p in paths_to_del]
+    enc = base64.b64encode("\n".join(ps_lines).encode("utf-16le")).decode("ascii")
+    cno = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    subprocess.Popen(
+        ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", enc],
+        cwd=tmp_dir,
+        creationflags=cno | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200),
+        close_fds=True,
+    )
+    return True
 
 
 # ───────────── Мгновенный нативный Win32 оверлей выделения области (0ms латентность, без конфликта с WebView2) ─────────────
@@ -9012,6 +9152,10 @@ class BSSPhoenixCTkApp:
 
     def _on_close(self):
         self._running = False
+        try:
+            self.hover_event.set()
+        except Exception:
+            pass
         if self._hk_thread_id:
             try:
                 ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)
@@ -9091,7 +9235,7 @@ class BSSPhoenixCTkApp:
         self.install_banner = ctk.CTkFrame(self.main_shell, fg_color="#232852", corner_radius=0, height=34)
         ctk.CTkLabel(
             self.install_banner,
-            text="📌 Pin BSS Value Inspector to your Desktop & Start Menu?" if en else "📌 Создать ярлык на Рабочем столе и в меню Пуск?",
+            text="📌 Install to your user folder & pin to Desktop (cleans Downloads)?" if en else "📌 Установить в папку пользователя и создать ярлык (уберёт копию из Загрузок)?",
             text_color="#e0e7ff", font=(FONT, 11, "bold"),
         ).pack(side="left", padx=12, pady=5)
         ctk.CTkButton(
@@ -9106,6 +9250,8 @@ class BSSPhoenixCTkApp:
         ).pack(side="right", padx=4, pady=5)
         if show_inst:
             self.install_banner.pack(side="top", fill="x")
+        elif IS_FROZEN and is_running_from_install_dir():
+            register_windows_uninstall(os.path.abspath(sys.executable))
 
         # 2. Auto-Update Countdown Banner
         self.update_banner = ctk.CTkFrame(self.main_shell, fg_color=P["GREEN_BG"], corner_radius=0, height=34)
@@ -10445,10 +10591,15 @@ class BSSPhoenixCTkApp:
 
         g3 = ctk.CTkFrame(t_set, fg_color=P["CARD"], corner_radius=10)
         g3.pack(fill="x")
+        cur_loc = INSTALL_DIR if os.path.isdir(INSTALL_DIR) else APP_DIR
+        ctk.CTkLabel(
+            g3, text=f"📁 {cur_loc}", text_color=P["MUTED"], font=(FONT, 10), anchor="w",
+        ).pack(fill="x", padx=12, pady=(8, 2))
         sr = ctk.CTkFrame(g3, fg_color="transparent")
-        sr.pack(fill="x", padx=12, pady=10)
-        ctk.CTkButton(sr, text="📌 Create Desktop Shortcut" if en else "📌 Ярлык на Рабочий стол", height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=lambda: self._run_install_shortcuts(relaunch=False)).pack(side="left", padx=(0, 6))
-        ctk.CTkButton(sr, text="Remove Shortcuts" if en else "Удалить ярлыки", height=30, corner_radius=8, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 11, "bold"), command=self._remove_shortcuts).pack(side="right")
+        sr.pack(fill="x", padx=12, pady=(4, 10))
+        ctk.CTkButton(sr, text="📌 Install & Pin" if en else "📌 Установить", height=30, width=116, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=lambda: self._run_install_shortcuts(relaunch=True)).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(sr, text="📂 Open Folder" if en else "📂 Открыть папку", height=30, width=124, corner_radius=8, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"), command=self._open_app_folder).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(sr, text="🗑 Uninstall App" if en else "🗑 Удалить", height=30, width=116, corner_radius=8, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 11, "bold"), command=self._uninstall_app_click).pack(side="right")
 
         # Tab 2: Updates
         u_info = ctk.CTkFrame(t_upd, fg_color=P["CARD"], corner_radius=10)
@@ -10534,12 +10685,9 @@ class BSSPhoenixCTkApp:
             self.settings["install_dismissed"] = True
             save_settings(self.settings)
             self.install_banner.pack_forget()
-            self._set_status("Desktop & Start Menu shortcuts created!" if CURRENT_LANG == "en" else "Ярлыки созданы на Рабочем столе и в Пуск!")
+            self._set_status(f"Installed to {res['install_dir']}" if CURRENT_LANG == "en" else f"Установлено в {res['install_dir']}")
             if relaunch and res.get("should_relaunch"):
-                rel = globals().get("BSS_RELEASE_MUTEX")
-                if callable(rel):
-                    rel()
-                subprocess.Popen([res["installed_exe"]], env=_clean_restart_env(), close_fds=True)
+                launch_installed_and_cleanup_source(res["installed_exe"], res.get("cleanup_source_exe", ""))
                 self._on_close()
         except Exception as err:
             self._set_status(f"Shortcut error: {err}")
@@ -10548,6 +10696,18 @@ class BSSPhoenixCTkApp:
         self.settings["install_dismissed"] = True
         save_settings(self.settings)
         self.install_banner.pack_forget()
+
+    def _open_app_folder(self):
+        folder = INSTALL_DIR if os.path.isdir(INSTALL_DIR) else APP_DIR
+        try:
+            os.startfile(folder)
+        except Exception as err:
+            self._set_status(f"Open folder error: {err}")
+
+    def _uninstall_app_click(self):
+        parent = self.settings_win if (self.settings_win and self.settings_win.winfo_exists()) else self.root
+        if uninstall_full_app(parent=parent, silent=False):
+            self._on_close()
 
     def _remove_shortcuts(self):
         uninstall_shortcuts()
@@ -10643,7 +10803,17 @@ class BSSPhoenixCTkApp:
             return lines, stars, detect_icon_color_pil(img), waxes_vis, extract_query_thumbs_pil(img)
         return run_windows_ocr_screen(x, y, w, h, app_rect)
 
+    def _ensure_icon_matcher_loaded(self):
+        if not getattr(self, "_icon_matcher_loaded", False):
+            self._icon_matcher_loaded = True
+            try:
+                self.icon_matcher.load()
+            except Exception:
+                pass
+
     def _resolve_ocr(self, lines, stars, icon_color, waxes_vis, thumbs, source):
+        if thumbs:
+            self._ensure_icon_matcher_loaded()
         item = self.db.find_in_ocr_lines(lines)
         if item:
             if item["type"] == "beequip":
@@ -10785,9 +10955,9 @@ class BSSPhoenixCTkApp:
         last_pos, still_since, scanned_pos = (0, 0), time.time(), None
         while self._running:
             if not self.hover_enabled:
-                self.hover_event.wait(0.5)
+                self.hover_event.wait()
                 continue
-            time.sleep(0.15)
+            time.sleep(0.18)
             cx, cy = get_cursor_pos()
             if abs(cx - last_pos[0]) > HOVER_RADIUS or abs(cy - last_pos[1]) > HOVER_RADIUS:
                 last_pos, still_since, scanned_pos = (cx, cy), time.time(), None
@@ -10812,7 +10982,9 @@ class BSSPhoenixCTkApp:
             pass
 
     def _log_watcher(self):
+        last_activity = 0.0
         while self._running:
+            active_now = False
             try:
                 if os.path.isdir(LOG_DIR):
                     with os.scandir(LOG_DIR) as it:
@@ -10830,6 +11002,7 @@ class BSSPhoenixCTkApp:
                                 log_pos[p] = 0; log_bufs[p] = ""
                             if sz == log_pos[p]:
                                 continue
+                            active_now = True
                             try:
                                 with open(p, "r", encoding="utf-8", errors="ignore") as f:
                                     f.seek(log_pos[p]); chunk = f.read(); log_pos[p] = f.tell()
@@ -10843,7 +11016,9 @@ class BSSPhoenixCTkApp:
                                     self._on_log_match(p, m)
             except Exception:
                 pass
-            time.sleep(1.2)
+            if active_now:
+                last_activity = time.time()
+            time.sleep(1.2 if (time.time() - last_activity) < 15.0 else 3.0)
 
     def _on_log_match(self, path, m):
         name, num, cid, _crid, ctime, rid, trades, flag1 = m.groups()
@@ -10865,7 +11040,8 @@ class BSSPhoenixCTkApp:
         self.ev_queue.put(("log_sticker", meta))
 
     def _load_initial_db(self):
-        self.icon_matcher.load()
+        # icon_matcher загружается лениво только при первом OCR-скане (экономит RAM и время старта)
+        self._icon_matcher_loaded = False
         self.update_meta = load_update_meta()
         cands = [CACHE_PATH, os.path.join(APP_DIR, "values_cache.json")] + sorted(glob.glob(os.path.join(APP_DIR, "*_all_tabs.json")))
         loaded = False
@@ -10882,6 +11058,7 @@ class BSSPhoenixCTkApp:
                     pass
         self._render_quick_items()
         self._set_status()
+        gc.collect()
         self.root.after(AUTO_CHECK_INTERVAL * 1000, lambda: self.start_db_refresh(force=False, auto=True))
         if not loaded:
             self.start_db_refresh(force=True, auto=False)
@@ -11035,7 +11212,9 @@ class BSSPhoenixCTkApp:
         self._on_close()
 
     def _set_status(self, extra=""):
-        parts = [f"DB: {len(self.db.items)}", f"Icons: {len(self.icon_matcher.sigs)}"]
+        parts = [f"DB: {len(self.db.items)}"]
+        if self.icon_matcher.sigs:
+            parts.append(f"Icons: {len(self.icon_matcher.sigs)}")
         lv = get_live_override_count()
         if lv:
             parts.append(f"Live: {lv}")
@@ -11045,9 +11224,11 @@ class BSSPhoenixCTkApp:
         self.status_var.set("  •  ".join(parts))
 
     def _poll_events(self):
+        had_ev = False
         try:
             while True:
                 kind, payload = self.ev_queue.get_nowait()
+                had_ev = True
                 if kind == "status":
                     self.status_var.set(payload)
                 elif kind == "hotkey":
@@ -11058,7 +11239,7 @@ class BSSPhoenixCTkApp:
                 elif kind == "icon_img_ready":
                     ikey, pil_im = payload
                     cimg = self.ctk.CTkImage(light_image=pil_im, dark_image=pil_im, size=(46, 46))
-                    if len(self._img_cache_order) >= 40:
+                    if len(self._img_cache_order) >= 25:
                         old_k = self._img_cache_order.popleft()
                         self._img_cache.pop(old_k, None)
                     self._img_cache[ikey] = cimg
@@ -11103,7 +11284,7 @@ class BSSPhoenixCTkApp:
         except queue.Empty:
             pass
         if self._running:
-            self.root.after(150, self._poll_events)
+            self.root.after(100 if (had_ev or self.ocr_busy) else 300, self._poll_events)
 
 
 def run_best_ui():

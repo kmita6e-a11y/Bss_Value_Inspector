@@ -14,6 +14,7 @@ import decimal
 import difflib
 import email
 import functools
+import gc
 import glob
 import gzip
 import hashlib
@@ -50,6 +51,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import webbrowser
+import winreg
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
@@ -65,11 +67,11 @@ try:
 except Exception:
     Image = None
 
-LAUNCHER_VERSION = "4.0"
+LAUNCHER_VERSION = "4.1"
 
 # Задаём AppUserModelID чтобы Windows Taskbar показывал нашу фирменную иконку
 try:
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BSSValueInspector.Desktop.17")
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BSSValueInspector.Desktop.1")
 except Exception:
     pass
 
@@ -136,6 +138,7 @@ IS_FROZEN = bool(getattr(sys, "frozen", False))
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable if IS_FROZEN else __file__))
 BUNDLE_DIR = getattr(sys, "_MEIPASS", APP_DIR)
 
+INSTALL_DIR = os.path.join(os.path.expanduser("~"), "BSS Value Inspector")
 DATA_DIR = os.path.join(
     os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
     "BSS_Value_Inspector",
@@ -200,6 +203,147 @@ def _ver_gt(a, b):
     ta, tb = _parse_ver(a), _parse_ver(b)
     n = max(len(ta), len(tb))
     return (ta + (0,) * (n - len(ta))) > (tb + (0,) * (n - len(tb)))
+
+
+def _app_ver_key(v):
+    """Новая ветка версий 1.0, 1.1, 1.2... (major < 10) всегда новее legacy v10..v17."""
+    t = _parse_ver(v)
+    if not t or t == (0,):
+        return (0, 0, 0)
+    epoch = 0 if t[0] >= 10 else 1
+    return (epoch,) + t + (0,) * max(0, 3 - len(t))
+
+
+def _app_ver_gt(a, b):
+    return _app_ver_key(a) > _app_ver_key(b)
+
+
+def _get_desktop_dir():
+    try:
+        buf = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 0x0010, None, 0, buf) == 0 and buf.value:
+            return buf.value
+    except Exception:
+        pass
+    return os.path.join(os.path.expanduser("~"), "Desktop")
+
+
+def _run_uninstaller_ui(silent=False):
+    """Полное, чистое удаление BSS Value Inspector (вызывается из Пуска, Параметров Windows или настроек)."""
+    lang = "en"
+    try:
+        sp = os.path.join(DATA_DIR, "inspector_settings.json")
+        if os.path.isfile(sp):
+            with open(sp, "r", encoding="utf-8") as f:
+                lang = str((json.load(f) or {}).get("lang", "en")).lower()
+    except Exception:
+        pass
+    en = (lang != "ru")
+
+    if not silent:
+        try:
+            r = tk.Tk()
+            r.withdraw()
+            r.attributes("-topmost", True)
+            title = "Uninstall BSS Value Inspector" if en else "Удаление BSS Value Inspector"
+            msg = (
+                f"Completely remove BSS Value Inspector from your PC?\n\n"
+                f"This will delete:\n"
+                f"• App folder: {INSTALL_DIR}\n"
+                f"• Settings & cache: {DATA_DIR}\n"
+                f"• Desktop & Start Menu shortcuts + Windows Apps entry"
+            ) if en else (
+                f"Полностью удалить BSS Value Inspector с ПК?\n\n"
+                f"Будут удалены:\n"
+                f"• Папка программы: {INSTALL_DIR}\n"
+                f"• Кэш и настройки: {DATA_DIR}\n"
+                f"• Ярлыки (Рабочий стол, Пуск) и запись в Приложениях Windows"
+            )
+            ok = messagebox.askyesno(title, msg, icon="warning", parent=r)
+            r.destroy()
+            if not ok:
+                return
+        except Exception:
+            pass
+
+    # 1. Закрываем все другие запущенные копии программы (кроме нас и нашего PyInstaller-родителя)
+    my_pid = os.getpid()
+    my_ppid = os.getppid()
+    cno = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    try:
+        subprocess.run(
+            ["taskkill", "/IM", "BSS_Value_Inspector.exe", "/FI", f"PID ne {my_pid}", "/FI", f"PID ne {my_ppid}", "/F"],
+            creationflags=cno, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+        )
+    except Exception:
+        pass
+
+    # 2. Удаляем ярлыки (Рабочий стол с учётом OneDrive + Меню Пуск)
+    desktop_dirs = {_get_desktop_dir(), os.path.join(os.path.expanduser("~"), "Desktop")}
+    start_dir = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs")
+    for p in (
+        [os.path.join(d, "BSS Value Inspector.lnk") for d in desktop_dirs if d]
+        + [
+            os.path.join(start_dir, "BSS Value Inspector.lnk"),
+            os.path.join(start_dir, "Uninstall BSS Value Inspector.lnk"),
+        ]
+    ):
+        if p and os.path.isfile(p):
+            try:
+                os.remove(p)
+            except Exception:
+                pass
+
+    # 3. Удаляем запись из «Установленные приложения» (HKCU — без прав админа)
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BSSValueInspector")
+    except Exception:
+        pass
+
+    # 4. Фоновый тихий PowerShell-скрипт (UTF-16LE EncodedCommand — безопасно для кириллицы, без .cmd багов)
+    tmp_dir = tempfile.gettempdir()
+    cur_exe = os.path.abspath(sys.executable) if IS_FROZEN else ""
+    paths_to_del = [INSTALL_DIR, DATA_DIR]
+    if cur_exe and os.path.isfile(cur_exe):
+        low_exe = cur_exe.lower()
+        if not low_exe.startswith(os.path.abspath(INSTALL_DIR).lower()) and not low_exe.startswith(os.path.abspath(DATA_DIR).lower()):
+            paths_to_del.append(cur_exe)
+
+    ps_lines = [
+        "for ($i = 0; $i -lt 30; $i++) {",
+        "  if (-not (Get-Process -Name 'BSS_Value_Inspector' -ErrorAction SilentlyContinue)) { break }",
+        "  Start-Sleep -Milliseconds 250",
+        "}",
+        "Start-Sleep -Milliseconds 350",
+    ]
+    for p in paths_to_del:
+        esc = p.replace("'", "''")
+        ps_lines.append(f"Remove-Item -LiteralPath '{esc}' -Recurse -Force -ErrorAction SilentlyContinue")
+    enc = base64.b64encode("\n".join(ps_lines).encode("utf-16le")).decode("ascii")
+    try:
+        subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", enc],
+            cwd=tmp_dir,
+            creationflags=cno | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200),
+            close_fds=True,
+        )
+    except Exception:
+        pass
+
+    if not silent:
+        try:
+            r = tk.Tk()
+            r.withdraw()
+            r.attributes("-topmost", True)
+            messagebox.showinfo(
+                "BSS Value Inspector",
+                "BSS Value Inspector has been completely removed." if en else "BSS Value Inspector полностью удалён с компьютера.",
+                parent=r,
+            )
+            r.destroy()
+        except Exception:
+            pass
+    os._exit(0)
 
 
 def _extract_const(code_text, name):
@@ -303,6 +447,7 @@ def _build_namespace(filename_label, cfg):
         "BSS_BACKUP_PATH": BACKUP_PATH,
         "BSS_STAGING_DIR": STAGING_DIR,
         "BSS_CRASH_LOG_PATH": CRASH_LOG_PATH,
+        "BSS_INSTALL_DIR": INSTALL_DIR,
         "BSS_APP_ICON_ICO": ICON_ICO_PATH if os.path.isfile(ICON_ICO_PATH) else "",
         "BSS_APP_ICON_PNG": ICON_PNG_PATH if os.path.isfile(ICON_PNG_PATH) else "",
         "BSS_RELEASE_MUTEX": _release_single_instance_mutex,
@@ -337,6 +482,13 @@ def _show_fatal_error(msg):
 
 
 def main():
+    if "--silent-uninstall" in sys.argv:
+        _run_uninstaller_ui(silent=True)
+        return
+    if "--uninstall" in sys.argv:
+        _run_uninstaller_ui(silent=False)
+        return
+
     if not _acquire_single_instance_or_focus():
         return
 
@@ -370,7 +522,7 @@ def main():
         bool(core_code)
         and core_compatible
         and (core_ver not in bad_vers)
-        and (prefer_core or (not bundled_code) or _ver_gt(core_ver, bundled_ver))
+        and (prefer_core or (not bundled_code) or _app_ver_gt(core_ver, bundled_ver))
     )
 
     if use_downloaded:
