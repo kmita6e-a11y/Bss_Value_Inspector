@@ -62,7 +62,7 @@ def set_app_version(new_ver):
     )
     if cnt != 1:
         raise RuntimeError("Не удалось найти APP_VERSION в bss_value_inspector.pyw")
-    with open(CORE_FILE, "w", encoding="utf-8") as f:
+    with open(CORE_FILE, "w", encoding="utf-8", newline="\n") as f:
         f.write(updated)
     print(f"[OK] APP_VERSION обновлён -> {new_ver}")
 
