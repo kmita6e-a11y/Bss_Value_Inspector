@@ -1,25 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.3",
+  "app_version": "1.4",
   "launcher_version": "4.1",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-14T20:18:55Z",
+  "released_at": "2026-12-14T20:37:43Z",
   "changelog": [
-    "Updated 31 live market prices across Cubs, Vouchers, Hive Skins, Top Stickers & Toy Drum",
-    "Added unwaxed_overrides support — automatically updates Unwaxed, Turpentine, and Caustic EV prices together",
-    "Updated Turpentine cost to 2.0 signs to match live market",
-    "Market Watch tab now displays all live Cub, Voucher, Sticker & Beequip price shifts"
+    "Removed remaining external source names from all UI cards and tooltips"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "3f8158c5ee1f520067bc952d13fd30893a86c013a36a7387183b49c8643028bb",
-    "size": 536710,
+    "sha256": "30890e87071669ee0d04dbfdfd3c636fd5419d4eb72af9f4130c2855e3ffa858",
+    "size": 544796,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "4082615a18d5eae39680bfebb39d5b44ede2687128ef891e86b5b8963c0e3164",
-    "size": 21230327,
+    "sha256": "a29a697dfec778b63f427de5ceb1651ab273c5399056edbc17dda764e5cb8f54",
+    "size": 21232453,
     "url": ""
   }
 }

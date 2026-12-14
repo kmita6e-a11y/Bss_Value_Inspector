@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.3"
+APP_VERSION = "1.4"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -4246,9 +4246,9 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         unw_entry = (fmt_signs(unw_lo, unw_hi), unw_lo, unw_hi)
         u_note = str(u_ov.get("note") or "")
         unw_live_note = (
-            f"Live market" + (f" ({u_note})" if u_note else "") + (f" • Sheet: {sheet_unw_str}" if sheet_unw_str else "")
+            f"Live market" + (f" ({u_note})" if u_note else "") + (f" • was {sheet_unw_str}" if sheet_unw_str else "")
             if CURRENT_LANG == "en"
-            else f"Живой рынок" + (f" ({u_note})" if u_note else "") + (f" • Таблица: {sheet_unw_str}" if sheet_unw_str else "")
+            else f"Живой рынок" + (f" ({u_note})" if u_note else "") + (f" • было {sheet_unw_str}" if sheet_unw_str else "")
         )
 
     if unw_lo is not None:
@@ -9440,16 +9440,22 @@ class BSSPhoenixCTkApp:
         ws = ctk.CTkFrame(self.main_shell, fg_color=P["BG"], corner_radius=0)
         ws.pack(side="top", fill="both", expand=True)
 
-        self.rail = ctk.CTkFrame(ws, fg_color=P["RAIL"], width=56, corner_radius=0)
+        self.rail = ctk.CTkFrame(ws, fg_color=P["RAIL"], width=62, corner_radius=0)
         self.rail.pack(side="left", fill="y")
         self.rail.pack_propagate(False)
 
         self.rail_btns = {}
-        for tid, ico in [("inspector", "🔍"), ("trade", "🤝"), ("market", "📈"), ("log", "📜")]:
+        nav_items = [
+            ("inspector", "🔍\nCheck" if en else "🔍\nПоиск"),
+            ("trade", "🤝\nTrade" if en else "🤝\nТрейд"),
+            ("market", "📈\nMarket" if en else "📈\nРынок"),
+            ("log", "📜\nLogs" if en else "📜\nЛоги"),
+        ]
+        for tid, lbl in nav_items:
             b = ctk.CTkButton(
-                self.rail, text=ico, width=40, height=40, corner_radius=12,
+                self.rail, text=lbl, width=50, height=46, corner_radius=12,
                 fg_color=P["CARD"], hover_color=P["BLURPLE"], text_color=P["TEXT"],
-                font=(FONT, 16), command=lambda k=tid: self.switch_tab(k),
+                font=(FONT, 10, "bold"), command=lambda k=tid: self.switch_tab(k),
             )
             b.pack(pady=(8, 0))
             self.rail_btns[tid] = b
@@ -9483,9 +9489,11 @@ class BSSPhoenixCTkApp:
         self._build_log_view()
         self._build_mini_shell(snip_lbl)
 
-        # Floating search suggestions popup
+        # Floating search suggestions popups
         self.suggest_frame = ctk.CTkFrame(self.root, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BORDER"], corner_radius=10)
         self.suggest_items = []
+        self.trade_suggest_frame = ctk.CTkFrame(self.root, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BORDER"], corner_radius=10)
+        self.trade_suggest_items = []
 
         self.switch_tab(self.active_tab)
 
@@ -9804,10 +9812,10 @@ class BSSPhoenixCTkApp:
         self.views["trade"] = v
 
         top = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
-        top.pack(fill="x", padx=12, pady=(10, 8))
+        top.pack(fill="x", padx=12, pady=(10, 6))
         tr1 = ctk.CTkFrame(top, fg_color="transparent")
         tr1.pack(fill="x", padx=12, pady=(10, 6))
-        self.trade_verdict_var = tk.StringVar(value=tr("trade_init"))
+        self.trade_verdict_var = tk.StringVar(value="Add items below to compare trade" if en else "Добавьте предметы ниже для расчёта")
         self.trade_verdict_lbl = ctk.CTkLabel(tr1, textvariable=self.trade_verdict_var, text_color=P["GOLD"], font=(FONT, 14, "bold"), anchor="w")
         self.trade_verdict_lbl.pack(side="left", fill="x", expand=True)
         ctk.CTkButton(tr1, text="📋 Copy" if en else "📋 Копировать", width=86, height=28, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], font=(FONT, 11, "bold"), command=self.copy_trade_summary).pack(side="right", padx=(6, 0))
@@ -9817,6 +9825,32 @@ class BSSPhoenixCTkApp:
         self.trade_prog.set(0.5)
         self.trade_prog.pack(fill="x", padx=12, pady=(0, 10))
 
+        # Built-in Quick-Add Search Bar right inside Trade Calculator
+        tbar = ctk.CTkFrame(v, fg_color="transparent")
+        tbar.pack(fill="x", padx=12, pady=(0, 8))
+        self.trade_search_entry = ctk.CTkEntry(
+            tbar, height=34, corner_radius=9,
+            fg_color=P["SIDEBAR"], border_color=P["BORDER"], border_width=1,
+            text_color=P["TEXT"], placeholder_text_color=P["MUTED"],
+            placeholder_text="Search item to add (Bear Bee, Robo Cub, Smiley)…" if en else "Найти предмет (Bear Bee, Robo Cub, Smiley)…",
+            font=(FONT, 12),
+        )
+        self.trade_search_entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.trade_search_entry.bind("<KeyRelease>", self._on_trade_search_change)
+        self.trade_search_entry.bind("<Escape>", lambda _e: self._hide_trade_suggest())
+        self.trade_search_entry.bind("<Return>", lambda _e: self._quick_add_trade_top("give"))
+
+        ctk.CTkButton(
+            tbar, text="+ Give" if en else "+ Отдаю", width=72, height=34, corner_radius=9,
+            fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fecaca", font=(FONT, 11, "bold"),
+            command=lambda: self._quick_add_trade_top("give"),
+        ).pack(side="left", padx=(0, 4))
+        ctk.CTkButton(
+            tbar, text="+ Get" if en else "+ Получаю", width=72, height=34, corner_radius=9,
+            fg_color=P["GREEN_BG"], hover_color=P["GREEN"], text_color="#bbf7d0", font=(FONT, 11, "bold"),
+            command=lambda: self._quick_add_trade_top("get"),
+        ).pack(side="left")
+
         cols = ctk.CTkFrame(v, fg_color="transparent")
         cols.pack(fill="both", expand=True, padx=12, pady=(0, 8))
         cols.grid_columnconfigure(0, weight=1, uniform="tc")
@@ -9825,8 +9859,9 @@ class BSSPhoenixCTkApp:
 
         self.give_sum_var = tk.StringVar(value="0 signs")
         self.get_sum_var = tk.StringVar(value="0 signs")
-        self.give_box = self._make_trade_col(cols, 0, tr("trade_give"), P["RED"], self.give_sum_var)
-        self.get_box = self._make_trade_col(cols, 1, tr("trade_get"), P["GREEN"], self.get_sum_var)
+        self.give_box = self._make_trade_col(cols, 0, "YOU GIVE" if en else "ВЫ ОТДАЁТЕ", P["RED"], self.give_sum_var)
+        self.get_box = self._make_trade_col(cols, 1, "YOU GET" if en else "ВЫ ПОЛУЧАЕТЕ", P["GREEN"], self.get_sum_var)
+        self._render_trade()
 
     def _make_trade_col(self, parent, col_i, title, accent, sum_var):
         ctk = self.ctk
@@ -9873,13 +9908,16 @@ class BSSPhoenixCTkApp:
         card.pack(fill="x", padx=12, pady=(10, 8))
         top = ctk.CTkFrame(card, fg_color="transparent")
         top.pack(fill="x", padx=12, pady=(10, 6))
-        self.log_title_var = tk.StringVar(value="Click any sticker in Roblox…" if en else "Кликните стикер в Roblox…")
+        self.log_title_var = tk.StringVar(value="Roblox Sticker History" if en else "История стикеров Roblox")
         ctk.CTkLabel(top, textvariable=self.log_title_var, text_color=P["TEXT"], font=(FONT, 14, "bold")).pack(side="left")
         ctk.CTkButton(top, text=tr("clear"), width=56, height=24, corner_radius=6, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 10, "bold"), command=self._clear_log).pack(side="right", padx=(4, 0))
         ctk.CTkButton(top, text="CSV", width=46, height=24, corner_radius=6, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], font=(FONT, 10, "bold"), command=self._export_log_csv).pack(side="right", padx=(4, 0))
         ctk.CTkButton(top, text=tr("roblox_profile"), width=98, height=24, corner_radius=6, fg_color=P["GOLD"], hover_color="#e0a62e", text_color="#111", font=(FONT, 10, "bold"), command=self._open_sel_roblox).pack(side="right")
 
-        self.log_info_var = tk.StringVar(value="Creator: —  •  Trades: —  •  Duped: —  •  Locked: —")
+        self.log_info_var = tk.StringVar(
+            value="Click any sticker inside Roblox to inspect its Creator, Trade Count, Duped & Locked status." if en
+            else "Кликните любой стикер в Roblox — здесь появятся Создатель, Трейды, Duped и Locked."
+        )
         ctk.CTkLabel(card, textvariable=self.log_info_var, text_color=P["MUTED"], font=(FONT, 11), anchor="w", wraplength=510).pack(fill="x", padx=12, pady=(0, 10))
 
         tcard = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
@@ -9904,7 +9942,7 @@ class BSSPhoenixCTkApp:
         left.pack(side="left", fill="both", expand=True, padx=10, pady=6)
         self.mini_title_var = tk.StringVar(value=tr("ready"))
         ctk.CTkLabel(left, textvariable=self.mini_title_var, text_color=P["TEXT"], font=(FONT, 12, "bold"), anchor="w").pack(fill="x")
-        self.mini_sub_var = tk.StringVar(value=f"{snip_lbl} snip • Ctrl+V paste")
+        self.mini_sub_var = tk.StringVar(value=f"{snip_lbl} scan • Ctrl+V paste")
         ctk.CTkLabel(left, textvariable=self.mini_sub_var, text_color=P["MUTED"], font=(FONT, 10), anchor="w").pack(fill="x")
         self.mini_price_var = tk.StringVar(value="—")
         ctk.CTkLabel(self.mini_shell, textvariable=self.mini_price_var, text_color=P["GOLD"], font=(FONT, 14, "bold")).pack(side="left", padx=8)
@@ -9916,6 +9954,8 @@ class BSSPhoenixCTkApp:
     # ───────────── NAVIGATION, MINI, THEME & LANGUAGE ─────────────
     def switch_tab(self, tab):
         P = self.P
+        self._hide_suggest()
+        self._hide_trade_suggest()
         self.active_tab = tab
         for k, f in self.views.items():
             if k == tab:
@@ -10174,7 +10214,7 @@ class BSSPhoenixCTkApp:
             self.t1_lbl_var.set("LIVE MARKET VALUE" if is_live else "VALUE")
             self.t1_val_var.set(disp_price)
             self.t1_val_lbl.configure(text_color=col_map.get(ck, P["GOLD"]))
-            self.t1_sub_var.set(f"Sheet: {item['price_pretty']}" if is_live else "")
+            self.t1_sub_var.set(f"was {item['price_pretty']}" if is_live else "")
 
             dem_txt, dem_ck = pretty_demand(disp_dem)
             self.tile2.configure(fg_color=P["SIDEBAR"], border_color=P["BORDER"])
@@ -10547,9 +10587,89 @@ class BSSPhoenixCTkApp:
         if self._copy_text(f"Give [{self.give_sum_var.get()}]: {g}  ⇄  Get [{self.get_sum_var.get()}]: {r}  |  {self.trade_verdict_var.get()}"):
             self._set_status("Trade copied!" if CURRENT_LANG == "en" else "Трейд скопирован!")
 
+    def _hide_trade_suggest(self):
+        try:
+            self.trade_suggest_frame.place_forget()
+        except Exception:
+            pass
+
+    def _item_quick_trade_vals(self, item):
+        if item["type"] == "beequip":
+            ev = evaluate_beequip(item, "unwaxed", 5, 0, 0, 0)
+            if ev["lo"] is None:
+                ev = evaluate_beequip(item, "waxed", 5, 0, 0, 0)
+            lo = ev["lo"] if ev["lo"] is not None else 0.0
+            hi = ev["hi"] if ev["hi"] is not None else lo
+            return f"{item['name']} (5★ Unw)", lo, hi, ev["trade_disp"]
+        ov = get_live_override(item["key"])
+        if ov and ov.get("low") is not None:
+            lo = float(ov["low"])
+            hi = float(ov.get("high", lo))
+            return item["name"], lo, hi, fmt_signs(lo, hi)
+        lo = item["low"] if item["low"] is not None else 0.0
+        hi = item["high"] if item["high"] is not None else lo
+        return item["name"], lo, hi, item["price_pretty"]
+
+    def _add_item_direct_to_trade(self, item, side):
+        nm, lo, hi, disp = self._item_quick_trade_vals(item)
+        (self.trade_give if side == "give" else self.trade_get).append({"name": nm, "low": lo, "high": hi, "disp": disp})
+        self._hide_trade_suggest()
+        try:
+            self.trade_search_entry.delete(0, "end")
+        except Exception:
+            pass
+        self._render_trade()
+        self._set_status(("Added to Give" if side == "give" else "Added to Get") if CURRENT_LANG == "en" else ("Добавлено в Отдаю" if side == "give" else "Добавлено в Получаю"))
+
+    def _quick_add_trade_top(self, side):
+        q = self.trade_search_entry.get().strip()
+        if not q:
+            return
+        res = self.trade_suggest_items or self.db.search_list(q, limit=5)
+        if res:
+            self._add_item_direct_to_trade(res[0], side)
+
+    def _on_trade_search_change(self, _e=None):
+        q = self.trade_search_entry.get().strip()
+        if not q:
+            self._hide_trade_suggest()
+            return
+        res = self.db.search_list(q, limit=7)
+        self.trade_suggest_items = res
+        if not res:
+            self._hide_trade_suggest()
+            return
+        for w in self.trade_suggest_frame.winfo_children():
+            w.destroy()
+        P = self.P
+        ctk = self.ctk
+        en = (CURRENT_LANG == "en")
+        for it in res:
+            _, _, _, pr = self._item_quick_trade_vals(it)
+            row = ctk.CTkFrame(self.trade_suggest_frame, fg_color="transparent")
+            row.pack(fill="x", padx=4, pady=2)
+            ctk.CTkLabel(row, text=f"{it['name']}  •  {pr}", text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w").pack(side="left", fill="x", expand=True, padx=6)
+            ctk.CTkButton(
+                row, text="+ Give" if en else "+ Отд.", width=54, height=24, corner_radius=6,
+                fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fecaca", font=(FONT, 10, "bold"),
+                command=lambda item=it: self._add_item_direct_to_trade(item, "give"),
+            ).pack(side="left", padx=(4, 3))
+            ctk.CTkButton(
+                row, text="+ Get" if en else "+ Пол.", width=54, height=24, corner_radius=6,
+                fg_color=P["GREEN_BG"], hover_color=P["GREEN"], text_color="#bbf7d0", font=(FONT, 10, "bold"),
+                command=lambda item=it: self._add_item_direct_to_trade(item, "get"),
+            ).pack(side="left")
+        x = self.trade_search_entry.winfo_rootx() - self.root.winfo_rootx()
+        y = self.trade_search_entry.winfo_rooty() - self.root.winfo_rooty() + self.trade_search_entry.winfo_height() + 4
+        w = max(360, self.trade_search_entry.winfo_width() + 140)
+        self.trade_suggest_frame.configure(width=w)
+        self.trade_suggest_frame.place(x=x, y=y)
+        self.trade_suggest_frame.lift()
+
     def _render_trade(self):
         P = self.P
         ctk = self.ctk
+        en = (CURRENT_LANG == "en")
         g_lo, g_hi = sum(x["low"] for x in self.trade_give), sum(x["high"] for x in self.trade_give)
         r_lo, r_hi = sum(x["low"] for x in self.trade_get), sum(x["high"] for x in self.trade_get)
         self.give_sum_var.set(fmt_signs(g_lo, g_hi))
@@ -10559,14 +10679,14 @@ class BSSPhoenixCTkApp:
         self.trade_prog.set(0.5 if tot <= 0.001 else max(0.05, min(0.95, r_mid / tot)))
 
         if not self.trade_give and not self.trade_get:
-            self.trade_verdict_var.set(tr("trade_init"))
+            self.trade_verdict_var.set("Add items below to compare trade" if en else "Добавьте предметы ниже для расчёта")
             self.trade_verdict_lbl.configure(text_color=P["GOLD"])
             self.trade_prog.configure(progress_color=P["GOLD"])
         else:
             diff = r_mid - g_mid
             pct = (diff / g_mid * 100.0) if g_mid > 0 else 0.0
             if abs(diff) <= max(0.25, g_mid * 0.05):
-                self.trade_verdict_var.set("FAIR — Even trade" if CURRENT_LANG == "en" else "FAIR — Ровный трейд")
+                self.trade_verdict_var.set("FAIR — Even trade" if en else "FAIR — Ровный трейд")
                 self.trade_verdict_lbl.configure(text_color=P["GOLD"])
                 self.trade_prog.configure(progress_color=P["GOLD"])
             elif diff > 0:
@@ -10581,6 +10701,15 @@ class BSSPhoenixCTkApp:
         for box, arr, side in [(self.give_box, self.trade_give, "give"), (self.get_box, self.trade_get, "get")]:
             for w in box.winfo_children():
                 w.destroy()
+            if not arr:
+                hint = (
+                    "No items yet.\nSearch above or click '+ Give' on any item." if (side == "give" and en)
+                    else ("No items yet.\nSearch above or click '+ Get' on any item." if en
+                          else ("Пока пусто.\nНайдите предмет выше или нажмите «+ Отдаю»." if side == "give"
+                                else "Пока пусто.\nНайдите предмет выше или нажмите «+ Получаю»."))
+                )
+                ctk.CTkLabel(box, text=hint, text_color=P["MUTED"], font=(FONT, 11), justify="center", wraplength=210).pack(expand=True, pady=36)
+                continue
             for i, x in enumerate(arr):
                 r = ctk.CTkFrame(box, fg_color=P["SIDEBAR"], corner_radius=7)
                 r.pack(fill="x", pady=2)
@@ -10593,46 +10722,66 @@ class BSSPhoenixCTkApp:
             w.destroy()
         ctk = self.ctk
         P = self.P
+        en = (CURRENT_LANG == "en")
         with LIVE_MARKET_LOCK:
             ovs = dict(LIVE_MARKET.get("overrides", {}))
             uovs = dict(LIVE_MARKET.get("unwaxed_overrides", {}))
             covs = dict(LIVE_MARKET.get("caustic_overrides", {}))
             upd = LIVE_MARKET.get("updated_at", "")
-        self.mw_sub_var.set(f"Turpentine: {fmt_num(get_turp_cost())} signs  •  " + (f"Updated: {upd[:16].replace('T',' ')} UTC" if upd else "GitHub prices_live.json"))
+        self.mw_sub_var.set(f"Turpentine: {fmt_num(get_turp_cost())} signs  •  " + (f"Updated: {upd[:16].replace('T',' ')} UTC" if upd else "Live prices"))
         rows = []
         for uk, uov in uovs.items():
             parts = uk.split(":")
             it = self.db.items.get(parts[0])
-            pot_tag = f" {parts[1]}★ Unwaxed" if len(parts) > 1 else " Unwaxed"
+            pot_tag = f"{parts[1]}★ Unwaxed" if len(parts) > 1 else "Unwaxed"
             if it and uov.get("low") is not None:
                 sheet_u = it.get("unwaxed_by_pot", {}).get(int(parts[1])) if (len(parts) > 1 and parts[1].isdigit()) else None
-                sp = sheet_u[0] if sheet_u else "Sheet"
-                rows.append((it, fmt_signs(float(uov["low"]), float(uov.get("high", uov["low"]))), sp, str(uov.get("trend") or "down"), f"{pot_tag.strip()} • {uov.get('note') or 'Live'}"))
+                sp = sheet_u[0] if sheet_u else ""
+                sub_lbl = f"{pot_tag} • {uov.get('note')}" if uov.get("note") else pot_tag
+                rows.append((it, fmt_signs(float(uov["low"]), float(uov.get("high", uov["low"]))), sp, str(uov.get("trend") or "down"), sub_lbl))
         for k, ov in ovs.items():
             it = self.db.items.get(k)
             if it and ov.get("low") is not None:
-                rows.append((it, fmt_signs(float(ov["low"]), float(ov.get("high", ov["low"]))), it["price_pretty"], str(ov.get("trend") or ""), str(ov.get("note") or "")))
+                rows.append((it, fmt_signs(float(ov["low"]), float(ov.get("high", ov["low"]))), it["price_pretty"], str(ov.get("trend") or ""), str(ov.get("note") or tr_cat(it["category"]))))
         for ck, cov in covs.items():
             it = self.db.items.get(ck.split(":")[0])
             if it and cov.get("low") is not None:
-                rows.append((it, fmt_signs(float(cov["low"]), float(cov.get("high", cov["low"]))), "1/5 Caustic", "up", str(cov.get("note") or "")))
+                rows.append((it, fmt_signs(float(cov["low"]), float(cov.get("high", cov["low"]))), "", "up", f"1/5 Caustic • {cov.get('note') or 'Live'}"))
         if not rows:
             ctk.CTkLabel(
                 self.mw_scroll,
-                text="No active live overrides right now — all values track the main Value Sheet." if CURRENT_LANG == "en" else "Сейчас активных ручных правок цен нет — все цены берутся из основной таблицы.",
+                text="No active live price shifts right now." if en else "Сейчас нет активных рыночных сдвигов.",
                 text_color=P["MUTED"], font=(FONT, 12), wraplength=480,
             ).pack(padx=12, pady=16)
             return
         for it, lp, sp, td, note in rows:
             col = P["RED"] if td == "down" else (P["GREEN"] if td == "up" else P["GOLD"])
+            arrow = "▼ " if td == "down" else ("▲ " if td == "up" else "")
             card = ctk.CTkFrame(self.mw_scroll, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=10)
-            card.pack(fill="x", padx=4, pady=4)
-            ctk.CTkButton(
-                card, text=f"{it['name']}   ({note or tr_cat(it['category'])})", anchor="w",
+            card.pack(fill="x", padx=4, pady=3)
+
+            # Right price column packed first so it NEVER gets clipped!
+            right = ctk.CTkFrame(card, fg_color="transparent")
+            right.pack(side="right", padx=(6, 12), pady=6)
+            ctk.CTkLabel(right, text=f"{arrow}{lp}", text_color=col, font=(FONT, 12, "bold"), anchor="e").pack(anchor="e")
+            if sp:
+                old_clean = sp.replace(" signs", "").strip()
+                ctk.CTkLabel(right, text=f"was {old_clean}" if en else f"было {old_clean}", text_color=P["MUTED"], font=(FONT, 10), anchor="e").pack(anchor="e")
+
+            # Left clickable name + subtext
+            left = ctk.CTkFrame(card, fg_color="transparent")
+            left.pack(side="left", fill="x", expand=True, padx=(10, 4), pady=5)
+            open_fn = lambda _e=None, item=it: (self.switch_tab("inspector"), self.show_item(item, source="Market Watch"))
+            btn_nm = ctk.CTkButton(
+                left, text=it["name"], anchor="w", height=22, corner_radius=6,
                 fg_color="transparent", hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 12, "bold"),
-                command=lambda item=it: (self.switch_tab("inspector"), self.show_item(item, source="Market Watch")),
-            ).pack(side="left", fill="x", expand=True, padx=8, pady=6)
-            ctk.CTkLabel(card, text=f"{lp}  (Sheet: {sp})", text_color=col, font=(FONT, 11, "bold")).pack(side="right", padx=10)
+                command=open_fn,
+            )
+            btn_nm.pack(fill="x")
+            if note:
+                lbl_nt = ctk.CTkLabel(left, text=note, text_color=P["MUTED"], font=(FONT, 10), anchor="w")
+                lbl_nt.pack(fill="x", padx=6)
+                lbl_nt.bind("<Button-1>", open_fn)
 
     def _render_log_table(self):
         self.log_tree.delete(*self.log_tree.get_children())
@@ -10786,7 +10935,7 @@ class BSSPhoenixCTkApp:
         for ttl, desc, col in [
             ("1. Scan Area (Alt+Q)", "Highlight any item card in Roblox or Discord. Reads stats, 0–5★ potential, and detects Caustic / Hard / Soft / Swirled waxes.", P["GOLD"]),
             ("2. 🟣 1/5 Caustic Gamble EV", "Surviving 1 Caustic Wax (25% chance) with 4 open slots adds Swirled Wax re-roll value. Click any slot to test!", P["PURPLE"]),
-            ("3. 📈 Live Market Prices", "Syncs prices_live.json from GitHub every 20 min alongside the Value Sheet. Check Market Watch for price moves.", P["CYAN"]),
+            ("3. 📈 Live Market Watch", "Tracks live price drops & rises automatically every 20 min. Click any item in Market Watch to inspect it.", P["CYAN"]),
             ("4. 📋 Paste & Copy", "Press Ctrl+V to scan copied images or Discord text. Click '📋 Copy' to share clean formatted values.", P["GREEN"]),
         ]:
             gc = ctk.CTkFrame(t_gde, fg_color=P["CARD"], corner_radius=9)
