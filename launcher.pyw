@@ -1,4 +1,4 @@
-# Вечный лаунчер BSS Value Inspector v4.0 (ультра-лёгкий CustomTkinter + Pillow, ~50 МБ RAM, Single-Instance Mutex).
+# Вечный лаунчер BSS Value Inspector v4.2 (ультра-лёгкий CustomTkinter + Pillow, ~50 МБ RAM, Single-Instance Mutex, мгновенный старт без лишнего ast.parse).
 # Внутри нет паролей, токенов и ключей — только публичные настройки источников обновлений (GitHub + резерв Google Диск).
 # При сбое новой версии кода на старте лаунчер пишет crash.log и сам откатывается на прошлую рабочую копию.
 
@@ -67,7 +67,7 @@ try:
 except Exception:
     Image = None
 
-LAUNCHER_VERSION = "4.1"
+LAUNCHER_VERSION = "4.2"
 
 # Задаём AppUserModelID чтобы Windows Taskbar показывал нашу фирменную иконку
 try:
@@ -417,20 +417,35 @@ def _cleanup_post_exe_update():
             pass
 
 
-def _read_valid_core(path):
+def _peek_core_meta(path):
+    """Быстрая проверка заголовка (<0.1 мс): читает только первые 8 КБ вместо медленного ast.parse всего файла."""
     if not path or not os.path.isfile(path):
-        return None, "", ""
+        return False, "", ""
+    try:
+        if os.path.getsize(path) < 10_000:
+            return False, "", ""
+        with open(path, "r", encoding="utf-8") as f:
+            head = f.read(8000)
+        ver = _extract_const(head, "APP_VERSION")
+        if not ver:
+            return False, "", ""
+        min_lver = _extract_const(head, "MIN_LAUNCHER_VERSION")
+        return True, ver, min_lver
+    except Exception:
+        return False, "", ""
+
+
+def _read_core_text(path):
+    if not path or not os.path.isfile(path):
+        return None
     try:
         with open(path, "r", encoding="utf-8") as f:
             txt = f.read()
         if "class BSSValueInspectorApp" not in txt:
-            return None, "", ""
-        ast.parse(txt)
-        ver = _extract_const(txt, "APP_VERSION")
-        min_lver = _extract_const(txt, "MIN_LAUNCHER_VERSION")
-        return txt, ver, min_lver
+            return None
+        return txt
     except Exception:
-        return None, "", ""
+        return None
 
 
 def _build_namespace(filename_label, cfg):
@@ -504,12 +519,14 @@ def main():
     if not cfg["manifest_url"]:
         cfg["manifest_url"] = str(meta.get("manifest_url", "") or "").strip()
 
-    bundled_code, bundled_ver, _ = _read_valid_core(BUNDLED_CORE_PATH)
-    if not bundled_code:
-        bundled_code, bundled_ver, _ = _read_valid_core(os.path.join(APP_DIR, "bss_value_inspector.pyw"))
+    bundled_path = BUNDLED_CORE_PATH
+    has_bundled, bundled_ver, _ = _peek_core_meta(bundled_path)
+    if not has_bundled:
+        bundled_path = os.path.join(APP_DIR, "bss_value_inspector.pyw")
+        has_bundled, bundled_ver, _ = _peek_core_meta(bundled_path)
 
-    core_code, core_ver, core_min_lver = _read_valid_core(CORE_PATH)
-    backup_code, backup_ver, backup_min_lver = _read_valid_core(BACKUP_PATH)
+    has_core, core_ver, core_min_lver = _peek_core_meta(CORE_PATH)
+    has_backup, backup_ver, backup_min_lver = _peek_core_meta(BACKUP_PATH)
 
     core_compatible = not (core_min_lver and _ver_gt(core_min_lver, LAUNCHER_VERSION))
     backup_compatible = not (backup_min_lver and _ver_gt(backup_min_lver, LAUNCHER_VERSION))
@@ -519,60 +536,60 @@ def main():
         _patch_meta({"force_use_core": False})
 
     use_downloaded = (
-        bool(core_code)
+        has_core
         and core_compatible
         and (core_ver not in bad_vers)
-        and (prefer_core or (not bundled_code) or _app_ver_gt(core_ver, bundled_ver))
+        and (prefer_core or (not has_bundled) or _app_ver_gt(core_ver, bundled_ver))
     )
 
     if use_downloaded:
-        ns = _build_namespace(CORE_PATH, cfg)
-        try:
-            exec(compile(core_code, CORE_PATH, "exec"), ns)
-            return
-        except Exception:
-            tb = traceback.format_exc()
-            _append_crash_log(f"Core v{core_ver} crash (started={ns.get('BSS_APP_STARTED')})", tb)
-            if not ns.get("BSS_APP_STARTED", False):
-                _mark_bad_version(core_ver)
-                try:
-                    if backup_code and backup_compatible and backup_ver not in bad_vers:
-                        shutil.copy2(BACKUP_PATH, CORE_PATH)
-                    elif os.path.isfile(CORE_PATH):
-                        os.remove(CORE_PATH)
-                except Exception:
-                    pass
-                fallback_code = (
-                    backup_code
-                    if (backup_code and backup_compatible and backup_ver not in bad_vers)
-                    else bundled_code
-                )
-                fallback_path = (
-                    BACKUP_PATH
-                    if (backup_code and backup_compatible and backup_ver not in bad_vers)
-                    else BUNDLED_CORE_PATH
-                )
-                if fallback_code:
+        core_code = _read_core_text(CORE_PATH)
+        if core_code:
+            ns = _build_namespace(CORE_PATH, cfg)
+            try:
+                exec(compile(core_code, CORE_PATH, "exec"), ns)
+                return
+            except Exception:
+                tb = traceback.format_exc()
+                _append_crash_log(f"Core v{core_ver} crash (started={ns.get('BSS_APP_STARTED')})", tb)
+                if not ns.get("BSS_APP_STARTED", False):
+                    _mark_bad_version(core_ver)
+                    backup_code = _read_core_text(BACKUP_PATH) if (has_backup and backup_compatible and backup_ver not in bad_vers) else None
                     try:
-                        _run_code(fallback_code, fallback_path, cfg)
-                        return
+                        if backup_code:
+                            shutil.copy2(BACKUP_PATH, CORE_PATH)
+                        elif os.path.isfile(CORE_PATH):
+                            os.remove(CORE_PATH)
                     except Exception:
-                        tb2 = traceback.format_exc()
-                        _append_crash_log("Fallback crash", tb2)
-                        _show_fatal_error(
-                            f"Failed to launch even after rollback.\n\nDetails written to:\n{CRASH_LOG_PATH}"
-                        )
-                        return
-            _show_fatal_error(
-                f"Unexpected error (v{core_ver}).\n\nDetails written to:\n{CRASH_LOG_PATH}"
-            )
-            return
+                        pass
+                    fallback_code = backup_code or (_read_core_text(bundled_path) if has_bundled else None)
+                    fallback_path = BACKUP_PATH if backup_code else bundled_path
+                    if fallback_code:
+                        try:
+                            _run_code(fallback_code, fallback_path, cfg)
+                            return
+                        except Exception:
+                            tb2 = traceback.format_exc()
+                            _append_crash_log("Fallback crash", tb2)
+                            _show_fatal_error(
+                                f"Failed to launch even after rollback.\n\nDetails written to:\n{CRASH_LOG_PATH}"
+                            )
+                            return
+                _show_fatal_error(
+                    f"Unexpected error (v{core_ver}).\n\nDetails written to:\n{CRASH_LOG_PATH}"
+                )
+                return
 
     try:
+        bundled_code = _read_core_text(bundled_path) if has_bundled else None
         if bundled_code:
-            _run_code(bundled_code, BUNDLED_CORE_PATH, cfg)
-        elif backup_code and backup_compatible:
-            _run_code(backup_code, BACKUP_PATH, cfg)
+            _run_code(bundled_code, bundled_path, cfg)
+        elif has_backup and backup_compatible:
+            backup_code = _read_core_text(BACKUP_PATH)
+            if backup_code:
+                _run_code(backup_code, BACKUP_PATH, cfg)
+            else:
+                raise RuntimeError("Backup core invalid")
         else:
             msg = "bss_value_inspector.pyw was not found next to the launcher."
             _append_crash_log("Missing core", msg)

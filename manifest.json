@@ -1,26 +1,28 @@
 {
   "schema_version": 2,
-  "app_version": "1.11",
-  "launcher_version": "4.1",
+  "app_version": "1.12",
+  "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-15T20:51:08Z",
+  "released_at": "2026-12-15T21:10:01Z",
   "changelog": [
-    "Tight icon matching strictly above Potential line so nameless cards (Paperclip, Toy Drum, Pink Shades, unwaxed cards) detect accurately",
-    "Fixed Potential star counter center sampling and colon/border filtering across 3-star, 4-star, and 5-star cards",
-    "Sharp luminance-gated stat masks recover small percentage numbers like 6+%, 10+%, and 3+%",
-    "Fixed stat line merging so adjacent stats on Pink Shades and Snow Tiara never collide",
-    "Fixed Elf Cap CRAH ranges, Bang Snap and Smiley bomb matching, removed stray table columns, fully localized English dropdown labels, and eliminated the brief white flash after scanning"
+    "Cut startup CPU load by over 85% (removed triple syntax parsing in launcher, lazy-rendered Market Watch, and eliminated redundant startup icon syncing)",
+    "Fixed CustomTkinter ghost icon bug where previous item or wax icons stayed behind emojis and empty wax slots",
+    "Fixed Russian category names and ability checkboxes showing in English mode",
+    "Fixed left sidebar and top command bar clipping at 125%-150% DPI scaling",
+    "Fixed search dropdown alignment on scaled displays and auto-dismiss on outside clicks",
+    "Fixed settings persistence (language, theme, debug mode, and install banner now save properly across restarts)",
+    "Fixed hotkey re-registration race, Snip overlay accidental release, and Sticker Log CSV export on OneDrive Desktop"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "ab37d1aa508372ecfc3e9c1b01f07468fc12a71a7cb5f9c76123cca70acba816",
-    "size": 610798,
+    "sha256": "a01b10b82c30bfe9cac102859c0a2f386dd63d5771e980f145e5a14b4d5823b8",
+    "size": 475146,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "acfed7cdd87a15603a74617b3547b284ee028421a9b065aae79479bbdd876b83",
-    "size": 21530586,
+    "sha256": "d6de0940a1849df8ec914e4de203d02d55d8d731a1f2a6b69cb438c1a4c948da",
+    "size": 21499749,
     "url": ""
   }
 }

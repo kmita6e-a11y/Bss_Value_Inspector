@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.11"
+APP_VERSION = "1.12"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -162,16 +162,16 @@ UI_STRINGS = {
         "on_top": "On Top",
         "hover": "Hover",
         "ready": "Ready to inspect",
-        "hero_hint": "SNIP ({hk}) WORKS IN ROBLOX & DISCORD • CTRL+V",
+        "hero_hint": "SCAN ({hk}) WORKS ON ANY SCREEN • CTRL+V",
         "why_hdr": "VALUE BREAKDOWN",
-        "why_init": "Press {hk} (or click '✂ Snip') and drag around any card in Roblox or Discord.",
+        "why_init": "Press {hk} (or click 'Scan Area') and drag around any item card.",
         "extra_init": "Auto-detects stars (0–5★), wax types (Caustic/Hard/Soft/Swirled), live market prices & icons.",
         "btn_give": "+ Give",
         "btn_get": "+ Get",
         "btn_copy": "📋 Copy",
         "btn_tbl_show": "Table ▾",
         "btn_tbl_hide": "Table ▴",
-        "copied": "Copied Discord value line!",
+        "copied": "Value copied to clipboard!",
         "lbl_pot": "Potential:",
         "lbl_waxes": "Wax Slots:",
         "lbl_wax_hint": "Click a slot to cycle wax type",
@@ -249,7 +249,10 @@ UI_STRINGS = {
         "dem_low": "Low",
         "cat_map": {
             "Стикер": "Sticker", "Биквип": "Beequip", "Скин улья": "Hive Skin",
-            "Скин мишки": "Cub Skin", "Ваучер": "Voucher", "Прочее": "Other",
+            "Скины ульев": "Hive Skins", "Скин мишки": "Cub Skin", "Кубы": "Cub Skins",
+            "Ваучер": "Voucher", "Ваучеры / Сервисы": "Vouchers", "Сервис": "Services",
+            "Грибы": "Mushrooms", "Медведи": "Bears", "Пчёлы": "Bees",
+            "Штампы": "Stamps", "Beesmas": "Beesmas", "Прочее": "Other",
         },
         "wax_names": {
             "": "Empty", "caustic": "Caustic", "hard": "Hard",
@@ -268,16 +271,16 @@ UI_STRINGS = {
         "on_top": "Поверх",
         "hover": "Авто",
         "ready": "Готов к оценке",
-        "hero_hint": "РАМКА ({hk}) РАБОТАЕТ В ROBLOX И DISCORD • CTRL+V",
+        "hero_hint": "РАМКА ({hk}) РАБОТАЕТ НА ЛЮБОМ ЭКРАНЕ • CTRL+V",
         "why_hdr": "РАЗБОР ЦЕНЫ",
-        "why_init": "Нажмите {hk} (или кнопку «✂ Рамка») и обведите карточку в Roblox или Discord.",
+        "why_init": "Нажмите {hk} (или кнопку «Выделить») и обведите любую карточку предмета.",
         "extra_init": "Автодетект звёзд (0–5★), типов воска (Caustic/Hard/Soft/Swirled), живых цен и иконок.",
         "btn_give": "+ Отдаю",
         "btn_get": "+ Получаю",
         "btn_copy": "📋 Копировать",
         "btn_tbl_show": "Таблица ▾",
         "btn_tbl_hide": "Таблица ▴",
-        "copied": "Скопировано для Discord!",
+        "copied": "Скопировано в буфер!",
         "lbl_pot": "Звёзды:",
         "lbl_waxes": "Слоты воска:",
         "lbl_wax_hint": "Клик по слоту меняет тип воска",
@@ -393,6 +396,7 @@ DEFAULT_WAX_EV_CFG = {
 }
 
 LIVE_MARKET_LOCK = threading.Lock()
+LIVE_MARKET_SIG = ""
 LIVE_MARKET = {
     "updated_at": "",
     "turp_cost": TURP_COST,
@@ -464,15 +468,18 @@ def apply_live_market_dict(data):
 
 
 def load_live_market_cache():
+    global LIVE_MARKET_SIG
     candidates = [LIVE_PRICES_PATH]
     if not IS_FROZEN:
         candidates.append(os.path.join(APP_DIR, "prices_live.json"))
     for p in candidates:
         if os.path.isfile(p):
             try:
-                with open(p, "r", encoding="utf-8") as f:
-                    d = json.load(f)
+                with open(p, "rb") as f:
+                    raw = f.read()
+                d = json.loads(raw.decode("utf-8", "strict"))
                 if apply_live_market_dict(d):
+                    LIVE_MARKET_SIG = hashlib.sha256(raw).hexdigest()
                     return True
             except Exception:
                 pass
@@ -594,93 +601,31 @@ def get_live_override_count():
 
 
 def fetch_and_save_live_market(cfg):
+    global LIVE_MARKET_SIG
     repo = (cfg or {}).get("github_repo", "")
     branch = (cfg or {}).get("github_branch", "main") or "main"
     if not repo:
-        return False
+        return False, False
     url = _add_cache_buster(f"https://raw.githubusercontent.com/{repo}/{branch}/prices_live.json")
     try:
         raw = _http_get_bytes(url, APP_VERSION, max_bytes=512 * 1024, timeout=15)
         if not raw:
-            return False
+            return False, False
+        new_sig = hashlib.sha256(raw).hexdigest()
         d = json.loads(raw.decode("utf-8", "strict"))
         if not apply_live_market_dict(d):
-            return False
-        os.makedirs(DATA_DIR, exist_ok=True)
-        tmp = LIVE_PRICES_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, LIVE_PRICES_PATH)
-        return True
+            return False, False
+        changed = (new_sig != LIVE_MARKET_SIG)
+        LIVE_MARKET_SIG = new_sig
+        if changed:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            tmp = LIVE_PRICES_PATH + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, LIVE_PRICES_PATH)
+        return True, changed
     except Exception:
-        return False
-
-# ───────────── Темы оформления (переключение кнопкой 🎨) ─────────────
-THEMES = [
-    {
-        "name": "Carbon Teal",
-        "BG": "#0e1117",
-        "PANEL": "#161b24",
-        "PANEL_ALT": "#1f2633",
-        "BORDER": "#2a3345",
-        "ROW_A": "#161b24",
-        "ROW_B": "#1b212d",
-        "TEXT": "#eef2f8",
-        "MUTED": "#8b96ad",
-        "PRIMARY": "#38bdf8",
-        "PRIMARY_H": "#7dd3fc",
-        "GOLD": "#f5c542",
-        "GOLD_H": "#ffd966",
-        "SELECT": "#2b3548",
-        "BTN_H": "#39465e",
-        "GREEN": "#34d399",
-        "RED": "#f87171",
-        "PURPLE": "#c084fc",
-        "EXPLAIN_BG": "#131c29",
-    },
-    {
-        "name": "Honey Dark",
-        "BG": "#13110f",
-        "PANEL": "#1c1916",
-        "PANEL_ALT": "#26221e",
-        "BORDER": "#38312a",
-        "ROW_A": "#1c1916",
-        "ROW_B": "#221e1b",
-        "TEXT": "#f5efe6",
-        "MUTED": "#a3988a",
-        "PRIMARY": "#f59e0b",
-        "PRIMARY_H": "#fbbf24",
-        "GOLD": "#fbbf24",
-        "GOLD_H": "#fde68a",
-        "SELECT": "#362e26",
-        "BTN_H": "#473c32",
-        "GREEN": "#4ade80",
-        "RED": "#fb7185",
-        "PURPLE": "#d8b4fe",
-        "EXPLAIN_BG": "#211c15",
-    },
-    {
-        "name": "Midnight Violet",
-        "BG": "#100f1a",
-        "PANEL": "#181726",
-        "PANEL_ALT": "#222036",
-        "BORDER": "#332f50",
-        "ROW_A": "#181726",
-        "ROW_B": "#1d1b2e",
-        "TEXT": "#f0eff9",
-        "MUTED": "#9592b3",
-        "PRIMARY": "#a78bfa",
-        "PRIMARY_H": "#c4b5fd",
-        "GOLD": "#facc15",
-        "GOLD_H": "#fef08a",
-        "SELECT": "#2f2c4a",
-        "BTN_H": "#3f3b61",
-        "GREEN": "#34d399",
-        "RED": "#fb7185",
-        "PURPLE": "#e879f9",
-        "EXPLAIN_BG": "#1a1730",
-    },
-]
+        return False, False
 
 IGNORE_TABS = {"home page", "beequip value list", "stickers value list", "[ignore]"}
 
@@ -746,13 +691,22 @@ DISCORD_SLANG_ALIASES = {
     "ppm": "peppermintcub",
 }
 
-# Обязательные способности для дорогих таблиц конкретных биквипов
+# Обязательные способности для дорогих таблиц конкретных биквипов:
+# key -> (ability_id, ru_label, short_tag, en_label)
 REQUIRED_ABILITY_RULES = {
-    "charmbracelet": ("melody", "Есть способность +Melody (обязательно для цены)", "+Melody"),
-    "bangsnap": ("any_bomb_plus", "Есть способность Bomb+ (Red/Blue/Buzz Bomb+)", "Bomb+"),
-    "bottlecap": ("buzz_bomb", "Есть способность +Buzz Bomb", "+Buzz Bomb"),
-    "lei": ("any_boost", "Есть способность +Blue / Red Boost Token", "+Boost Token"),
+    "charmbracelet": ("melody", "Есть способность +Melody (обязательно для цены)", "+Melody", "Has +Melody ability (required for value)"),
+    "bangsnap": ("any_bomb_plus", "Есть способность Bomb+ (Red/Blue/Buzz Bomb+)", "Bomb+", "Has Bomb+ ability (Red/Blue/Buzz Bomb+)"),
+    "bottlecap": ("buzz_bomb", "Есть способность +Buzz Bomb", "+Buzz Bomb", "Has +Buzz Bomb ability"),
+    "lei": ("any_boost", "Есть способность +Blue / Red Boost Token", "+Boost Token", "Has +Blue / Red Boost Token ability"),
 }
+
+
+def req_ability_label(rule):
+    if not rule:
+        return ""
+    if CURRENT_LANG == "en" and len(rule) >= 4:
+        return rule[3]
+    return rule[1]
 
 ABBR_RU = {
     "bap": "Bee Ability Pollen (пыльца способностей)",
@@ -921,20 +875,18 @@ HB_ONLY_KEYS = {
 BASE_FIRST_KEYS = {"md", "cap", "pol", "ca", "wga", "rga", "bga", "gbc", "gfc", "irbc", "ar"}
 
 CLASSIC_FIELDS = [
-    ("time", "Время", 66),
-    ("sticker", "Стикер", 195),
-    ("price", "Цена (signs)", 105),
-    ("creator", "Создатель", 120),
-    ("display", "Display Name", 120),
-    ("creator_id", "Creator ID", 95),
-    ("acc_created", "Аккаунт создан", 140),
-    ("number", "Номер", 85),
-    ("created", "Создан (UTC)", 140),
-    ("trades", "Обмены", 60),
-    ("duped", "Duped", 55),
-    ("locked", "Locked", 55),
-    ("rid", "RandomID", 90),
-    ("client", "Клиент", 125),
+    ("sticker_name", "Sticker", "Стикер"),
+    ("number", "Number", "Номер"),
+    ("creator", "Creator", "Создатель"),
+    ("display", "Display Name", "Отображаемое имя"),
+    ("creator_id", "Creator ID", "Creator ID"),
+    ("acc_created", "Account Created", "Аккаунт создан"),
+    ("created", "Created (UTC)", "Создан (UTC)"),
+    ("trades", "Trades", "Обмены"),
+    ("duped", "Duped", "Duped"),
+    ("locked", "Locked", "Locked"),
+    ("rid", "RandomID", "RandomID"),
+    ("client", "Client", "Клиент"),
 ]
 
 # ───────────── Сохранение/загрузка настроек ─────────────
@@ -946,7 +898,7 @@ def load_settings():
             with open(src_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
-                for k in ("theme_idx", "snip_hotkey", "scan_hotkey"):
+                for k in ("theme_idx", "phoenix_theme", "lang", "scan_debug", "install_dismissed", "snip_hotkey", "scan_hotkey"):
                     if k in data:
                         cfg[k] = data[k]
             if src_path != SETTINGS_PATH:
@@ -2454,31 +2406,33 @@ class IconMatcher:
     def __init__(self):
         self.sigs = {}
         self.syncing = False
+        self._lock = threading.Lock()
 
     def load(self):
-        self.sigs.clear()
-        legacy_path = os.path.join(APP_DIR, "icon_signatures.json")
-        src_path = ICON_SIGS_PATH if os.path.isfile(ICON_SIGS_PATH) else (legacy_path if os.path.isfile(legacy_path) else None)
-        if not src_path:
-            return 0
-        try:
-            with open(src_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            for k, v in (data or {}).items():
-                try:
-                    rgb = base64.b64decode(v["rgb"])
-                    mask = base64.b64decode(v["mask"])
-                    if len(rgb) == 768 and len(mask) == 256:
-                        self.sigs[k] = {"rgb": rgb, "mask": mask, "ar": float(v.get("ar", 1.0))}
-                except Exception:
-                    pass
-            if src_path != ICON_SIGS_PATH and self.sigs:
-                self.save()
-        except Exception:
-            pass
-        return len(self.sigs)
+        with self._lock:
+            self.sigs.clear()
+            legacy_path = os.path.join(APP_DIR, "icon_signatures.json")
+            src_path = ICON_SIGS_PATH if os.path.isfile(ICON_SIGS_PATH) else (legacy_path if os.path.isfile(legacy_path) else None)
+            if not src_path:
+                return 0
+            try:
+                with open(src_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                for k, v in (data or {}).items():
+                    try:
+                        rgb = base64.b64decode(v["rgb"])
+                        mask = base64.b64decode(v["mask"])
+                        if len(rgb) == 768 and len(mask) == 256:
+                            self.sigs[k] = {"rgb": rgb, "mask": mask, "ar": float(v.get("ar", 1.0))}
+                    except Exception:
+                        pass
+                if src_path != ICON_SIGS_PATH and self.sigs:
+                    self._save_unlocked()
+            except Exception:
+                pass
+            return len(self.sigs)
 
-    def save(self):
+    def _save_unlocked(self):
         try:
             os.makedirs(DATA_DIR, exist_ok=True)
             out = {
@@ -2489,10 +2443,16 @@ class IconMatcher:
                 }
                 for k, v in self.sigs.items()
             }
-            with open(ICON_SIGS_PATH, "w", encoding="utf-8") as f:
+            tmp = ICON_SIGS_PATH + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(out, f, ensure_ascii=False)
+            os.replace(tmp, ICON_SIGS_PATH)
         except Exception:
             pass
+
+    def save(self):
+        with self._lock:
+            self._save_unlocked()
 
     def sync_from_urls(self, icon_urls, progress_cb=None):
         """
@@ -3269,7 +3229,7 @@ def check_and_stage_update(cfg, cur_version, cur_launcher_ver, core_path, backup
                 remote_ver = extract_app_version_from_code(txt)
                 if not remote_ver:
                     continue
-                if not is_newer_version(remote_ver, cur_version):
+                if not is_newer_app_version(remote_ver, cur_version):
                     return {
                         "kind": "up_to_date",
                         "version": cur_version,
@@ -6320,6 +6280,7 @@ class SnipOverlay:
         self.start_x = self.start_y = 0
         self.rect_id = None
         self.size_id = None
+        self._done_called = False
 
         self.vx, self.vy, self.vw, self.vh = get_virtual_screen_rect()
         self.win = tk.Toplevel(root)
@@ -6336,9 +6297,9 @@ class SnipOverlay:
         self.canvas.create_text(
             sw // 2 - self.vx, 48 - self.vy,
             text=(
-                "Drag around a card in Roblox or Discord  •  Esc / Right-click to cancel"
+                "Drag around any item card  •  Esc / Right-click to cancel"
                 if CURRENT_LANG == "en"
-                else "Обведите мышкой карточку в Roblox или Discord  •  Esc / правый клик — отмена"
+                else "Обведите мышкой любую карточку предмета  •  Esc / правый клик — отмена"
             ),
             fill=theme["GOLD"], font=(FONT, 13, "bold"),
         )
@@ -6349,6 +6310,18 @@ class SnipOverlay:
         self.canvas.bind("<Button-3>", self._cancel)
         self.win.bind("<Escape>", self._cancel)
         self.win.focus_force()
+
+    def _finish(self, rect):
+        if self._done_called:
+            return
+        self._done_called = True
+        try:
+            self.win.withdraw()
+            self.win.update_idletasks()
+            self.win.destroy()
+        except Exception:
+            pass
+        self.on_done(rect)
 
     def _on_press(self, event):
         self.start_x, self.start_y = event.x_root, event.y_root
@@ -6371,17 +6344,15 @@ class SnipOverlay:
         self.canvas.itemconfigure(self.size_id, text=f"{w} × {h}")
 
     def _on_release(self, event):
+        if not self.rect_id:
+            return
         x1, y1 = min(self.start_x, event.x_root), min(self.start_y, event.y_root)
         x2, y2 = max(self.start_x, event.x_root), max(self.start_y, event.y_root)
-        self.win.withdraw()
-        self.win.update_idletasks()
-        self.win.destroy()
         w, h = x2 - x1, y2 - y1
-        self.on_done((x1, y1, w, h) if (w >= 25 and h >= 25) else None)
+        self._finish((x1, y1, w, h) if (w >= 25 and h >= 25) else None)
 
     def _cancel(self, _event=None):
-        self.win.destroy()
-        self.on_done(None)
+        self._finish(None)
 
 
 # ───────────── Окно настройки горячих клавиш (для ноутбуков) ─────────────
@@ -6533,2729 +6504,15 @@ class HotkeyDialog:
         self.capturing = None
 
     def _save(self):
+        en = (CURRENT_LANG == "en")
+        if self.snip["mod"] == self.scan["mod"] and self.snip["vk"] == self.scan["vk"]:
+            self.hint_var.set(
+                "Hotkeys must be different!" if en else "Сочетания клавиш должны отличаться!"
+            )
+            return
+        self.capturing = None
         self.win.destroy()
         self.on_save(self.snip, self.scan)
-
-
-# ───────────── Центр обновлений (GitHub + резерв Google Диск + откат) ─────────────
-class UpdateDialog:
-    def __init__(self, app):
-        self.app = app
-        T = app.T
-        self.win = tk.Toplevel(app.root)
-        en = (CURRENT_LANG == "en")
-        self.win.title(f"{tr('upd_center')} — BSS Value Inspector v{APP_VERSION}")
-        self.win.configure(bg=T["BG"])
-        self.win.resizable(False, False)
-        self.win.attributes("-topmost", True)
-        self.win.transient(app.root)
-
-        w, h = 440, 365
-        x = app.root.winfo_rootx() + max(15, (app.root.winfo_width() - w) // 2)
-        y = app.root.winfo_rooty() + max(15, (app.root.winfo_height() - h) // 2)
-        self.win.geometry(f"{w}x{h}+{x}+{y}")
-
-        wrap = tk.Frame(self.win, bg=T["BG"], padx=14, pady=12)
-        wrap.pack(fill="both", expand=True)
-
-        tk.Label(
-            wrap, text=tr("upd_center"), bg=T["BG"], fg=T["TEXT"],
-            font=(FONT, 12, "bold"), anchor="w",
-        ).pack(fill="x")
-
-        cfg = app.update_cfg
-        repo_lbl = cfg.get("github_repo") or ("not configured" if en else "не подключён")
-        drive_lbl = ("connected" if en else "подключён") if cfg.get("fallback_link") else ("not set" if en else "не задан")
-        mode_lbl = (f".exe (launcher v{LAUNCHER_VERSION})" if en else f".exe (лаунчер v{LAUNCHER_VERSION})") if IS_FROZEN else "Python (.pyw)"
-
-        info_card = tk.Frame(wrap, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"], padx=10, pady=8)
-        info_card.pack(fill="x", pady=(8, 8))
-        for k, val in [
-            (tr("upd_cur_ver"), f"v{APP_VERSION}  •  {mode_lbl}"),
-            (tr("upd_gh"), repo_lbl),
-            (tr("upd_gd"), drive_lbl),
-        ]:
-            row = tk.Frame(info_card, bg=T["PANEL"])
-            row.pack(fill="x", pady=1)
-            tk.Label(row, text=k, bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), anchor="w").pack(side="left")
-            tk.Label(row, text=val, bg=T["PANEL"], fg=T["TEXT"], font=(FONT, 8), anchor="e").pack(side="right")
-
-        self.state_var = tk.StringVar(value="")
-        tk.Label(
-            wrap, textvariable=self.state_var, bg=T["BG"], fg=T["PRIMARY"],
-            font=(FONT, 9, "bold"), anchor="w", wraplength=410, justify="left",
-        ).pack(fill="x", pady=(2, 4))
-
-        notes_frame = tk.Frame(wrap, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
-        notes_frame.pack(fill="both", expand=True, pady=(0, 10))
-        self.notes_txt = tk.Text(
-            notes_frame, bg=T["PANEL"], fg=T["TEXT"], font=(FONT, 8),
-            relief="flat", bd=0, wrap="word", padx=8, pady=6, height=6,
-        )
-        self.notes_txt.pack(fill="both", expand=True)
-
-        row1 = tk.Frame(wrap, bg=T["BG"])
-        row1.pack(fill="x", pady=(0, 6))
-        self.btn_check = tk.Button(
-            row1, text=tr("upd_check_btn"), command=self._on_check,
-            bg=T["PRIMARY"], fg=T["BG"], font=(FONT, 9, "bold"),
-            relief="flat", bd=0, padx=11, pady=5, cursor="hand2",
-        )
-        self.btn_check.pack(side="left")
-
-        self.btn_apply = tk.Button(
-            row1, text=tr("upd_apply_btn"), command=self._on_apply,
-            bg=T["GREEN"], fg=T["BG"], font=(FONT, 9, "bold"),
-            relief="flat", bd=0, padx=11, pady=5, cursor="hand2",
-        )
-        self.btn_apply.pack(side="left", padx=(6, 0))
-
-        tk.Button(
-            row1, text=tr("upd_close"), command=self.win.destroy,
-            bg=T["PANEL_ALT"], fg=T["MUTED"], font=(FONT, 9),
-            relief="flat", bd=0, padx=10, pady=5, cursor="hand2",
-        ).pack(side="right")
-
-        row2 = tk.Frame(wrap, bg=T["BG"])
-        row2.pack(fill="x")
-        if can_rollback_core():
-            bver = get_backup_version()
-            rb_lbl = tr("upd_rollback", v=bver) if bver else tr("upd_rollback_b")
-            tk.Button(
-                row2, text=rb_lbl, command=self._on_rollback,
-                bg=T["PANEL_ALT"], fg=T["GOLD"], font=(FONT, 8, "bold"),
-                relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
-            ).pack(side="left")
-
-        if cfg.get("github_repo"):
-            tk.Button(
-                row2, text=tr("upd_open_gh"),
-                command=lambda: webbrowser.open(f"https://github.com/{cfg['github_repo']}/releases"),
-                bg=T["PANEL_ALT"], fg=T["MUTED"], font=(FONT, 8),
-                relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
-            ).pack(side="right")
-        if os.path.isfile(CRASH_LOG_PATH):
-            tk.Button(
-                row2, text=tr("upd_crash_log"),
-                command=lambda: os.startfile(CRASH_LOG_PATH),
-                bg=T["PANEL_ALT"], fg=T["MUTED"], font=(FONT, 8),
-                relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
-            ).pack(side="right", padx=(0, 6))
-
-        self.refresh_view()
-
-    def _set_notes(self, text):
-        self.notes_txt.configure(state="normal")
-        self.notes_txt.delete("1.0", "end")
-        self.notes_txt.insert("1.0", text)
-        self.notes_txt.configure(state="disabled")
-
-    def refresh_view(self, result=None):
-        info = result or self.app.pending_update_info
-        if info and info.get("kind") in ("core", "exe", "exe_manual"):
-            kind = info["kind"]
-            ver = info.get("version") or "?"
-            src = info.get("source") or ""
-            sha_tag = " • SHA-256 ✓" if info.get("sha256_verified") else ""
-            if kind == "exe":
-                self.state_var.set(f"Готово обновление .exe v{ver} ({src}{sha_tag})")
-                self.btn_apply.configure(state="normal", text="Обновить .exe")
-            elif kind == "exe_manual":
-                self.state_var.set(f"Доступен новый .exe v{ver} ({src}) — папка защищена от записи")
-                self.btn_apply.configure(state="normal", text="Открыть релиз")
-            else:
-                self.state_var.set(f"Готово обновление кода v{ver} ({src}{sha_tag})")
-                self.btn_apply.configure(state="normal", text="Перезапустить и обновить")
-            notes = info.get("changelog") or []
-            body = "\n".join(f"• {ln}" for ln in notes) if notes else "Описание изменений не указано."
-            self._set_notes(body)
-        elif info and info.get("kind") == "up_to_date":
-            src = info.get("source") or ""
-            self.state_var.set(f"Установлена актуальная версия v{APP_VERSION} ({src})")
-            self.btn_apply.configure(state="disabled", text="Обновлений нет")
-            notes = info.get("changelog") or []
-            body = (
-                "Последние изменения:\n" + "\n".join(f"• {ln}" for ln in notes)
-                if notes else "Новых обновлений пока нет. Приложение проверяет GitHub и резерв Google Диска автоматически раз в 2 часа."
-            )
-            self._set_notes(body)
-        elif info and info.get("kind") == "error":
-            self.state_var.set(f"Не удалось проверить обновления: {info.get('source', 'нет сети')}")
-            self.btn_apply.configure(state="disabled", text="Нет связи")
-            self._set_notes("Проверьте подключение к интернету или настройки в update_config.json.")
-        else:
-            self.state_var.set("Нажмите «Проверить сейчас» для ручной проверки обновлений.")
-            self.btn_apply.configure(state="disabled", text="Обновлений нет")
-            self._set_notes(
-                "Автообновление работает через GitHub (manifest.json + SHA-256) с автоматическим резервом на Google Диск.\n"
-                "• Обычные обновления кода применяются мгновенно без пересборки .exe.\n"
-                "• При выходе новой версии лаунчера .exe обновится сам."
-            )
-
-    def _on_check(self):
-        self.btn_check.configure(state="disabled", text="Проверяю…")
-        self.state_var.set("Подключаюсь к GitHub / резервному каналу…")
-        self.app._start_app_update_check(manual=True)
-
-    def on_manual_result(self, res):
-        if not self.win.winfo_exists():
-            return
-        self.btn_check.configure(state="normal", text="Проверить сейчас")
-        self.refresh_view(res)
-
-    def _on_apply(self):
-        info = self.app.pending_update_info
-        if not info:
-            return
-        if info.get("kind") == "exe_manual":
-            url = info.get("release_url")
-            if url:
-                webbrowser.open(url)
-            return
-        self.win.destroy()
-        self.app._restart_now_for_update()
-
-    def _on_rollback(self):
-        if not messagebox.askyesno(
-            "Откат версии",
-            "Вернуться на предыдущую рабочую версию и перезапустить программу?",
-            parent=self.win,
-        ):
-            return
-        try:
-            if perform_core_rollback():
-                self.win.destroy()
-                restart_current_process()
-                try:
-                    self.app.root.destroy()
-                except Exception:
-                    pass
-                os._exit(0)
-        except Exception as err:
-            messagebox.showerror("Ошибка отката", str(err), parent=self.win)
-
-
-# ───────────── Главное приложение ─────────────
-class BSSValueInspectorApp:
-    def __init__(self, root):
-        global CURRENT_LANG
-        self.root = root
-        self.settings = load_settings()
-        CURRENT_LANG = "ru" if self.settings.get("lang") == "ru" else "en"
-        self.theme_idx = int(self.settings.get("theme_idx", 0)) % len(THEMES)
-        self.T = THEMES[self.theme_idx]
-        self.db = ValueDatabase()
-        load_live_market_cache()
-        self.icon_matcher = IconMatcher()
-        self.ev_queue = queue.Queue()
-
-        self.rapid_ocr = None
-        self.rapid_init_done = False
-        self.ocr_busy = False
-        self.snip_active = False
-        self.refresh_busy = False
-        self._refresh_lock = threading.Lock()
-        self._shift_refresh = False
-        self.update_meta = {}
-        self.local_sheet_sig = ""
-        self.pending_update_ver = None
-        self.pending_update_info = None
-        self.update_dialog = None
-        self.update_dismissed = False
-        self.update_countdown = 0
-        self.update_timer_id = None
-        self.update_check_busy = False
-        self.update_cfg = resolve_update_config()
-        self.effective_update_link = self.update_cfg.get("fallback_link", "")
-        self.ocr_mode_name = "Быстрый OCR" if RAPID_OCR_LIBS else "Windows OCR"
-
-        self.hover_enabled = tk.BooleanVar(value=False)
-        self.hover_event = threading.Event()
-        self.topmost_var = tk.BooleanVar(value=True)
-        self.req_ab_var = tk.BooleanVar(value=False)
-
-        self.active_view = "values"
-        self.prev_view = "values"
-        self.compact_geo = "495x695"
-        self.classic_geo = "960x620"
-        self.table_visible = False
-
-        self.current_item = None
-        self.current_log_meta = None
-        self.current_eval = None
-        self.last_ocr_bq_info = None
-        self.inferred_candidates = []
-
-        self.bq_wax_mode = "waxed"
-        self.bq_waxes_num = 5
-        self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
-        self.bq_pot = 3
-        self.bq_sub_idx = 0
-        self.bq_row_idx = 0
-        self.bq_col_idx = 0
-        self.bq_unw_stat_idx = 0
-        self._suppress_cb = False
-        self.ocr_mode_name = "Fast OCR" if RAPID_OCR_LIBS else "Windows OCR"
-
-        self.classic_entries = {}
-        self.classic_history = []
-        self.trade_give = []
-        self.trade_get = []
-        self.recent_map = {}
-
-        self._hk_thread_id = None
-        self._hk_ok_labels = []
-
-        self._configure_root()
-        self._build_ui()
-        self._load_initial_db()
-
-        self._init_log_positions()
-        threading.Thread(target=self._log_watcher, daemon=True).start()
-        self._start_hotkey_thread()
-        threading.Thread(target=self._hover_worker, daemon=True).start()
-
-        self.root.bind("<Control-v>", self._on_ctrl_v)
-        self.root.bind("<Control-V>", self._on_ctrl_v)
-        # Сообщаем лаунчеру, что текущая версия успешно запустилась (для защиты от откатов)
-        globals()["BSS_APP_STARTED"] = True
-        meta_patch = {}
-        if self.update_cfg.get("github_repo") and self.update_meta.get("github_repo") != self.update_cfg["github_repo"]:
-            meta_patch["github_repo"] = self.update_cfg["github_repo"]
-            meta_patch["github_branch"] = self.update_cfg["github_branch"]
-        if self.effective_update_link and self.update_meta.get("update_link") != self.effective_update_link:
-            meta_patch["update_link"] = self.effective_update_link
-        if self.update_cfg.get("manifest_url") and self.update_meta.get("manifest_url") != self.update_cfg["manifest_url"]:
-            meta_patch["manifest_url"] = self.update_cfg["manifest_url"]
-        if meta_patch:
-            self.update_meta.update(meta_patch)
-            patch_update_meta(meta_patch)
-        self.root.after(150, self._poll_events)
-        if self.update_cfg.get("github_repo"):
-            self.root.after(1800, self._start_live_prices_sync)
-        if LAUNCHER_ACTIVE and (self.update_cfg.get("github_repo") or self.update_cfg.get("manifest_url") or self.effective_update_link):
-            self.root.after(3500, self._start_app_update_check)
-
-    def _configure_root(self):
-        self.root.title(f"BSS Value Inspector v{APP_VERSION}")
-        self.root.geometry(self.compact_geo)
-        self.root.minsize(435, 520)
-        self.root.attributes("-topmost", True)
-        self._apply_ttk_style()
-
-    def _apply_ttk_style(self):
-        T = self.T
-        self.root.configure(bg=T["BG"])
-        style = ttk.Style()
-        style.theme_use("clam")
-
-        style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
-        style.configure(
-            "Treeview", background=T["ROW_A"], fieldbackground=T["ROW_A"],
-            foreground=T["TEXT"], rowheight=25, borderwidth=0, relief="flat", font=(FONT, 9),
-        )
-        style.configure(
-            "Treeview.Heading", background=T["PANEL_ALT"], foreground=T["MUTED"],
-            relief="flat", borderwidth=0, font=(FONT, 8, "bold"), padding=(6, 5),
-        )
-        style.map("Treeview", background=[("selected", T["SELECT"])], foreground=[("selected", T["PRIMARY"])])
-        style.map("Treeview.Heading", background=[("active", T["SELECT"])])
-
-        style.configure(
-            "TCombobox",
-            fieldbackground=T["PANEL_ALT"], background=T["SELECT"],
-            foreground=T["TEXT"], arrowcolor=T["PRIMARY"],
-            bordercolor=T["BORDER"], lightcolor=T["PANEL_ALT"], darkcolor=T["PANEL_ALT"],
-            selectbackground=T["PANEL_ALT"], selectforeground=T["TEXT"],
-            padding=(6, 4), relief="flat",
-        )
-        style.map(
-            "TCombobox",
-            fieldbackground=[("readonly", T["PANEL_ALT"]), ("focus", T["PANEL_ALT"])],
-            foreground=[("readonly", T["TEXT"])],
-            bordercolor=[("focus", T["PRIMARY"])],
-            selectbackground=[("readonly", T["PANEL_ALT"])],
-            selectforeground=[("readonly", T["TEXT"])],
-        )
-
-        for orient in ("Vertical", "Horizontal"):
-            style.configure(
-                f"{orient}.TScrollbar", background=T["SELECT"], troughcolor=T["PANEL"],
-                bordercolor=T["PANEL"], lightcolor=T["SELECT"], darkcolor=T["SELECT"],
-                arrowcolor=T["MUTED"], relief="flat",
-            )
-
-    def _btn(self, parent, text, cmd, accent=None, padx=9, pady=4, font_size=9, bold=False):
-        T = self.T
-        if accent == "primary":
-            bg, fg, abg = T["PRIMARY"], T["BG"], T["PRIMARY_H"]
-            bold = True
-        elif accent == "gold":
-            bg, fg, abg = T["GOLD"], T["BG"], T["GOLD_H"]
-            bold = True
-        elif accent == "ghost":
-            bg, fg, abg = T["PANEL_ALT"], T["MUTED"], T["SELECT"]
-        else:
-            bg, fg, abg = T["SELECT"], T["TEXT"], T["BTN_H"]
-        return tk.Button(
-            parent, text=text, command=cmd, relief="flat", bd=0, cursor="hand2",
-            font=(FONT, font_size, "bold" if bold else "normal"),
-            padx=padx, pady=pady, bg=bg, fg=fg,
-            activebackground=abg, activeforeground=fg,
-        )
-
-    def _build_ui(self):
-        T = self.T
-        snip_lbl = self.settings["snip_hotkey"]["label"]
-        scan_lbl = self.settings["scan_hotkey"]["label"]
-
-        # 1. Status bar
-        self.status_bar = tk.Frame(self.root, bg=T["PANEL_ALT"])
-        self.status_bar.pack(side="bottom", fill="x")
-        self.status_var = tk.StringVar(value="Loading values…" if CURRENT_LANG == "en" else "Загрузка базы цен…")
-        tk.Label(
-            self.status_bar, textvariable=self.status_var, bg=T["PANEL_ALT"], fg=T["MUTED"],
-            font=(FONT, 8), anchor="w", padx=10, pady=4,
-        ).pack(side="left", fill="x", expand=True)
-        self.btn_ver_badge = tk.Button(
-            self.status_bar, text=f"v{APP_VERSION}", command=self.open_update_dialog,
-            bg=T["PANEL_ALT"], fg=T["MUTED"], activebackground=T["SELECT"], activeforeground=T["PRIMARY"],
-            font=(FONT, 8, "bold"), relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
-        )
-        self.btn_ver_badge.pack(side="right", padx=(0, 4))
-        self._refresh_ver_badge()
-
-        # 2. Top bar
-        self.top_bar = tk.Frame(self.root, bg=T["BG"])
-        self.top_bar.pack(side="top", fill="x", padx=10, pady=(10, 5))
-
-        self.btn_snip = self._btn(
-            self.top_bar, tr("snip", hk=snip_lbl), self.start_snip_scan,
-            accent="primary", padx=9, pady=5, font_size=8,
-        )
-        self.btn_snip.pack(side="left", padx=(0, 4))
-
-        self.btn_scan = self._btn(
-            self.top_bar, tr("scan", hk=scan_lbl), lambda: self.trigger_scan("Scan"),
-            accent="gold", padx=8, pady=5, font_size=8,
-        )
-        self.btn_scan.pack(side="left", padx=(0, 5))
-
-        self.search_box = tk.Frame(self.top_bar, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
-        self.search_box.pack(side="left", fill="x", expand=True, padx=(0, 4))
-        self.search_var = tk.StringVar()
-        self.search_entry = tk.Entry(
-            self.search_box, textvariable=self.search_var, bg=T["PANEL"], fg=T["TEXT"],
-            insertbackground=T["PRIMARY"], relief="flat", bd=0, font=(FONT, 9),
-        )
-        self.search_entry.pack(fill="x", padx=6, pady=5)
-        self.search_entry.bind("<KeyRelease>", self._on_search_change)
-        self.search_entry.bind("<Return>", self._on_search_enter)
-        self.search_entry.bind("<Down>", self._focus_suggest)
-        self._set_search_placeholder()
-        self.search_entry.bind("<FocusIn>", self._clear_search_placeholder)
-        self.search_entry.bind("<FocusOut>", self._restore_search_placeholder)
-
-        self.btn_settings = self._btn(self.top_bar, "⚙", self._open_settings_menu, accent="ghost", padx=7, pady=5, font_size=9)
-        self.btn_settings.pack(side="right", padx=(2, 0))
-        self.btn_refresh = self._btn(self.top_bar, "↻", self._on_refresh_click, accent="ghost", padx=6, pady=5, font_size=9)
-        self.btn_refresh.bind("<Button-1>", self._capture_refresh_shift)
-        self.btn_refresh.pack(side="right", padx=(2, 0))
-        if self.refresh_busy:
-            self.btn_refresh.configure(state="disabled")
-
-        # 3. Navigation bar
-        self.nav_bar = tk.Frame(self.root, bg=T["BG"])
-        self.nav_bar.pack(side="top", fill="x", padx=10, pady=(0, 7))
-
-        self.nav_btns = {}
-        for vid, lbl in [
-            ("values", tr("tab_values")),
-            ("trade", tr("tab_trade")),
-            ("classic", tr("tab_classic")),
-        ]:
-            b = self._btn(self.nav_bar, lbl, lambda v=vid: self.switch_view(v), padx=9, pady=3, font_size=8)
-            b.pack(side="left", padx=(0, 4))
-            self.nav_btns[vid] = b
-
-        self._btn(self.nav_bar, tr("mini"), self.toggle_mini_mode, accent="ghost", padx=8, pady=3, font_size=8).pack(side="right")
-
-        tk.Checkbutton(
-            self.nav_bar, text=tr("on_top"), variable=self.topmost_var, command=self._toggle_topmost,
-            bg=T["BG"], fg=T["MUTED"], selectcolor=T["PANEL_ALT"], activebackground=T["BG"],
-            activeforeground=T["PRIMARY"], font=(FONT, 8), bd=0, highlightthickness=0, cursor="hand2",
-        ).pack(side="right", padx=(0, 4))
-
-        tk.Checkbutton(
-            self.nav_bar, text=tr("hover"), variable=self.hover_enabled, command=self._toggle_hover,
-            bg=T["BG"], fg=T["MUTED"], selectcolor=T["PANEL_ALT"], activebackground=T["BG"],
-            activeforeground=T["PRIMARY"], font=(FONT, 8), bd=0, highlightthickness=0, cursor="hand2",
-        ).pack(side="right", padx=(0, 4))
-
-        # 3.5. Auto-update bar
-        self.update_bar = tk.Frame(
-            self.root, bg=T["EXPLAIN_BG"], highlightthickness=1, highlightbackground=T["GREEN"],
-        )
-        self.update_msg_var = tk.StringVar(value="")
-        tk.Label(
-            self.update_bar, textvariable=self.update_msg_var,
-            bg=T["EXPLAIN_BG"], fg=T["TEXT"], font=(FONT, 8, "bold"), anchor="w", padx=8, pady=5,
-        ).pack(side="left", fill="x", expand=True)
-        self.btn_upd_later = tk.Button(
-            self.update_bar, text=tr("upd_later"), command=self._defer_update_restart,
-            relief="flat", bd=0, cursor="hand2", font=(FONT, 8, "bold"),
-            padx=8, pady=3, bg=T["PANEL_ALT"], fg=T["MUTED"],
-            activebackground=T["SELECT"], activeforeground=T["TEXT"],
-        )
-        self.btn_upd_later.pack(side="right", padx=(4, 6), pady=4)
-        self.btn_upd_info = tk.Button(
-            self.update_bar, text=tr("upd_details"), command=self._open_update_details_from_bar,
-            relief="flat", bd=0, cursor="hand2", font=(FONT, 8, "bold"),
-            padx=8, pady=3, bg=T["SELECT"], fg=T["TEXT"],
-            activebackground=T["BTN_H"], activeforeground=T["TEXT"],
-        )
-        self.btn_upd_info.pack(side="right", padx=(4, 0), pady=4)
-        self.btn_do_update = tk.Button(
-            self.update_bar, text=tr("upd_now"), command=self._restart_now_for_update,
-            relief="flat", bd=0, cursor="hand2", font=(FONT, 8, "bold"),
-            padx=8, pady=3, bg=T["GREEN"], fg=T["BG"],
-            activebackground=T["PRIMARY"], activeforeground=T["BG"],
-        )
-        self.btn_do_update.pack(side="right", padx=(4, 0), pady=4)
-
-        # 4. Тело приложения
-        self.body = tk.Frame(self.root, bg=T["BG"])
-        self.body.pack(side="top", fill="both", expand=True)
-
-        self.view_values = tk.Frame(self.body, bg=T["BG"])
-        self.view_classic = tk.Frame(self.body, bg=T["BG"])
-        self.view_trade = tk.Frame(self.body, bg=T["BG"])
-
-        self._build_values_view()
-        self._build_classic_view()
-        self._build_trade_view()
-        self._build_mini_view()
-
-        self.suggest_list = tk.Listbox(
-            self.root, bg=T["PANEL_ALT"], fg=T["TEXT"], selectbackground=T["SELECT"],
-            selectforeground=T["PRIMARY"], relief="flat", bd=0, highlightthickness=1,
-            highlightbackground=T["PRIMARY"], font=(FONT, 9), height=7,
-        )
-        self.suggest_list.bind("<<ListboxSelect>>", self._on_suggest_click)
-        self.suggest_list.bind("<Return>", self._on_suggest_click)
-        self.suggest_items = []
-
-        self.switch_view("values")
-
-    def _set_search_placeholder(self):
-        self._has_placeholder = True
-        self.search_entry.delete(0, "end")
-        self.search_entry.insert(0, tr("search_ph"))
-        self.search_entry.configure(fg=self.T["MUTED"])
-
-    def _clear_search_placeholder(self, _e=None):
-        if getattr(self, "_has_placeholder", False):
-            self._has_placeholder = False
-            self.search_entry.delete(0, "end")
-            self.search_entry.configure(fg=self.T["TEXT"])
-
-    def _restore_search_placeholder(self, _e=None):
-        if not self.search_entry.get().strip():
-            self._set_search_placeholder()
-
-    # ───────────── ЭКРАН 1: ЧИСТЫЙ КОМПАКТНЫЙ ЦЕННИК ─────────────
-    def _build_values_view(self):
-        T = self.T
-        v = self.view_values
-
-        # Панель быстрого выбора кандидата (появляется ТОЛЬКО когда карточка в Discord была без названия и есть 2+ похожих биквипа)
-        self.cand_bar = tk.Frame(v, bg=T["EXPLAIN_BG"], highlightthickness=1, highlightbackground=T["PRIMARY"])
-        self.cand_inner = tk.Frame(self.cand_bar, bg=T["EXPLAIN_BG"])
-        self.cand_inner.pack(fill="x", padx=8, pady=5)
-
-        # ГЛАВНАЯ КАРТОЧКА ЦЕНЫ
-        self.main_card = tk.Frame(v, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
-        self.main_card.pack(fill="x", padx=10, pady=(0, 8))
-
-        top_r = tk.Frame(self.main_card, bg=T["PANEL"])
-        top_r.pack(fill="x", padx=14, pady=(10, 0))
-        snip_lbl = self.settings["snip_hotkey"]["label"]
-        self.c_cat = tk.StringVar(value=tr("hero_hint", hk=snip_lbl))
-        tk.Label(top_r, textvariable=self.c_cat, bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold")).pack(side="left")
-        self.c_badges = tk.StringVar(value="")
-        tk.Label(top_r, textvariable=self.c_badges, bg=T["PANEL"], fg=T["GOLD"], font=(FONT, 8, "bold")).pack(side="right")
-
-        self.c_name = tk.StringVar(value=tr("ready"))
-        tk.Label(self.main_card, textvariable=self.c_name, bg=T["PANEL"], fg=T["TEXT"],
-                 font=(FONT, 16, "bold"), anchor="w").pack(fill="x", padx=14, pady=(2, 0))
-
-        self.pr_row = tk.Frame(self.main_card, bg=T["PANEL"])
-        self.pr_row.pack(fill="x", padx=14, pady=(4, 6))
-
-        # Left block: primary value (Stats / Unwaxed / Live Market)
-        self.stat_price_box = tk.Frame(self.pr_row, bg=T["PANEL"])
-        self.stat_price_box.pack(side="left", fill="x", expand=True)
-        self.c_stat_title = tk.StringVar(value="")
-        self.c_stat_title_lbl = tk.Label(
-            self.stat_price_box, textvariable=self.c_stat_title,
-            bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 7, "bold"), anchor="w",
-        )
-        self.c_price = tk.StringVar(value="—")
-        self.c_price_lbl = tk.Label(
-            self.stat_price_box, textvariable=self.c_price,
-            bg=T["PANEL"], fg=T["GOLD"], font=(FONT, 22, "bold"), anchor="w",
-        )
-        self.c_price_lbl.pack(fill="x")
-
-        # Right block (waxed beequips): Turpentine valuation
-        self.turp_box = tk.Frame(
-            self.pr_row, bg=T["PANEL_ALT"], highlightthickness=1, highlightbackground=T["BORDER"],
-        )
-        self.c_turp_title = tk.StringVar(value="")
-        self.c_turp_title_lbl = tk.Label(
-            self.turp_box, textvariable=self.c_turp_title,
-            bg=T["PANEL_ALT"], fg=T["MUTED"], font=(FONT, 7, "bold"), anchor="w",
-        )
-        self.c_turp_title_lbl.pack(fill="x", padx=9, pady=(4, 0))
-        self.c_turp_price = tk.StringVar(value="—")
-        self.c_turp_price_lbl = tk.Label(
-            self.turp_box, textvariable=self.c_turp_price,
-            bg=T["PANEL_ALT"], fg=T["MUTED"], font=(FONT, 14, "bold"), anchor="w",
-        )
-        self.c_turp_price_lbl.pack(fill="x", padx=9, pady=(0, 4))
-
-        # Demand / Trend (for non-beequips)
-        self.c_demand = tk.StringVar(value="")
-        self.c_demand_lbl = tk.Label(self.pr_row, textvariable=self.c_demand, bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 9, "bold"))
-        self.c_demand_lbl.pack(side="right", pady=(9, 0))
-
-        # Caustic / Partial Wax Probability EV callout (auto-shown when Caustic Wax + open slots)
-        self.ev_box = tk.Frame(
-            self.main_card, bg=T["EXPLAIN_BG"], highlightthickness=1, highlightbackground=T["PURPLE"],
-        )
-        ev_top = tk.Frame(self.ev_box, bg=T["EXPLAIN_BG"])
-        ev_top.pack(fill="x", padx=10, pady=(5, 1))
-        self.c_ev_badge = tk.StringVar(value="")
-        tk.Label(ev_top, textvariable=self.c_ev_badge, bg=T["EXPLAIN_BG"], fg=T["PURPLE"], font=(FONT, 8, "bold"), anchor="w").pack(side="left")
-        self.c_ev_price = tk.StringVar(value="")
-        tk.Label(ev_top, textvariable=self.c_ev_price, bg=T["EXPLAIN_BG"], fg=T["PURPLE"], font=(FONT, 11, "bold"), anchor="e").pack(side="right")
-        self.c_ev_detail = tk.StringVar(value="")
-        tk.Label(
-            self.ev_box, textvariable=self.c_ev_detail, bg=T["EXPLAIN_BG"], fg=T["TEXT"],
-            font=(FONT, 8), anchor="w", justify="left", wraplength=430,
-        ).pack(fill="x", padx=10, pady=(0, 5))
-
-        self.why_box = tk.Frame(self.main_card, bg=T["EXPLAIN_BG"], highlightthickness=1, highlightbackground=T["BORDER"])
-        self.why_box.pack(fill="x", padx=14, pady=(0, 9))
-        tk.Label(self.why_box, text=tr("why_hdr"), bg=T["EXPLAIN_BG"], fg=T["PRIMARY"],
-                 font=(FONT, 7, "bold"), anchor="w").pack(fill="x", padx=10, pady=(6, 1))
-        self.c_why = tk.StringVar(value=tr("why_init", hk=snip_lbl))
-        self.c_why_lbl = tk.Label(self.why_box, textvariable=self.c_why, bg=T["EXPLAIN_BG"], fg=T["TEXT"],
-                                  font=(FONT, 9, "bold"), anchor="w", justify="left", wraplength=435)
-        self.c_why_lbl.pack(fill="x", padx=10)
-        self.c_extra = tk.StringVar(value=tr("extra_init"))
-        tk.Label(self.why_box, textvariable=self.c_extra, bg=T["EXPLAIN_BG"], fg=T["MUTED"],
-                 font=(FONT, 8), anchor="w", justify="left", wraplength=435).pack(fill="x", padx=10, pady=(2, 7))
-
-        act = tk.Frame(self.main_card, bg=T["PANEL"])
-        act.pack(fill="x", padx=14, pady=(0, 10))
-        self._btn(act, tr("btn_give"), lambda: self.add_current_to_trade("give"), padx=9, pady=4, font_size=8).pack(side="left", padx=(0, 4))
-        self._btn(act, tr("btn_get"), lambda: self.add_current_to_trade("get"), accent="gold", padx=9, pady=4, font_size=8).pack(side="left", padx=(0, 4))
-        self._btn(act, tr("btn_copy"), self.copy_current_for_discord, accent="ghost", padx=8, pady=4, font_size=8).pack(side="left", padx=(0, 4))
-        self.btn_toggle_tbl = self._btn(act, tr("btn_tbl_show"), self.toggle_raw_table, accent="ghost", padx=9, pady=4, font_size=8)
-        self.btn_toggle_tbl.pack(side="right")
-
-        # ── BEEQUIP CONFIGURATOR (Potential + 5 Interactive Wax Slots) ──
-        self.bq_panel = tk.Frame(v, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
-
-        self.req_ab_frame = tk.Frame(self.bq_panel, bg=T["EXPLAIN_BG"])
-        self.req_ab_chk = tk.Checkbutton(
-            self.req_ab_frame, text="", variable=self.req_ab_var, command=self._on_req_ab_toggle,
-            bg=T["EXPLAIN_BG"], fg=T["GOLD"], selectcolor=T["PANEL_ALT"],
-            activebackground=T["EXPLAIN_BG"], activeforeground=T["GOLD"],
-            font=(FONT, 9, "bold"), bd=0, highlightthickness=0, cursor="hand2", anchor="w",
-        )
-        self.req_ab_chk.pack(fill="x", padx=10, pady=5)
-
-        r_pot = tk.Frame(self.bq_panel, bg=T["PANEL"])
-        r_pot.pack(fill="x", padx=12, pady=(8, 5))
-        tk.Label(r_pot, text=tr("lbl_pot"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
-        self.pot_btns = {}
-        for p in range(6):
-            b = tk.Button(r_pot, text=f"{p}★", relief="flat", bd=0, cursor="hand2",
-                          font=(FONT, 9, "bold"), width=4, pady=3, command=lambda pv=p: self._set_pot(pv))
-            b.pack(side="left", padx=(0, 4))
-            self.pot_btns[p] = b
-
-        # Quick Wax Presets + 5 Interactive Wax Slots
-        r_wax = tk.Frame(self.bq_panel, bg=T["PANEL"])
-        r_wax.pack(fill="x", padx=12, pady=(0, 4))
-        tk.Label(r_wax, text=tr("lbl_waxes"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
-        self.wax_btns = {}
-        for wk, wlbl, wcmd in [
-            ("unwaxed", tr("wax_unw"), lambda: self._set_wax_preset("unwaxed")),
-            ("partial", tr("wax_1c"), lambda: self._set_wax_preset("1caustic")),
-            ("waxed", tr("wax_5"), lambda: self._set_wax_preset("waxed")),
-        ]:
-            b = tk.Button(r_wax, text=wlbl, relief="flat", bd=0, cursor="hand2",
-                          font=(FONT, 8, "bold"), padx=7, pady=3, command=wcmd)
-            b.pack(side="left", padx=(0, 4))
-            self.wax_btns[wk] = b
-
-        r_slots = tk.Frame(self.bq_panel, bg=T["PANEL"])
-        r_slots.pack(fill="x", padx=12, pady=(0, 7))
-        tk.Label(r_slots, text="", bg=T["PANEL"], width=9).pack(side="left")
-        self.wax_slot_btns = []
-        for idx in range(5):
-            sb = tk.Button(
-                r_slots, text="·", relief="flat", bd=0, cursor="hand2",
-                font=(FONT, 8, "bold"), width=8, pady=3,
-                command=lambda i=idx: self._cycle_wax_slot(i),
-            )
-            sb.pack(side="left", padx=(0, 3))
-            self.wax_slot_btns.append(sb)
-
-        self.stat_pickers_box = tk.Frame(self.bq_panel, bg=T["PANEL"])
-        self.stat_pickers_box.pack(fill="x", padx=12, pady=(0, 9))
-
-        self.sub_row_frame = tk.Frame(self.stat_pickers_box, bg=T["PANEL"])
-        tk.Label(self.sub_row_frame, text=tr("lbl_variant"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
-        self.cb_sub = ttk.Combobox(self.sub_row_frame, state="readonly", font=(FONT, 9))
-        self.cb_sub.pack(side="left", fill="x", expand=True)
-        self.cb_sub.bind("<<ComboboxSelected>>", self._on_sub_select)
-
-        self.row_pick_frame = tk.Frame(self.stat_pickers_box, bg=T["PANEL"])
-        tk.Label(self.row_pick_frame, text=tr("lbl_cond"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
-        self.cb_row = ttk.Combobox(self.row_pick_frame, state="readonly", font=(FONT, 9))
-        self.cb_row.pack(side="left", fill="x", expand=True)
-        self.cb_row.bind("<<ComboboxSelected>>", self._on_stat_combo_change)
-
-        self.col_pick_frame = tk.Frame(self.stat_pickers_box, bg=T["PANEL"])
-        tk.Label(self.col_pick_frame, text=tr("lbl_stat"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
-        self.cb_col = ttk.Combobox(self.col_pick_frame, state="readonly", font=(FONT, 9))
-        self.cb_col.pack(side="left", fill="x", expand=True)
-        self.cb_col.bind("<<ComboboxSelected>>", self._on_stat_combo_change)
-
-        self.unw_pick_frame = tk.Frame(self.bq_panel, bg=T["PANEL"])
-        tk.Label(self.unw_pick_frame, text=tr("lbl_unw_stat"), bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8, "bold"), width=9, anchor="w").pack(side="left")
-        self.cb_unw = ttk.Combobox(self.unw_pick_frame, state="readonly", font=(FONT, 9))
-        self.cb_unw.pack(side="left", fill="x", expand=True)
-        self.cb_unw.bind("<<ComboboxSelected>>", self._on_unw_stat_change)
-
-        # ── СКРЫВАЕМАЯ ТАБЛИЦА ──
-        self.raw_tbl_frame = tk.Frame(v, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
-        tw = tk.Frame(self.raw_tbl_frame, bg=T["PANEL"])
-        tw.pack(fill="both", expand=True, padx=4, pady=4)
-        tw.grid_rowconfigure(0, weight=1)
-        tw.grid_columnconfigure(0, weight=1)
-        self.raw_tree = ttk.Treeview(tw, show="headings", height=5)
-        self.raw_tree.tag_configure("even", background=T["ROW_A"])
-        self.raw_tree.tag_configure("odd", background=T["ROW_B"])
-        r_vsb = ttk.Scrollbar(tw, orient="vertical", command=self.raw_tree.yview)
-        r_hsb = ttk.Scrollbar(tw, orient="horizontal", command=self.raw_tree.xview)
-        self.raw_tree.configure(yscrollcommand=r_vsb.set, xscrollcommand=r_hsb.set)
-        self.raw_tree.grid(row=0, column=0, sticky="nsew")
-        r_vsb.grid(row=0, column=1, sticky="ns")
-        r_hsb.grid(row=1, column=0, sticky="ew")
-
-        # ── НЕДАВНИЕ ПРЕДМЕТЫ ──
-        self.recent_frame = tk.Frame(v, bg=T["BG"])
-        self.recent_frame.pack(fill="both", expand=True, padx=10, pady=(0, 6))
-
-        rh = tk.Frame(self.recent_frame, bg=T["BG"])
-        rh.pack(fill="x", pady=(0, 4))
-        tk.Label(rh, text=tr("recent_hdr"), bg=T["BG"], fg=T["MUTED"], font=(FONT, 8, "bold")).pack(side="left")
-        self._btn(rh, tr("clear"), self.clear_recent, accent="ghost", padx=8, pady=2, font_size=8).pack(side="right")
-        if (not RAPID_OCR_LIBS) and (not IS_FROZEN):
-            self.btn_fast_ocr = self._btn(rh, tr("fast_ocr"), self.install_rapid_ocr, accent="ghost", padx=7, pady=2, font_size=8)
-            self.btn_fast_ocr.pack(side="right", padx=(0, 4))
-
-        rw = tk.Frame(self.recent_frame, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
-        rw.pack(fill="both", expand=True)
-        rw.grid_rowconfigure(0, weight=1)
-        rw.grid_columnconfigure(0, weight=1)
-
-        self.recent_tree = ttk.Treeview(rw, columns=("name", "price", "info"), show="headings", height=5)
-        self.recent_tree.heading("name", text=tr("col_item"), anchor="w")
-        self.recent_tree.heading("price", text=tr("col_price"), anchor="w")
-        self.recent_tree.heading("info", text=tr("col_info"), anchor="w")
-        self.recent_tree.column("name", width=145, anchor="w")
-        self.recent_tree.column("price", width=115, anchor="w")
-        self.recent_tree.column("info", width=185, anchor="w")
-        self.recent_tree.tag_configure("even", background=T["ROW_A"])
-        self.recent_tree.tag_configure("odd", background=T["ROW_B"])
-        self.recent_tree.bind("<<TreeviewSelect>>", self._on_recent_select)
-        self.recent_tree.bind("<Delete>", self.delete_selected_recent)
-
-        rec_vsb = ttk.Scrollbar(rw, orient="vertical", command=self.recent_tree.yview)
-        self.recent_tree.configure(yscrollcommand=rec_vsb.set)
-        self.recent_tree.grid(row=0, column=0, sticky="nsew")
-        rec_vsb.grid(row=0, column=1, sticky="ns")
-
-    def _show_candidate_bar(self, candidates):
-        T = self.T
-        for w in self.cand_inner.winfo_children():
-            w.destroy()
-        if not candidates or len(candidates) <= 1:
-            self.cand_bar.pack_forget()
-            return
-        is_vouchers = all(c.get("category") == "Ваучер" for c in candidates)
-        if is_vouchers:
-            hdr_txt = "Выберите нужный ваучер:"
-        elif self.last_ocr_bq_info is None:
-            hdr_txt = "Распознано по иконке — похожие варианты:"
-        else:
-            hdr_txt = "Карточка без названия — уточнить:"
-        tk.Label(
-            self.cand_inner, text=hdr_txt,
-            bg=T["EXPLAIN_BG"], fg=T["PRIMARY"], font=(FONT, 8, "bold"), anchor="w",
-        ).pack(fill="x", pady=(0, 3))
-
-        shown = candidates[:6] if is_vouchers else candidates[:4]
-        per_row = 3 if is_vouchers else 4
-        for start in range(0, len(shown), per_row):
-            row_f = tk.Frame(self.cand_inner, bg=T["EXPLAIN_BG"])
-            row_f.pack(fill="x", pady=(0, 2))
-            for cand in shown[start:start + per_row]:
-                is_cur = self.current_item and cand["key"] == self.current_item["key"]
-                short_nm = cand["name"].replace(" Voucher", "").replace(" (BBV)", "").replace(" (CBV)", "").replace(" (BGV)", "").replace(" (csv)", "") if is_vouchers else cand["name"]
-                b = tk.Button(
-                    row_f, text=short_nm, relief="flat", bd=0, cursor="hand2",
-                    font=(FONT, 8, "bold" if is_cur else "normal"), padx=7, pady=2,
-                    bg=T["PRIMARY"] if is_cur else T["SELECT"],
-                    fg=T["BG"] if is_cur else T["TEXT"],
-                    command=lambda it=cand: self._switch_inferred_candidate(it),
-                )
-                b.pack(side="left", padx=(0, 4))
-        self.cand_bar.pack(fill="x", padx=10, pady=(0, 6), before=self.main_card)
-
-    def _switch_inferred_candidate(self, item):
-        if item.get("category") == "Ваучер":
-            src = "Выбор ваучера"
-        elif self.last_ocr_bq_info is None:
-            src = "По иконке"
-        else:
-            src = "Discord (по статам)"
-        self.show_item(item, source=src, bq_info=self.last_ocr_bq_info, card_open=(self.last_ocr_bq_info is not None), candidates=self.inferred_candidates)
-
-    # ───────────── ЭКРАН 2: СТАРОЕ ОКНО ─────────────
-    def _build_classic_view(self):
-        T = self.T
-        v = self.view_classic
-
-        hdr = tk.Frame(v, bg=T["BG"])
-        hdr.pack(fill="x", padx=14, pady=(2, 4))
-        tk.Label(hdr, text=tr("classic_title"), bg=T["BG"], fg=T["GOLD"],
-                 font=(FONT, 14, "bold")).pack(side="left")
-        tk.Label(hdr, text=tr("classic_sub"),
-                 bg=T["BG"], fg=T["MUTED"], font=(FONT, 9)).pack(side="left", pady=(4, 0))
-
-        card = tk.Frame(v, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
-        card.pack(fill="x", padx=14, pady=(2, 6))
-
-        top_c = tk.Frame(card, bg=T["PANEL"])
-        top_c.pack(fill="x", padx=14, pady=(10, 4))
-        self.cl_title = tk.StringVar(value=tr("classic_wait"))
-        tk.Label(top_c, textvariable=self.cl_title, bg=T["PANEL"], fg=T["TEXT"], font=(FONT, 14, "bold")).pack(side="left")
-        self.cl_price = tk.StringVar(value="—")
-        tk.Label(top_c, textvariable=self.cl_price, bg=T["PANEL"], fg=T["GOLD"], font=(FONT, 13, "bold")).pack(side="right")
-
-        grid_f = tk.Frame(card, bg=T["PANEL"])
-        grid_f.pack(fill="x", padx=14, pady=(0, 10))
-        for c in range(5):
-            grid_f.grid_columnconfigure(c, weight=1, uniform="clstat")
-
-        self.cl_vars, self.cl_lbls = {}, {}
-        cl_rows = [
-            [("creator", "СОЗДАТЕЛЬ"), ("display", "DISPLAY NAME"), ("creator_id", "CREATOR ID"),
-             ("acc_created", "АККАУНТ СОЗДАН"), ("number", "НОМЕР СТИКЕРА")],
-            [("created", "ДАТА СОЗДАНИЯ"), ("trades", "ОБМЕНЫ"), ("duped", "DUPED"),
-             ("locked", "LOCKED"), ("rid", "RANDOM ID")],
-        ]
-        for r_i, r_items in enumerate(cl_rows):
-            for c_i, (k, title) in enumerate(r_items):
-                box = tk.Frame(grid_f, bg=T["PANEL"])
-                box.grid(row=r_i, column=c_i, sticky="nw", pady=(4, 4))
-                tk.Label(box, text=title, bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 7, "bold")).pack(anchor="w")
-                var = tk.StringVar(value="—")
-                lbl = tk.Label(box, textvariable=var, bg=T["PANEL"], fg=T["GOLD"] if k == "creator" else T["TEXT"],
-                               font=(FONT, 10, "bold"))
-                lbl.pack(anchor="w")
-                self.cl_vars[k], self.cl_lbls[k] = var, lbl
-
-        tb = tk.Frame(v, bg=T["BG"])
-        tb.pack(fill="x", padx=14, pady=(0, 4))
-        tk.Label(tb, text=tr("classic_hist"), bg=T["BG"], fg=T["MUTED"], font=(FONT, 8, "bold")).pack(side="left")
-        self._btn(tb, tr("clear"), self.classic_clear, accent="ghost", padx=8, pady=3, font_size=8).pack(side="right", padx=(5, 0))
-        self._btn(tb, tr("export_csv"), self.classic_export_csv, padx=8, pady=3, font_size=8).pack(side="right", padx=(5, 0))
-        self._btn(tb, tr("copy"), self.classic_copy_row, padx=8, pady=3, font_size=8).pack(side="right", padx=(5, 0))
-        self._btn(tb, tr("roblox_profile"), self.classic_open_profile, accent="gold", padx=9, pady=3, font_size=8).pack(side="right", padx=(5, 0))
-
-        tw = tk.Frame(v, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
-        tw.pack(fill="both", expand=True, padx=14, pady=(0, 8))
-        tw.grid_rowconfigure(0, weight=1)
-        tw.grid_columnconfigure(0, weight=1)
-
-        self.cl_tree = ttk.Treeview(tw, columns=[k for k, _, _ in CLASSIC_FIELDS], show="headings")
-        for k, lbl, w in CLASSIC_FIELDS:
-            self.cl_tree.heading(k, text=lbl, anchor="w")
-            self.cl_tree.column(k, width=w, minwidth=55, anchor="w", stretch=False)
-        self.cl_tree.tag_configure("even", background=T["ROW_A"])
-        self.cl_tree.tag_configure("odd", background=T["ROW_B"])
-        self.cl_tree.tag_configure("flagged", foreground=T["RED"])
-
-        vsb = ttk.Scrollbar(tw, orient="vertical", command=self.cl_tree.yview)
-        hsb = ttk.Scrollbar(tw, orient="horizontal", command=self.cl_tree.xview)
-        self.cl_tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
-        self.cl_tree.grid(row=0, column=0, sticky="nsew")
-        vsb.grid(row=0, column=1, sticky="ns")
-        hsb.grid(row=1, column=0, sticky="ew")
-
-        self.cl_menu = tk.Menu(self.root, tearoff=0, bg=T["PANEL"], fg=T["TEXT"],
-                               activebackground=T["SELECT"], activeforeground=T["PRIMARY"], bd=0, font=(FONT, 9))
-        self.cl_menu.add_command(label="Копировать строку", command=self.classic_copy_row)
-        self.cl_menu.add_command(label="Копировать ник создателя", command=lambda: self.classic_copy_field("creator", "ник"))
-        self.cl_menu.add_command(label="Копировать Creator ID", command=lambda: self.classic_copy_field("creator_id", "Creator ID"))
-        self.cl_menu.add_separator()
-        self.cl_menu.add_command(label="Открыть профиль Roblox", command=self.classic_open_profile)
-        self.cl_menu.add_separator()
-        self.cl_menu.add_command(label="Удалить строку", command=self.classic_delete_row, foreground=T["RED"])
-
-        self.cl_tree.bind("<Button-3>", self._classic_show_menu)
-        self.cl_tree.bind("<Double-1>", lambda _e: self.classic_copy_field("creator", "ник"))
-        self.cl_tree.bind("<Delete>", lambda _e: self.classic_delete_row())
-        self.cl_tree.bind("<<TreeviewSelect>>", self._classic_on_select)
-
-    # ───────────── ЭКРАН 3: КАЛЬКУЛЯТОР ТРЕЙДА ─────────────
-    def _build_trade_view(self):
-        T = self.T
-        v = self.view_trade
-
-        top = tk.Frame(v, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
-        top.pack(fill="x", padx=10, pady=(0, 8))
-        self.trade_verdict = tk.StringVar(value=tr("trade_init"))
-        self.trade_verdict_lbl = tk.Label(
-            top, textvariable=self.trade_verdict, bg=T["PANEL"], fg=T["GOLD"],
-            font=(FONT, 10, "bold"), padx=10, pady=8, anchor="w",
-        )
-        self.trade_verdict_lbl.pack(side="left", fill="x", expand=True)
-        self._btn(top, tr("trade_reset"), self.clear_trade, accent="ghost", padx=9, pady=4, font_size=8).pack(side="right", padx=8)
-
-        cols = tk.Frame(v, bg=T["BG"])
-        cols.pack(fill="both", expand=True, padx=10, pady=(0, 8))
-        cols.grid_rowconfigure(0, weight=1)
-        cols.grid_rowconfigure(1, weight=1)
-        cols.grid_columnconfigure(0, weight=1)
-
-        self.give_tree, self.give_sum_var = self._build_trade_side(cols, 0, tr("trade_give"), "give")
-        self.get_tree, self.get_sum_var = self._build_trade_side(cols, 1, tr("trade_get"), "get")
-
-    def _build_trade_side(self, parent, row_i, title, side):
-        T = self.T
-        box = tk.Frame(parent, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["BORDER"])
-        box.grid(row=row_i, column=0, sticky="nsew", pady=(0 if row_i == 0 else 6, 0))
-        hdr = tk.Frame(box, bg=T["PANEL"])
-        hdr.pack(fill="x", padx=10, pady=5)
-        tk.Label(hdr, text=title, bg=T["PANEL"], fg=T["RED"] if side == "give" else T["GREEN"], font=(FONT, 9, "bold")).pack(side="left")
-        sum_var = tk.StringVar(value=f"{tr('trade_total')}: 0 signs")
-        tk.Label(hdr, textvariable=sum_var, bg=T["PANEL"], fg=T["GOLD"], font=(FONT, 9, "bold")).pack(side="right")
-
-        tr_w = ttk.Treeview(box, columns=("item", "price"), show="headings", height=5)
-        tr_w.heading("item", text=tr("trade_col_item"), anchor="w")
-        tr_w.heading("price", text="signs", anchor="e")
-        tr_w.column("item", width=300, anchor="w")
-        tr_w.column("price", width=110, anchor="e")
-        tr_w.pack(fill="both", expand=True, padx=4, pady=(0, 4))
-        tr_w.bind("<Double-1>", lambda _e, s=side: self.remove_trade_item(s))
-        tr_w.bind("<Delete>", lambda _e, s=side: self.remove_trade_item(s))
-        return tr_w, sum_var
-
-    # ───────────── MINI MODE ─────────────
-    def _build_mini_view(self):
-        T = self.T
-        snip_lbl = self.settings["snip_hotkey"]["label"]
-        self.mini_wrap = tk.Frame(self.root, bg=T["PANEL"], highlightthickness=1, highlightbackground=T["PRIMARY"])
-        left = tk.Frame(self.mini_wrap, bg=T["PANEL"])
-        left.pack(side="left", fill="both", expand=True, padx=10, pady=6)
-        self.mini_title = tk.StringVar(value=tr("ready"))
-        tk.Label(left, textvariable=self.mini_title, bg=T["PANEL"], fg=T["TEXT"], font=(FONT, 10, "bold"), anchor="w").pack(fill="x")
-        self.mini_sub = tk.StringVar(value=tr("mini_sub_init", hk=snip_lbl))
-        tk.Label(left, textvariable=self.mini_sub, bg=T["PANEL"], fg=T["MUTED"], font=(FONT, 8), anchor="w").pack(fill="x")
-
-        right = tk.Frame(self.mini_wrap, bg=T["PANEL"])
-        right.pack(side="right", padx=8, pady=6)
-        self.mini_price = tk.StringVar(value="—")
-        tk.Label(right, textvariable=self.mini_price, bg=T["PANEL"], fg=T["GOLD"], font=(FONT, 12, "bold")).pack(side="left", padx=(0, 8))
-        self.btn_mini_snip = self._btn(right, f"✂ {snip_lbl}", self.start_snip_scan, accent="primary", padx=7, pady=3, font_size=8)
-        self.btn_mini_snip.pack(side="left", padx=(0, 4))
-        self._btn(right, tr("full"), self.toggle_mini_mode, accent="ghost", padx=7, pady=3, font_size=8).pack(side="left")
-
-    # ───────────── Settings Menu & Language / Theme Rebuild ─────────────
-    def _open_settings_menu(self):
-        T = self.T
-        m = tk.Menu(
-            self.root, tearoff=0, bg=T["PANEL"], fg=T["TEXT"],
-            activebackground=T["SELECT"], activeforeground=T["PRIMARY"], bd=0, font=(FONT, 9),
-        )
-        m.add_command(label=tr("menu_lang"), command=self.toggle_language)
-        m.add_command(label=tr("menu_theme", name=self.T["name"]), command=self.cycle_theme)
-        m.add_command(label=tr("menu_hotkeys"), command=self.open_hotkey_dialog)
-        m.add_separator()
-        m.add_command(label=tr("menu_live_sync"), command=lambda: self._start_live_prices_sync(manual=True))
-        m.add_command(label=tr("menu_updates"), command=self.open_update_dialog)
-        dbg_state = "ON" if self.settings.get("scan_debug") else "OFF"
-        m.add_separator()
-        m.add_command(label=tr("menu_debug", state=dbg_state), command=self.toggle_scan_debug)
-        bx = self.btn_settings.winfo_rootx()
-        by = self.btn_settings.winfo_rooty() + self.btn_settings.winfo_height() + 2
-        m.tk_popup(bx, by)
-
-    def toggle_language(self):
-        global CURRENT_LANG
-        CURRENT_LANG = "ru" if CURRENT_LANG == "en" else "en"
-        self.settings["lang"] = CURRENT_LANG
-        save_settings(self.settings)
-        self._rebuild_ui_preserving_state("Language: English" if CURRENT_LANG == "en" else "Язык: Русский")
-
-    def toggle_scan_debug(self):
-        self.settings["scan_debug"] = not bool(self.settings.get("scan_debug", False))
-        save_settings(self.settings)
-        st = "ON" if self.settings["scan_debug"] else "OFF"
-        self._set_status(f"Scan Debug: {st}")
-        if self.current_item and self.current_item["type"] == "beequip":
-            self._recalc_beequip_card()
-
-    def _rebuild_ui_preserving_state(self, status_msg):
-        saved_item = self.current_item
-        saved_meta = self.current_log_meta
-        saved_view = self.active_view
-        saved_cands = list(self.inferred_candidates)
-        saved_recent = [
-            (self.recent_tree.item(iid, "values"), self.recent_map.get(iid))
-            for iid in reversed(self.recent_tree.get_children())
-        ]
-        saved_classic = list(self.classic_history)
-        saved_give = list(self.trade_give)
-        saved_get = list(self.trade_get)
-
-        for w in self.root.winfo_children():
-            w.destroy()
-        self.recent_map.clear()
-        self.classic_entries.clear()
-        self.classic_history.clear()
-        self.trade_give.clear()
-        self.trade_get.clear()
-
-        self._apply_ttk_style()
-        self._build_ui()
-
-        for vals, entry in saved_recent:
-            if entry:
-                self._push_recent(entry["item"], vals[1], vals[2], entry.get("state"))
-        for meta in saved_classic:
-            self._append_classic_entry(meta)
-        for rec in saved_give:
-            self.trade_give.append(rec)
-            self.give_tree.insert("", "end", values=(rec["name"], rec["disp"]))
-        for rec in saved_get:
-            self.trade_get.append(rec)
-            self.get_tree.insert("", "end", values=(rec["name"], rec["disp"]))
-        self._recalc_trade()
-
-        if saved_item:
-            self.show_item(saved_item, source="UI", log_meta=saved_meta, add_recent=False, preserve_state=True, candidates=saved_cands)
-        if saved_view != "mini":
-            self.switch_view(saved_view)
-        if self.pending_update_ver and not self.update_dismissed:
-            self._show_update_countdown_bar()
-        self._set_status(status_msg)
-
-    def cycle_theme(self):
-        self.theme_idx = (self.theme_idx + 1) % len(THEMES)
-        self.T = THEMES[self.theme_idx]
-        self.settings["theme_idx"] = self.theme_idx
-        save_settings(self.settings)
-        self._rebuild_ui_preserving_state(f"Theme: {self.T['name']}" if CURRENT_LANG == "en" else f"Стиль: {self.T['name']}")
-
-    # ───────────── Переключение экранов ─────────────
-    def switch_view(self, view_id):
-        T = self.T
-        if self.active_view == "mini":
-            self.toggle_mini_mode()
-
-        if self.active_view == "classic" and view_id != "classic":
-            self.classic_geo = self.root.geometry()
-            self.root.minsize(435, 520)
-            self.root.geometry(self.compact_geo)
-        elif self.active_view != "classic" and view_id == "classic":
-            self.compact_geo = self.root.geometry()
-            self.root.minsize(740, 520)
-            self.root.geometry(self.classic_geo)
-
-        self.active_view = view_id
-        for f in (self.view_values, self.view_classic, self.view_trade):
-            f.pack_forget()
-        if view_id == "values":
-            self.view_values.pack(fill="both", expand=True)
-        elif view_id == "classic":
-            self.view_classic.pack(fill="both", expand=True)
-        elif view_id == "trade":
-            self.view_trade.pack(fill="both", expand=True)
-
-        for vid, btn in self.nav_btns.items():
-            if vid == view_id:
-                btn.configure(bg=T["PRIMARY"], fg=T["BG"], font=(FONT, 8, "bold"))
-            else:
-                btn.configure(bg=T["PANEL_ALT"], fg=T["MUTED"], font=(FONT, 8, "normal"))
-
-    def toggle_mini_mode(self):
-        if self.active_view != "mini":
-            self.prev_view = self.active_view
-            if self.prev_view == "classic":
-                self.classic_geo = self.root.geometry()
-            else:
-                self.compact_geo = self.root.geometry()
-            self.top_bar.pack_forget()
-            self.nav_bar.pack_forget()
-            self.update_bar.pack_forget()
-            self.body.pack_forget()
-            self.status_bar.pack_forget()
-            self.mini_wrap.pack(fill="both", expand=True)
-            self.root.minsize(370, 58)
-            self.root.geometry("465x62")
-            self.root.attributes("-topmost", True)
-            self.active_view = "mini"
-        else:
-            self.mini_wrap.pack_forget()
-            self.status_bar.pack(side="bottom", fill="x")
-            self.top_bar.pack(side="top", fill="x", padx=10, pady=(10, 5))
-            self.nav_bar.pack(side="top", fill="x", padx=10, pady=(0, 7))
-            if self.pending_update_ver and not self.update_dismissed:
-                self.update_bar.pack(side="top", fill="x", padx=10, pady=(0, 7))
-            self.body.pack(side="top", fill="both", expand=True)
-            self.root.attributes("-topmost", self.topmost_var.get())
-            self.active_view = self.prev_view
-            if self.prev_view == "classic":
-                self.root.minsize(740, 520)
-                self.root.geometry(self.classic_geo)
-            else:
-                self.root.minsize(435, 520)
-                self.root.geometry(self.compact_geo)
-            self.switch_view(self.prev_view)
-
-    def toggle_raw_table(self):
-        self.table_visible = not self.table_visible
-        if self.table_visible and self.current_item and self.current_item["type"] == "beequip":
-            self.raw_tbl_frame.pack(fill="both", expand=True, padx=10, pady=(0, 6), before=self.recent_frame)
-            self.btn_toggle_tbl.configure(text=tr("btn_tbl_hide"))
-        else:
-            self.raw_tbl_frame.pack_forget()
-            self.btn_toggle_tbl.configure(text=tr("btn_tbl_show"))
-            self.table_visible = False
-
-    # ───────────── Загрузка базы, перенос кэша и умное автообновление ─────────────
-    def _capture_refresh_shift(self, event):
-        self._shift_refresh = bool(event.state & 0x0001)
-
-    def _on_refresh_click(self):
-        force = self._shift_refresh
-        self._shift_refresh = False
-        self.start_db_refresh(force=force, auto=False)
-        self._start_live_prices_sync(manual=False)
-
-    def _start_live_prices_sync(self, manual=False):
-        if not self.update_cfg.get("github_repo"):
-            return
-        cfg = dict(self.update_cfg)
-
-        def worker():
-            ok = fetch_and_save_live_market(cfg)
-            if ok or manual:
-                self.ev_queue.put(("live_prices_synced", (ok, manual)))
-
-        threading.Thread(target=worker, daemon=True).start()
-        if not manual:
-            self.root.after(LIVE_PRICES_CHECK_INTERVAL * 1000, self._start_live_prices_sync)
-
-    def _set_refresh_btn_state(self, busy):
-        try:
-            if hasattr(self, "btn_refresh") and self.btn_refresh.winfo_exists():
-                self.btn_refresh.configure(state="disabled" if busy else "normal")
-        except Exception:
-            pass
-
-    def _load_initial_db(self):
-        # icon_matcher загружается лениво только при первом OCR-скане (экономит RAM и время старта)
-        self._icon_matcher_loaded = False
-        self.update_meta = load_update_meta()
-        cache_candidates = [
-            CACHE_PATH,
-            os.path.join(APP_DIR, "values_cache.json"),
-        ] + sorted(glob.glob(os.path.join(APP_DIR, "*_all_tabs.json")))
-
-        loaded = False
-        for cp in cache_candidates:
-            if os.path.isfile(cp) and os.path.getsize(cp) > 2000:
-                try:
-                    with open(cp, "r", encoding="utf-8") as f:
-                        raw = json.load(f)
-                    mtime_ts = os.path.getmtime(cp)
-                    mtime = datetime.fromtimestamp(mtime_ts).strftime("%d.%m.%Y %H:%M")
-                    self.db.load_from_dict(raw, mtime)
-                    self.local_sheet_sig = extract_sheet_sig_from_tabs(raw) or self.update_meta.get("sheet_sig", "")
-
-                    # Если кэш нашли рядом со старым файлом — переносим его в AppData (чтобы при переносе .exe не качать заново)
-                    if os.path.abspath(cp) != os.path.abspath(CACHE_PATH):
-                        try:
-                            os.makedirs(DATA_DIR, exist_ok=True)
-                            with open(CACHE_PATH, "w", encoding="utf-8") as out_f:
-                                json.dump(raw, out_f, ensure_ascii=False, indent=1)
-                        except Exception:
-                            pass
-                    if not self.update_meta.get("last_full_sync"):
-                        self.update_meta["last_full_sync"] = mtime_ts
-                        if self.local_sheet_sig:
-                            self.update_meta["sheet_sig"] = self.local_sheet_sig
-                        save_update_meta(self.update_meta)
-
-                    self._set_status()
-                    loaded = True
-                    break
-                except Exception:
-                    pass
-
-        # Запускаем периодическую тихую автопроверку раз в 3 часа пока окно открыто
-        self.root.after(AUTO_CHECK_INTERVAL * 1000, self._periodic_auto_check)
-
-        if not loaded:
-            # Первый запуск (кэша ещё нет) — качаем полную базу + иконки 1 раз
-            self.start_db_refresh(force=True, auto=False)
-            return
-
-        # Если иконки ещё не скачаны — докачиваем только иконки (без перекачки всех цен)
-        if len(self.icon_matcher.sigs) < 30:
-            self._start_icon_only_sync()
-        else:
-            # Тихая проверка даты при запуске (не чаще раза в 3 часа)
-            since_check = time.time() - float(self.update_meta.get("last_check", 0.0))
-            if since_check >= AUTO_CHECK_INTERVAL:
-                self.root.after(2000, lambda: self.start_db_refresh(force=False, auto=True))
-
-    def _periodic_auto_check(self):
-        self.start_db_refresh(force=False, auto=True)
-        self.root.after(AUTO_CHECK_INTERVAL * 1000, self._periodic_auto_check)
-
-    def _start_icon_only_sync(self):
-        with self._refresh_lock:
-            if self.refresh_busy or self.icon_matcher.syncing:
-                return
-            self.refresh_busy = True
-            self.icon_matcher.syncing = True
-        self._set_refresh_btn_state(True)
-
-        def worker():
-            try:
-                icon_urls = {}
-                url_candidates = [
-                    ICON_URLS_PATH,
-                    os.path.join(APP_DIR, "icon_urls_cache.json"),
-                ] + sorted(glob.glob(os.path.join(APP_DIR, "*_icon_urls.json")))
-                for up in url_candidates:
-                    if os.path.isfile(up):
-                        try:
-                            with open(up, "r", encoding="utf-8") as f:
-                                icon_urls = json.load(f) or {}
-                            if icon_urls:
-                                if os.path.abspath(up) != os.path.abspath(ICON_URLS_PATH):
-                                    try:
-                                        os.makedirs(DATA_DIR, exist_ok=True)
-                                        with open(ICON_URLS_PATH, "w", encoding="utf-8") as out_f:
-                                            json.dump(icon_urls, out_f, ensure_ascii=False, indent=1)
-                                    except Exception:
-                                        pass
-                                break
-                        except Exception:
-                            icon_urls = {}
-                if len(icon_urls) < 30:
-                    _, icon_urls = download_all_tabs(
-                        lambda msg: self.ev_queue.put(("status", msg)),
-                        only_icon_tabs=True,
-                    )
-                cnt = self.icon_matcher.sync_from_urls(icon_urls, lambda msg: self.ev_queue.put(("status", msg)))
-                self.ev_queue.put(("icons_ready", cnt))
-            except Exception:
-                pass
-            finally:
-                with self._refresh_lock:
-                    self.icon_matcher.syncing = False
-                    self.refresh_busy = False
-                self.ev_queue.put(("refresh_done", None))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def start_db_refresh(self, force=False, auto=False):
-        with self._refresh_lock:
-            if self.refresh_busy:
-                return
-            self.refresh_busy = True
-        self._set_refresh_btn_state(True)
-
-        local_sig = self.local_sheet_sig
-        last_full = float(self.update_meta.get("last_full_sync", 0.0))
-
-        def worker():
-            try:
-                cb = None if auto else (lambda msg: self.ev_queue.put(("status", msg)))
-                status, data, icon_urls, remote_sig = smart_sync_tabs(
-                    local_sig=local_sig, last_full_sync=last_full, force=force, progress_cb=cb,
-                )
-                now = time.time()
-                self.update_meta["last_check"] = now
-                if remote_sig:
-                    self.update_meta["sheet_sig"] = remote_sig
-                    self.local_sheet_sig = remote_sig
-
-                if status == "up_to_date":
-                    save_update_meta(self.update_meta)
-                    if not auto:
-                        self.ev_queue.put(("db_up_to_date", None))
-                    # Докачиваем только недостающие иконки (если появились новые на обзорных вкладках)
-                    if icon_urls:
-                        missing_cnt = sum(
-                            1 for k in icon_urls
-                            if re.sub(r"[^a-z0-9_]+", "", k.lower()) not in self.icon_matcher.sigs
-                        )
-                        if missing_cnt > 0:
-                            cnt = self.icon_matcher.sync_from_urls(icon_urls, cb)
-                            self.ev_queue.put(("icons_ready", cnt))
-                else:
-                    self.update_meta["last_full_sync"] = now
-                    save_update_meta(self.update_meta)
-                    if data:
-                        self.ev_queue.put(("db_loaded", (data, auto)))
-                    if icon_urls:
-                        cnt = self.icon_matcher.sync_from_urls(icon_urls, cb)
-                        self.ev_queue.put(("icons_ready", cnt))
-            except Exception:
-                if not auto:
-                    self.ev_queue.put(("status", "Нет сети — работаю на кэше"))
-            finally:
-                with self._refresh_lock:
-                    self.refresh_busy = False
-                self.ev_queue.put(("refresh_done", None))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-
-    # ───────────── Автообновление (GitHub manifest + SHA-256 + резерв Google Диск + самообновление .exe) ─────────────
-    def _refresh_ver_badge(self):
-        if not (hasattr(self, "btn_ver_badge") and self.btn_ver_badge.winfo_exists()):
-            return
-        T = self.T
-        if self.pending_update_ver:
-            self.btn_ver_badge.configure(text=f"⬆ v{self.pending_update_ver}", fg=T["GREEN"])
-        else:
-            self.btn_ver_badge.configure(text=f"v{APP_VERSION}", fg=T["MUTED"])
-
-    def open_update_dialog(self):
-        if self.update_dialog and self.update_dialog.win.winfo_exists():
-            self.update_dialog.win.lift()
-            self.update_dialog.refresh_view()
-            return
-        self.update_dialog = UpdateDialog(self)
-
-    def _open_update_details_from_bar(self):
-        # Ставим обратный отсчёт на паузу, чтобы пользователь спокойно прочитал список изменений
-        if self.update_timer_id:
-            try:
-                self.root.after_cancel(self.update_timer_id)
-            except Exception:
-                pass
-            self.update_timer_id = None
-        self.open_update_dialog()
-
-    def _start_app_update_check(self, manual=False):
-        has_sources = bool(
-            self.update_cfg.get("github_repo")
-            or self.update_cfg.get("manifest_url")
-            or self.effective_update_link
-        )
-        if not has_sources:
-            if manual:
-                self.ev_queue.put(("app_update_manual_result", {
-                    "kind": "error", "source": "источники обновлений не настроены",
-                }))
-            return
-        if (not manual) and (not LAUNCHER_ACTIVE):
-            return
-        if self.update_check_busy:
-            return
-        self.update_check_busy = True
-        cfg = dict(self.update_cfg)
-        bad_vers = list(load_update_meta().get("bad_versions", []))
-
-        def worker():
-            res = None
-            try:
-                res = check_and_stage_update(
-                    cfg, APP_VERSION, LAUNCHER_VERSION,
-                    CORE_PATH, BACKUP_PATH, STAGING_DIR, bad_versions=bad_vers,
-                )
-            except Exception:
-                res = {"kind": "error", "source": "ошибка проверки"}
-            finally:
-                self.update_check_busy = False
-            if res and res.get("kind") in ("core", "exe", "exe_manual"):
-                self.ev_queue.put(("app_update_ready", res))
-            if manual:
-                self.ev_queue.put(("app_update_manual_result", res or {"kind": "error", "source": "нет ответа"}))
-
-        threading.Thread(target=worker, daemon=True).start()
-        if not manual:
-            self.root.after(APP_UPDATE_CHECK_INTERVAL * 1000, self._start_app_update_check)
-
-    def _on_app_update_ready(self, info):
-        if isinstance(info, str):
-            info = {"kind": "core", "version": info, "source": ""}
-        new_ver = str(info.get("version") or "").strip()
-        if not new_ver:
-            return
-        self.pending_update_info = info
-        already_same = (self.pending_update_ver == new_ver)
-        self.pending_update_ver = new_ver
-        self._refresh_ver_badge()
-        if already_same and self.update_dismissed:
-            return
-        self.update_dismissed = False
-        if info.get("kind") == "exe_manual":
-            self.update_msg_var.set(f"Доступен новый .exe v{new_ver} — нажмите «Детали»")
-            if self.active_view != "mini" and not self.update_bar.winfo_ismapped():
-                self.update_bar.pack(side="top", fill="x", padx=10, pady=(0, 7), before=self.body)
-            return
-        self.update_countdown = 5
-        self._show_update_countdown_bar()
-        self._tick_update_countdown()
-
-    def _show_update_countdown_bar(self):
-        if not self.pending_update_ver or self.update_dismissed:
-            return
-        info = self.pending_update_info or {}
-        ver = self.pending_update_ver
-        sec = max(1, self.update_countdown)
-        tag = ".exe " if info.get("kind") == "exe" else ""
-        msg = f"Обновление {tag}v{ver} готово — перезапуск через {sec} сек…"
-        self.update_msg_var.set(msg)
-        if self.active_view == "mini":
-            self.mini_sub.set(msg)
-            return
-        if not self.update_bar.winfo_ismapped():
-            self.update_bar.pack(side="top", fill="x", padx=10, pady=(0, 7), before=self.body)
-
-    def _tick_update_countdown(self):
-        if self.update_dismissed or not self.pending_update_ver:
-            return
-        if self.update_countdown <= 0:
-            # Не прерываем пользователя прямо во время выделения рамки, сканирования или чтения диалога
-            dialog_open = bool(self.update_dialog and self.update_dialog.win.winfo_exists())
-            if self.snip_active or self.ocr_busy or dialog_open:
-                self.update_timer_id = self.root.after(1000, self._tick_update_countdown)
-                return
-            self._restart_now_for_update()
-            return
-        self._show_update_countdown_bar()
-        self.update_countdown -= 1
-        self.update_timer_id = self.root.after(1000, self._tick_update_countdown)
-
-    def _defer_update_restart(self):
-        self.update_dismissed = True
-        if self.update_timer_id:
-            try:
-                self.root.after_cancel(self.update_timer_id)
-            except Exception:
-                pass
-            self.update_timer_id = None
-        self.update_bar.pack_forget()
-        self._set_status(f"v{self.pending_update_ver} применится при следующем запуске")
-
-    def _restart_now_for_update(self):
-        if self.update_timer_id:
-            try:
-                self.root.after_cancel(self.update_timer_id)
-            except Exception:
-                pass
-            self.update_timer_id = None
-        info = self.pending_update_info or {}
-        if info.get("kind") == "exe_manual":
-            if info.get("release_url"):
-                webbrowser.open(info["release_url"])
-            return
-        try:
-            if info.get("kind") == "exe" and info.get("staged_path"):
-                apply_staged_exe_update_and_restart(info["staged_path"])
-            else:
-                restart_current_process()
-        except Exception as err:
-            self._set_status(f"Перезапустите программу вручную ({err})")
-            return
-        try:
-            self.root.destroy()
-        except Exception:
-            pass
-        os._exit(0)
-
-    def _set_status(self, extra=""):
-        s_lbl = self.settings["snip_hotkey"]["label"]
-        c_lbl = self.settings["scan_hotkey"]["label"]
-        ic_cnt = len(self.icon_matcher.sigs)
-        lv_cnt = get_live_override_count()
-        parts = [
-            f"{tr('status_db')}: {len(self.db.items)}",
-            f"{tr('status_icons')}: {ic_cnt}",
-        ]
-        if lv_cnt > 0:
-            parts.append(f"{tr('status_live')}: {lv_cnt}")
-        parts.append(f"{self.ocr_mode_name}")
-        parts.append(f"{tr('status_snip')}: {s_lbl} • {tr('status_scan')}: {c_lbl}")
-        if extra:
-            parts.append(extra)
-        self.status_var.set("  •  ".join(parts))
-
-    # ───────────── Надёжные глобальные горячие клавиши (для ноутбуков, 0% CPU) ─────────────
-    def open_hotkey_dialog(self):
-        HotkeyDialog(
-            self.root, self.T,
-            self.settings["snip_hotkey"], self.settings["scan_hotkey"],
-            self._apply_new_hotkeys,
-        )
-
-    def _apply_new_hotkeys(self, new_snip, new_scan):
-        self.settings["snip_hotkey"] = new_snip
-        self.settings["scan_hotkey"] = new_scan
-        save_settings(self.settings)
-        self.btn_snip.configure(text=tr("snip", hk=new_snip["label"]))
-        self.btn_scan.configure(text=tr("scan", hk=new_scan["label"]))
-        if hasattr(self, "btn_mini_snip"):
-            self.btn_mini_snip.configure(text=f"✂ {new_snip['label']}")
-        self._restart_hotkey_thread()
-        self._set_status(
-            f"Hotkeys saved: {new_snip['label']} / {new_scan['label']}"
-            if CURRENT_LANG == "en"
-            else f"Клавиши сохранены: {new_snip['label']} / {new_scan['label']}"
-        )
-
-    def _restart_hotkey_thread(self):
-        if self._hk_thread_id:
-            try:
-                ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)  # WM_QUIT
-            except Exception:
-                pass
-        self._start_hotkey_thread()
-
-    def _start_hotkey_thread(self):
-        snip_cfg = dict(self.settings["snip_hotkey"])
-        scan_cfg = dict(self.settings["scan_hotkey"])
-        threading.Thread(target=self._global_hotkey_loop, args=(snip_cfg, scan_cfg), daemon=True).start()
-
-    def _global_hotkey_loop(self, snip_cfg, scan_cfg):
-        u32 = ctypes.windll.user32
-        k32 = ctypes.windll.kernel32
-        self._hk_thread_id = k32.GetCurrentThreadId()
-
-        # Регистрируем основные клавиши (Alt+Q / Alt+X или выбранные) + запасные F2/F3 (и с Alt/Shift для ноутбуков)
-        bindings = [
-            (1, snip_cfg["mod"] | MOD_NOREPEAT, snip_cfg["vk"], "SNIP"),
-            (2, scan_cfg["mod"] | MOD_NOREPEAT, scan_cfg["vk"], "SCAN"),
-            (3, MOD_NOREPEAT, 0x72, "SNIP"),                 # F3
-            (4, MOD_ALT | MOD_NOREPEAT, 0x72, "SNIP"),       # Alt+F3
-            (5, MOD_SHIFT | MOD_NOREPEAT, 0x72, "SNIP"),     # Shift+F3
-            (6, MOD_NOREPEAT, 0x71, "SCAN"),                 # F2
-            (7, MOD_ALT | MOD_NOREPEAT, 0x71, "SCAN"),       # Alt+F2
-            (8, MOD_SHIFT | MOD_NOREPEAT, 0x71, "SCAN"),     # Shift+F2
-        ]
-        id_to_action = {}
-        for hid, mod, vk, action in bindings:
-            if u32.RegisterHotKey(None, hid, mod, vk):
-                id_to_action[hid] = action
-
-        msg = MSG()
-        WM_HOTKEY = 0x0312
-        try:
-            while u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                if msg.message == WM_HOTKEY and msg.wParam in id_to_action:
-                    self.ev_queue.put(("hotkey", id_to_action[msg.wParam]))
-        finally:
-            for hid in id_to_action:
-                u32.UnregisterHotKey(None, hid)
-
-    def _toggle_hover(self):
-        if self.hover_enabled.get():
-            self.hover_event.set()
-            self._set_status("Авто-скан ВКЛ")
-        else:
-            self.hover_event.clear()
-            self._set_status("Авто-скан ВЫКЛ (0% нагрузки)")
-
-    def _hover_worker(self):
-        last_pos = get_cursor_pos()
-        still_since = time.time()
-        scanned_pos = None
-        while True:
-            self.hover_event.wait()
-            time.sleep(0.18)
-            if not self.hover_enabled.get() or self.ocr_busy or self.snip_active:
-                continue
-            cx, cy = get_cursor_pos()
-            if abs(cx - last_pos[0]) > HOVER_RADIUS or abs(cy - last_pos[1]) > HOVER_RADIUS:
-                last_pos, still_since = (cx, cy), time.time()
-                continue
-            if scanned_pos and abs(cx - scanned_pos[0]) <= HOVER_RADIUS and abs(cy - scanned_pos[1]) <= HOVER_RADIUS:
-                continue
-            if time.time() - still_since >= HOVER_DELAY:
-                if "roblox" not in get_active_window_title().lower():
-                    scanned_pos = (cx, cy)
-                    continue
-                scanned_pos = (cx, cy)
-                self.trigger_scan("Авто")
-
-    # ───────────── Ленивый RapidOCR + единая обработка OCR (Roblox + Discord) ─────────────
-    def _ensure_rapid_ocr(self):
-        if self.rapid_init_done:
-            return self.rapid_ocr
-        self.rapid_init_done = True
-        if not RAPID_OCR_LIBS:
-            return None
-        try:
-            from rapidocr_onnxruntime import RapidOCR
-            self.rapid_ocr = RapidOCR()
-            self.ocr_mode_name = "Быстрый OCR"
-        except Exception:
-            self.rapid_ocr = None
-            self.ocr_mode_name = "Windows OCR"
-        return self.rapid_ocr
-
-    def install_rapid_ocr(self):
-        if hasattr(self, "btn_fast_ocr"):
-            self.btn_fast_ocr.configure(state="disabled", text="Установка…")
-        self.status_var.set("Устанавливаю быстрый OCR (30–60 сек)…")
-
-        def worker():
-            try:
-                st = subprocess.STARTUPINFO()
-                st.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-                p = subprocess.run(
-                    [sys.executable, "-m", "pip", "install", "rapidocr-onnxruntime", "mss", "pillow"],
-                    capture_output=True, text=True, creationflags=0x08000000, startupinfo=st,
-                )
-                msg = "Быстрый OCR установлен! Перезапустите программу." if p.returncode == 0 else "Не удалось установить — Windows OCR работает без него."
-                self.ev_queue.put(("status", msg))
-            except Exception as err:
-                self.ev_queue.put(("status", f"Ошибка: {err}"))
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _run_rapid_on_pil(self, eng, img):
-        ocr_img, sc = _prep_pil_for_ocr(img)
-        res, _ = eng(ocr_img)
-        lines, stars, waxes_vis = [], None, None
-        for r in (res or []):
-            if not r or len(r) < 2:
-                continue
-            t = r[1].strip()
-            if not t:
-                continue
-            orig_box = [[p[0] / sc, p[1] / sc] for p in r[0]]
-            if _line_has_yellow_pil(img, orig_box):
-                lines.append("__HB__" + t)
-            else:
-                lines.append(t)
-            tl = t.lower()
-            if "potential" in tl and stars is None:
-                stars = count_stars_from_pil(img, orig_box)
-            if "waxes" in tl and waxes_vis is None:
-                waxes_vis = count_waxes_from_pil(img, orig_box)
-        yls, gls = [], []
-        ym = _make_yellow_mask_pil(img)
-        if ym is not None:
-            yres, _ = eng(ym)
-            yls = [r[1].strip() for r in (yres or []) if r and len(r) >= 2 and r[1].strip()]
-        gm = _make_green_mask_pil(img)
-        if gm is not None:
-            gres, _ = eng(gm)
-            gls = [r[1].strip() for r in (gres or []) if r and len(r) >= 2 and r[1].strip()]
-        if yls or gls:
-            lines = _merge_ocr_pass_lines(lines, yls, gls)
-        return lines, stars, detect_icon_color_pil(img), waxes_vis, extract_query_thumbs_pil(img)
-
-    def _ocr_box(self, x, y, w, h, app_rect=None):
-        if w < 25 or h < 25:
-            return [], None, None, None, {}
-        eng = self._ensure_rapid_ocr()
-        if eng is not None:
-            import mss
-            from PIL import Image, ImageDraw
-            with mss.mss() as sct:
-                shot = sct.grab({"left": int(x), "top": int(y), "width": int(w), "height": int(h)})
-                img = Image.frombytes("RGB", shot.size, shot.rgb)
-            mx, my, mw, mh = calc_mask_in_region(x, y, w, h, app_rect)
-            if mw > 0 and mh > 0:
-                ImageDraw.Draw(img).rectangle([mx, my, mx + mw, my + mh], fill=(0, 0, 0))
-            return self._run_rapid_on_pil(eng, img)
-        return run_windows_ocr_screen(x, y, w, h, app_rect)
-
-    def _ocr_clipboard(self):
-        eng = self._ensure_rapid_ocr()
-        if eng is not None:
-            from PIL import Image, ImageGrab
-            img = ImageGrab.grabclipboard()
-            if not isinstance(img, Image.Image):
-                return None, None, None, None, {}
-            return self._run_rapid_on_pil(eng, img.convert("RGB"))
-        return run_windows_ocr_clipboard()
-
-    def _resolve_ocr_result(self, lines, stars, icon_color, waxes_vis, thumbs, source, require_open_card=False):
-        """
-        Универсальный разбор OCR + визуальное сравнение по иконкам:
-          1) Ищет название (официальное или Discord-сленг)
-          2) Если названия нет, но есть статы — угадывает биквип по статам + сверке иконки!
-          3) Если видно общее слово 'Voucher' — сверяет иконку с 6 ваучерами и сразу выбирает нужный!
-          4) Если текста нет (голая иконка из Looking For / инвентаря) — ищет по всей базе иконок!
-        """
-        item = self.db.find_in_ocr_lines(lines)
-        if item:
-            if item["type"] == "beequip":
-                card_open = is_beequip_card_open(lines)
-                if require_open_card and not card_open:
-                    return None, None, False, [], f"Откройте карточку «{item['name']}» со статами или обведите её через Рамку"
-                bq_info = analyze_beequip_ocr(lines, stars, detected_waxes=waxes_vis)
-                return item, bq_info, card_open, [], None
-            return item, None, True, [], None
-
-        # 2. Названия нет, но видны статы (карточка BSSTRADES / Discord) — статы + прямая сверка иконки!
-        bq_info = analyze_beequip_ocr(lines, stars, detected_waxes=waxes_vis)
-        if bq_info["hb_stats"] or bq_info["base_stats"] or bq_info["abilities"]:
-            cands = infer_beequip_candidates_from_stats(self.db, lines, bq_info, icon_color=icon_color)
-            if thumbs and self.icon_matcher.sigs:
-                bq_keys = {k for k, it in self.db.items.items() if it["type"] == "beequip"}
-                vis = self.icon_matcher.match_thumbs(
-                    thumbs, allowed_keys=bq_keys,
-                    region_order=("above_pot", "above_pot_in", "top_center", "top_center_in", "top_left", "top", "full"),
-                    top_k=6,
-                )
-                if vis:
-                    vis_map = {k: sc for sc, k in vis}
-                    if cands:
-                        # Переранжируем кандидатов по статам с учётом реального сходства иконки!
-                        scored = []
-                        for rank_i, cand in enumerate(cands):
-                            vsc = vis_map.get(cand["key"], 65.0)
-                            scored.append((vsc + rank_i * 2.5, cand))
-                        # Если визуальный #1 уверенный (< 38) и его нет в cands, ставим его первым!
-                        if vis[0][0] < 38.0 and vis[0][1] in self.db.items and all(c["key"] != vis[0][1] for c in cands):
-                            scored.append((vis[0][0] - 4.0, self.db.items[vis[0][1]]))
-                        scored.sort(key=lambda x: x[0])
-                        cands = [it for _, it in scored[:5]]
-                    elif vis[0][0] <= 48.0:
-                        cands = [self.db.items[k] for _, k in vis if k in self.db.items][:5]
-            if cands:
-                return cands[0], bq_info, True, cands, None
-
-        # 3. Общее слово 'Voucher' (напр. испанский UI без названия) — сверяем иконку по 6 ваучерам!
-        full_low = " ".join(ln[6:] if ln.startswith("__HB__") else ln for ln in (lines or [])).lower()
-        if re.search(r"\bvoucher\b|ваучер", full_low):
-            vouchers = sorted(
-                [it for it in self.db.items.values() if it["category"] == "Ваучер"],
-                key=lambda x: -(x["low"] or 0),
-            )
-            if vouchers:
-                if thumbs and self.icon_matcher.sigs:
-                    v_keys = {v["key"] for v in vouchers}
-                    vis_v = self.icon_matcher.match_thumbs(thumbs, allowed_keys=v_keys, region_order=("full", "mid", "top"), top_k=6)
-                    if vis_v:
-                        order = [k for _, k in vis_v]
-                        vouchers.sort(key=lambda v: order.index(v["key"]) if v["key"] in order else 99)
-                return vouchers[0], None, True, vouchers, None
-
-        # 4. Голая иконка без текста (Looking For / кубы / стикеры / штампы / ваучеры)!
-        if not require_open_card and thumbs and self.icon_matcher.sigs:
-            vis_all = self.icon_matcher.match_thumbs(thumbs, allowed_keys=None, region_order=("full", "top", "mid"), top_k=5)
-            vis_items = [(sc, self.db.items[k]) for sc, k in vis_all if k in self.db.items]
-            if vis_items and vis_items[0][0] <= 54.0:
-                top_item = vis_items[0][1]
-                cands = [it for _, it in vis_items[:4]]
-                return top_item, None, (top_item["type"] != "beequip"), cands, None
-
-        prev = " | ".join((ln[6:] if ln.startswith("__HB__") else ln) for ln in (lines or [])[:3])[:55] or "текст не найден"
-        if not self.icon_matcher.sigs:
-            return None, None, False, [], f"Предмет не распознан ({prev}) • Нажмите ↻ чтобы скачать иконки"
-        return None, None, False, [], f"Предмет не распознан ({prev})"
-
-    # ── Скан 1: Рамка (скриншот области — Roblox, Discord, браузер) ──
-    def start_snip_scan(self):
-        if self.ocr_busy or self.snip_active:
-            return
-        self.snip_active = True
-        self.root.withdraw()
-        self.root.after(90, lambda: SnipOverlay(self.root, self.T, self._on_snip_done))
-
-    def _on_snip_done(self, rect):
-        self.snip_active = False
-        self.root.deiconify()
-        if not rect:
-            self._set_status("Выделение отменено")
-            return
-        x, y, w, h = rect
-        self.root.after(70, lambda: self._run_exact_region_scan(x, y, w, h, "Рамка"))
-
-    def _run_exact_region_scan(self, x, y, w, h, source):
-        if self.ocr_busy:
-            return
-        self.ocr_busy = True
-        self.status_var.set("Распознаю выделенную область…")
-
-        def worker():
-            try:
-                lines, stars, ic, wv, thumbs = self._ocr_box(x, y, w, h, app_rect=None)
-                item, bq_info, card_open, cands, err_msg = self._resolve_ocr_result(lines, stars, ic, wv, thumbs, source, require_open_card=False)
-                if item:
-                    if cands and item["category"] == "Ваучер":
-                        src = "По иконке (ваучер)"
-                    elif cands and bq_info is None:
-                        src = "По иконке"
-                    elif cands:
-                        src = "Discord (статы + иконка)"
-                    else:
-                        src = source
-                    self.ev_queue.put(("ocr_match", (item, src, bq_info, card_open, cands)))
-                else:
-                    self.ev_queue.put(("status", err_msg))
-            except Exception as err:
-                self.ev_queue.put(("status", f"Ошибка скана: {err}"))
-            finally:
-                self.ocr_busy = False
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    # ── Скан 2: Вставка скриншота из буфера (Ctrl+V) ──
-    def _on_ctrl_v(self, _event=None):
-        if self.root.focus_get() == self.search_entry:
-            try:
-                if self.root.clipboard_get():
-                    return
-            except Exception:
-                pass
-        if self.ocr_busy:
-            return
-        self.ocr_busy = True
-        self.status_var.set("Распознаю картинку из буфера обмена…")
-
-        def worker():
-            try:
-                lines, stars, ic, wv, thumbs = self._ocr_clipboard()
-                if lines is None:
-                    self.ev_queue.put(("status", "В буфере обмена нет картинки"))
-                    return
-                item, bq_info, card_open, cands, err_msg = self._resolve_ocr_result(lines, stars, ic, wv, thumbs, "Буфер", require_open_card=False)
-                if item:
-                    if cands and item["category"] == "Ваучер":
-                        src = "Буфер (ваучер)"
-                    elif cands and bq_info is None:
-                        src = "Буфер (по иконке)"
-                    elif cands:
-                        src = "Буфер (статы + иконка)"
-                    else:
-                        src = "Буфер"
-                    self.ev_queue.put(("ocr_match", (item, src, bq_info, card_open, cands)))
-                else:
-                    self.ev_queue.put(("status", err_msg))
-            except Exception as err:
-                self.ev_queue.put(("status", f"Ошибка буфера: {err}"))
-            finally:
-                self.ocr_busy = False
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    # ── Скан 3: Быстрый скан (кнопка / горячая клавиша / Авто) ──
-    def trigger_scan(self, source="Скан"):
-        if self.ocr_busy or self.snip_active:
-            return
-        self.ocr_busy = True
-        try:
-            app_rect = (
-                self.root.winfo_rootx(), self.root.winfo_rooty(),
-                self.root.winfo_width(), self.root.winfo_height(),
-            )
-        except Exception:
-            app_rect = None
-        cx, cy = get_cursor_pos()
-        if source != "Авто":
-            self.ev_queue.put(("status", "Сканирую…"))
-
-        def worker():
-            try:
-                rblx = find_roblox_rect()
-                vx, vy, vw, vh = get_virtual_screen_rect()
-                regions = []
-                if source == "Кнопка":
-                    if rblx:
-                        rx, ry, rw, rh = rblx
-                        regions.append((rx, ry, min(rw, 470), rh))
-                        regions.append((rx, ry, rw, rh))
-                    else:
-                        regions.append((vx, vy, vw, vh))
-                else:
-                    bw, bh = 540, 480
-                    bx = max(vx, min(cx - bw // 2, vx + vw - bw))
-                    by = max(vy, min(cy - bh // 2, vy + vh - bh))
-                    regions.append((bx, by, min(bw, vw), min(bh, vh)))
-                    if rblx:
-                        rx, ry, rw, rh = rblx
-                        regions.append((rx, ry, min(rw, 470), rh))
-
-                last_err = "Предмет не найден"
-                for rx, ry, rw, rh in regions:
-                    lines, stars, ic, wv, thumbs = self._ocr_box(rx, ry, rw, rh, app_rect)
-                    item, bq_info, card_open, cands, err_msg = self._resolve_ocr_result(
-                        lines, stars, ic, wv, thumbs, source, require_open_card=True
-                    )
-                    if item:
-                        src = ("Выбор ваучера" if (cands and item["category"] == "Ваучер") else ("По статам + иконке" if cands else source))
-                        self.ev_queue.put(("ocr_match", (item, src, bq_info, card_open, cands)))
-                        return
-                    if err_msg:
-                        last_err = err_msg
-
-                if source != "Авто":
-                    self.ev_queue.put(("status", last_err))
-            except Exception as err:
-                if source != "Авто":
-                    self.ev_queue.put(("status", f"Ошибка скана: {err}"))
-            finally:
-                self.ocr_busy = False
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    # ───────────── Лёгкий наблюдатель логов Roblox ─────────────
-    def _init_log_positions(self):
-        if not os.path.isdir(LOG_DIR):
-            return
-        for path in glob.glob(os.path.join(LOG_DIR, "*.log")):
-            try:
-                log_pos[path] = os.path.getsize(path)
-                log_bufs[path] = b""
-            except OSError:
-                pass
-
-    def _log_watcher(self):
-        tracked, last_glob = [], 0.0
-        while True:
-            time.sleep(1.0)
-            if not os.path.isdir(LOG_DIR):
-                continue
-            now = time.time()
-            if now - last_glob >= 6.0:
-                last_glob = now
-                files = glob.glob(os.path.join(LOG_DIR, "*.log"))
-                files.sort(key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0, reverse=True)
-                tracked = files[:2]
-                for p in tracked:
-                    if p not in log_pos:
-                        log_pos[p], log_bufs[p] = 0, b""
-            for path in tracked:
-                try:
-                    size = os.path.getsize(path)
-                except OSError:
-                    continue
-                if size <= log_pos.get(path, 0):
-                    continue
-                try:
-                    with open(path, "rb") as f:
-                        f.seek(log_pos[path])
-                        data = f.read()
-                except OSError:
-                    continue
-                log_pos[path] += len(data)
-                *lines, log_bufs[path] = (log_bufs.get(path, b"") + data).split(b"\n")
-                for line in lines:
-                    self._handle_log_line(path, line.decode("utf-8", "replace"))
-
-    def _handle_log_line(self, path, line):
-        m = LOG_PATTERN.search(line)
-        if not m:
-            return
-        key = (path, m.group(0))
-        now = time.time()
-        if now - log_last_seen.get(key, 0) < DEDUP_SECONDS:
-            return
-        log_last_seen[key] = now
-        sticker, sid, creator_id, creation_id, ts, rid, trades, flag1 = m.groups()
-        ts = int(ts)
-        created = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%d/%m/%Y %H:%M:%S")
-        locked = "true" if LOCK_WINDOW_START <= ts <= LOCK_WINDOW_END else "false"
-        user = get_roblox_user(int(creator_id))
-        self.ev_queue.put(("log_sticker", {
-            "time": datetime.now().strftime("%H:%M:%S"),
-            "sticker": f"{sticker} ({sid})", "sticker_name": sticker,
-            "creator": user["name"], "display": user["display"],
-            "creator_id": creator_id, "acc_created": user["created"],
-            "number": f"#{creation_id}", "created": created,
-            "trades": trades, "duped": flag1.lower(), "locked": locked,
-            "rid": rid, "client": client_label(path),
-        }))
-
-    # ───────────── Обработка событий UI ─────────────
-    def _poll_events(self):
-        try:
-            while True:
-                kind, payload = self.ev_queue.get_nowait()
-                if kind == "status":
-                    self.status_var.set(payload)
-                elif kind == "hotkey":
-                    if payload == "SNIP":
-                        self.start_snip_scan()
-                    elif payload == "SCAN":
-                        self.trigger_scan("Клавиша")
-                elif kind == "db_loaded":
-                    data, is_auto = payload
-                    self.db.load_from_dict(data)
-                    if self.current_item:
-                        fresh = self.db.items.get(self.current_item["key"])
-                        if fresh:
-                            self.show_item(
-                                fresh, source="Обновлено", log_meta=self.current_log_meta,
-                                add_recent=False, preserve_state=True, candidates=self.inferred_candidates,
-                            )
-                    self._set_status("Цены автообновлены!" if is_auto else "Цены обновлены!")
-                elif kind == "db_up_to_date":
-                    self._set_status("Цены уже актуальные (Shift+↻ — перекачать)")
-                elif kind == "icons_ready":
-                    self._set_status(f"Иконки готовы ({payload})")
-                elif kind == "refresh_done":
-                    self._set_refresh_btn_state(False)
-                elif kind == "app_update_ready":
-                    self._on_app_update_ready(payload)
-                elif kind == "app_update_manual_result":
-                    if self.update_dialog and self.update_dialog.win.winfo_exists():
-                        self.update_dialog.on_manual_result(payload)
-                elif kind == "live_prices_synced":
-                    ok, is_manual = payload
-                    if ok and self.current_item:
-                        self.show_item(
-                            self.current_item, source="Live", log_meta=self.current_log_meta,
-                            add_recent=False, preserve_state=True, candidates=self.inferred_candidates,
-                        )
-                    if is_manual:
-                        msg = (
-                            "Live market prices synced!" if (ok and CURRENT_LANG == "en")
-                            else ("Живые цены обновлены!" if ok else ("Live sync failed" if CURRENT_LANG == "en" else "Нет связи с живыми ценами"))
-                        )
-                        self._set_status(msg)
-                    elif ok:
-                        self._set_status()
-                elif kind == "ocr_match":
-                    item, source, bq_info, card_open, cands = payload
-                    self.show_item(item, source=source, bq_info=bq_info, card_open=card_open, candidates=cands)
-                    self._set_status(f"Готово ({source}): {item['name']}")
-                elif kind == "log_sticker":
-                    self._process_log_sticker(payload)
-        except queue.Empty:
-            pass
-        self.root.after(150, self._poll_events)
-
-    def _append_classic_entry(self, meta):
-        self.classic_history.append(meta)
-        tags = ["odd" if len(self.classic_history) % 2 else "even"]
-        if meta["duped"] == "true" or meta["locked"] == "true":
-            tags.append("flagged")
-        iid = self.cl_tree.insert("", 0, values=[meta[k] for k, _, _ in CLASSIC_FIELDS], tags=tags)
-        self.classic_entries[iid] = meta
-        self.cl_tree.yview_moveto(0)
-        self._classic_show_card(meta)
-
-    def _process_log_sticker(self, meta):
-        item = self.db.find_exact_or_fuzzy(meta["sticker_name"], min_score=0.68)
-        meta["price"] = item["price_pretty"] if item else "Нет в прайсе"
-        self._append_classic_entry(meta)
-        if not item:
-            item = {
-                "key": norm_compact(meta["sticker_name"]), "name": meta["sticker_name"],
-                "type": "sticker", "category": "Стикер",
-                "price_raw": "—", "price_disp": "—", "price_pretty": "Нет в прайсе",
-                "low": None, "high": None, "demand": "—", "is_per_sign": False,
-                "subtables": [], "unwaxed_grid": [], "unwaxed_by_pot": {}, "unwaxed_matrix": None,
-                "raw_rows": [], "notes": [], "legend": [],
-            }
-        self.show_item(item, source="Лог Roblox", log_meta=meta)
-        self._set_status(f"Стикер: {meta['sticker']} — {meta['price']}")
-
-    # ───────────── Отображение карточки ─────────────
-    def show_item(self, item, source="Поиск", log_meta=None, bq_info=None, card_open=True, add_recent=True, preserve_state=False, candidates=None):
-        T = self.T
-        self.current_item = item
-        self.current_log_meta = log_meta
-        self.last_ocr_bq_info = bq_info
-        self.inferred_candidates = candidates or []
-        self._show_candidate_bar(self.inferred_candidates)
-
-        self.c_cat.set(f"{tr_cat(item['category']).upper()}  •  {source.upper()}")
-        self.c_name.set(item["name"])
-
-        if item["type"] == "beequip":
-            self.btn_toggle_tbl.configure(state="normal")
-            self.bq_panel.pack(fill="x", padx=10, pady=(0, 8), before=self.recent_frame)
-            if self.table_visible:
-                self.raw_tbl_frame.pack(fill="both", expand=True, padx=10, pady=(0, 6), before=self.recent_frame)
-
-            req_rule = REQUIRED_ABILITY_RULES.get(item["key"])
-            if not preserve_state:
-                if bq_info:
-                    w = bq_info.get("waxes")
-                    wtypes = list(bq_info.get("wax_types") or [])
-                    if w == 0:
-                        self.bq_wax_mode, self.bq_waxes_num = "unwaxed", 0
-                        self.bq_wax_slots = ["", "", "", "", ""]
-                    elif w is not None and 1 <= w <= 4:
-                        self.bq_wax_mode, self.bq_waxes_num = "partial", w
-                        filled = (wtypes + ["hard"] * 5)[:w]
-                        self.bq_wax_slots = filled + [""] * (5 - w)
-                    else:
-                        self.bq_wax_mode, self.bq_waxes_num = "waxed", 5
-                        self.bq_wax_slots = (wtypes + ["hard"] * 5)[:5]
-                    self.bq_pot = bq_info["pot"] if bq_info.get("pot") is not None else 3
-                    si, ri, ci = find_best_cell_for_ocr(item, bq_info)
-                    self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx = si, ri, ci
-                    self.bq_unw_stat_idx = find_best_unwaxed_stat_for_ocr(item, bq_info)
-                    self.req_ab_var.set(check_required_ability(req_rule[0], bq_info["abilities"]) if req_rule else True)
-                else:
-                    self.bq_wax_mode, self.bq_waxes_num = "waxed", 5
-                    self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
-                    self.bq_pot = 3
-                    self.bq_sub_idx = self.bq_row_idx = self.bq_col_idx = self.bq_unw_stat_idx = 0
-                    self.req_ab_var.set(False if req_rule else True)
-
-            if req_rule:
-                self.req_ab_chk.configure(text=req_rule[1])
-                self.req_ab_frame.pack(fill="x", padx=10, pady=(8, 0), before=self.bq_panel.winfo_children()[1])
-            else:
-                self.req_ab_frame.pack_forget()
-
-            self._populate_beequip_controls(item)
-            self._fill_raw_table(item)
-            warn = None if card_open else (
-                "Stats not visible in screenshot — pick them manually below."
-                if CURRENT_LANG == "en"
-                else "На скрине не видны статы — выберите их вручную ниже."
-            )
-            self._recalc_beequip_card(ocr_tags=(bq_info["tags"] if bq_info else None), extra_warn=warn)
-            if add_recent and self.current_eval:
-                state = {
-                    "wax_mode": self.bq_wax_mode, "waxes_num": self.bq_waxes_num,
-                    "wax_slots": list(self.bq_wax_slots),
-                    "pot": self.bq_pot, "sub": self.bq_sub_idx,
-                    "row": self.bq_row_idx, "col": self.bq_col_idx,
-                    "unw_stat": self.bq_unw_stat_idx,
-                    "req_ab": self.req_ab_var.get(),
-                }
-                self._push_recent(item, self.current_eval["price_str"], self.current_eval["label"], state)
-        else:
-            self.bq_panel.pack_forget()
-            self.raw_tbl_frame.pack_forget()
-            self.ev_box.pack_forget()
-            self.table_visible = False
-            self.btn_toggle_tbl.configure(text=tr("btn_tbl_show"), state="disabled")
-
-            # Check Live Market Override (prices_live.json) vs Google Sheet price
-            ov = get_live_override(item["key"])
-            disp_lo, disp_hi = item["low"], item["high"]
-            disp_price = item["price_pretty"]
-            disp_dem = item["demand"]
-            trend_badge = ""
-            live_note = ""
-            if ov and ov.get("low") is not None:
-                disp_lo = float(ov["low"])
-                disp_hi = float(ov.get("high", disp_lo))
-                disp_price = fmt_signs(disp_lo, disp_hi)
-                if ov.get("demand"):
-                    disp_dem = str(ov["demand"])
-                t_dir = str(ov.get("trend") or "").lower()
-                if t_dir == "down":
-                    trend_badge = tr("trend_down")
-                elif t_dir == "up":
-                    trend_badge = tr("trend_up")
-                elif t_dir == "stable":
-                    trend_badge = tr("trend_stable")
-                live_note = str(ov.get("note") or "")
-                self.c_stat_title.set(f"{tr('live_market_title')}  ({tr('sheet_ref')}: {item['price_pretty']})")
-                self.c_stat_title_lbl.pack(fill="x", before=self.c_price_lbl)
-            else:
-                self.c_stat_title_lbl.pack_forget()
-
-            self.c_badges.set(trend_badge)
-            self.turp_box.pack_forget()
-            self.c_price_lbl.configure(font=(FONT, 22, "bold"), fg=T[price_color_key(disp_lo, disp_hi)])
-            self.c_price.set(disp_price)
-            dem_txt, dem_ck = pretty_demand(disp_dem)
-            self.c_demand.set(f"{tr('demand')}: {dem_txt}" if dem_txt != "—" else "")
-            self.c_demand_lbl.configure(fg=T[dem_ck])
-            self.c_demand_lbl.pack(side="right", pady=(9, 0))
-
-            self.current_eval = {
-                "price_str": disp_price,
-                "trade_disp": disp_price,
-                "lo": disp_lo, "hi": disp_hi,
-                "label": item["name"],
-            }
-
-            if log_meta:
-                fl = []
-                if log_meta["duped"] == "true":
-                    fl.append("DUPED!")
-                if log_meta["locked"] == "true":
-                    fl.append("LOCKED!")
-                clean_tag = "Clean sticker" if CURRENT_LANG == "en" else "Чистый стикер"
-                self.c_why.set(f"Creator: {log_meta['creator']} • Trades: {log_meta['trades']}" + (f" • {' '.join(fl)}" if fl else f" • {clean_tag}"))
-                self.c_why_lbl.configure(fg=T["RED"] if fl else T["GREEN"])
-                self.c_extra.set(f"Created: {log_meta['created']} UTC" + (f" • {live_note}" if live_note else ""))
-                self.mini_sub.set(self.c_why.get())
-            else:
-                cat_disp = tr_cat(item["category"])
-                if ov and ov.get("low") is not None:
-                    self.c_why.set(f"{cat_disp} — {tr('live_market_title')}: {disp_price} ({tr('sheet_ref')}: {item['price_pretty']})")
-                else:
-                    self.c_why.set(f"{cat_disp} — {disp_price}")
-                self.c_why_lbl.configure(fg=T["TEXT"])
-                self.c_extra.set(
-                    live_note or (
-                        "Click a sticker in Roblox to inspect creator, trades & Duped/Locked flags."
-                        if CURRENT_LANG == "en"
-                        else "Кликните на стикер в игре, чтобы проверить создателя и флаги Duped / Locked."
-                    )
-                )
-                self.mini_sub.set(f"{cat_disp} • {dem_txt}")
-
-            self.mini_title.set(item["name"])
-            self.mini_price.set(disp_price)
-            if add_recent:
-                self._push_recent(item, disp_price, tr_cat(item["category"]))
-
-    def _populate_beequip_controls(self, item):
-        self._suppress_cb = True
-        subs = item.get("subtables", [])
-        if len(subs) > 1:
-            self.cb_sub["values"] = [s["title"] for s in subs]
-            self.bq_sub_idx = min(self.bq_sub_idx, len(subs) - 1)
-            self.cb_sub.current(self.bq_sub_idx)
-            self.sub_row_frame.pack(fill="x", pady=(0, 4))
-        else:
-            self.sub_row_frame.pack_forget()
-            self.bq_sub_idx = 0
-        self._populate_row_col_combos(item)
-        um = item.get("unwaxed_matrix")
-        if um and um.get("stats"):
-            u_vals = [expand_stat_readable(s) for s in um["stats"]]
-            self.cb_unw["values"] = u_vals
-            self.bq_unw_stat_idx = min(self.bq_unw_stat_idx, len(u_vals) - 1)
-            self.cb_unw.current(self.bq_unw_stat_idx)
-        else:
-            self.cb_unw["values"] = []
-            self.bq_unw_stat_idx = 0
-        self._suppress_cb = False
-
-    def _populate_row_col_combos(self, item):
-        subs = item.get("subtables", [])
-        if not subs:
-            self.row_pick_frame.pack_forget()
-            self.col_pick_frame.pack_forget()
-            return
-        sub = subs[min(self.bq_sub_idx, len(subs) - 1)]
-        r_vals = [expand_stat_readable(r[0]) for r in sub["rows"]]
-        c_vals = [expand_stat_readable(c) for c in sub["cols"]]
-
-        if len(r_vals) > 1:
-            self.cb_row["values"] = r_vals
-            self.bq_row_idx = min(self.bq_row_idx, len(r_vals) - 1)
-            self.cb_row.current(self.bq_row_idx)
-            self.row_pick_frame.pack(fill="x", pady=(0, 4))
-        else:
-            self.bq_row_idx = 0
-            self.row_pick_frame.pack_forget()
-
-        if len(c_vals) > 1:
-            self.cb_col["values"] = c_vals
-            self.bq_col_idx = min(self.bq_col_idx, len(c_vals) - 1)
-            self.cb_col.current(self.bq_col_idx)
-            self.col_pick_frame.pack(fill="x", pady=(0, 0))
-        else:
-            self.bq_col_idx = 0
-            self.col_pick_frame.pack_forget()
-
-    def _sync_wax_mode_from_slots(self):
-        used = sum(1 for s in self.bq_wax_slots if s)
-        self.bq_waxes_num = used
-        if used == 0:
-            self.bq_wax_mode = "unwaxed"
-        elif used >= 5:
-            self.bq_wax_mode = "waxed"
-        else:
-            self.bq_wax_mode = "partial"
-
-    def _refresh_bq_buttons(self):
-        T = self.T
-        for wk, b in self.wax_btns.items():
-            b.configure(bg=T["GOLD"] if wk == self.bq_wax_mode else T["PANEL_ALT"],
-                        fg=T["BG"] if wk == self.bq_wax_mode else T["MUTED"])
-        for p, b in self.pot_btns.items():
-            b.configure(bg=T["PRIMARY"] if p == self.bq_pot else T["PANEL_ALT"],
-                        fg=T["BG"] if p == self.bq_pot else T["MUTED"])
-
-        # Style 5 interactive wax slot buttons by wax type
-        slot_styles = {
-            "": ("·", T["PANEL_ALT"], T["MUTED"]),
-            "caustic": ("🟣 Caustic", T["PURPLE"], T["BG"]),
-            "hard": ("🟠 Hard", "#d97706", T["BG"]),
-            "soft": ("🟡 Soft", T["GOLD"], T["BG"]),
-            "swirled": ("🔵 Swirl", T["PRIMARY"], T["BG"]),
-            "other": ("🟢 Wax", T["GREEN"], T["BG"]),
-        }
-        for i, sb in enumerate(self.wax_slot_btns):
-            wt = self.bq_wax_slots[i] if i < len(self.bq_wax_slots) else ""
-            lbl, bg, fg = slot_styles.get(wt, slot_styles["other"])
-            sb.configure(text=lbl, bg=bg, fg=fg)
-
-        has_unw_stats = bool(self.current_item and self.current_item.get("unwaxed_matrix") and self.current_item["unwaxed_matrix"].get("stats"))
-        if self.bq_wax_mode == "unwaxed":
-            self.stat_pickers_box.pack_forget()
-            if has_unw_stats:
-                self.unw_pick_frame.pack(fill="x", padx=12, pady=(0, 9))
-            else:
-                self.unw_pick_frame.pack_forget()
-        else:
-            self.unw_pick_frame.pack_forget()
-            self.stat_pickers_box.pack(fill="x", padx=12, pady=(0, 9))
-
-    def _set_wax_preset(self, preset):
-        if preset == "unwaxed":
-            self.bq_wax_slots = ["", "", "", "", ""]
-        elif preset == "1caustic":
-            self.bq_wax_slots = ["caustic", "", "", "", ""]
-        else:
-            self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
-        self._sync_wax_mode_from_slots()
-        self._recalc_beequip_card()
-
-    def _cycle_wax_slot(self, idx):
-        order = ["", "caustic", "hard", "soft", "swirled"]
-        cur = self.bq_wax_slots[idx] if idx < len(self.bq_wax_slots) else ""
-        nxt = order[(order.index(cur) + 1) % len(order)] if cur in order else ""
-        self.bq_wax_slots[idx] = nxt
-        self._sync_wax_mode_from_slots()
-        self._recalc_beequip_card()
-
-    def _set_wax_mode(self, mode):
-        self._set_wax_preset("1caustic" if mode == "partial" else mode)
-
-    def copy_current_for_discord(self):
-        if not self.current_item or not self.current_eval:
-            return
-        it = self.current_item
-        ev = self.current_eval
-        if it["type"] == "beequip":
-            used = sum(1 for s in self.bq_wax_slots if s)
-            c_cnt = sum(1 for s in self.bq_wax_slots if s == "caustic")
-            wax_desc = "0/5 Unwaxed" if used == 0 else (f"{used}/5 ({c_cnt} Caustic)" if c_cnt else f"{used}/5 Waxed")
-            line = f"{it['name']} • {self.bq_pot}★ • {wax_desc} • Est: {ev['trade_disp']}"
-            if ev.get("wax_ev"):
-                line += f" ({ev['wax_ev']['rem']} open slots)"
-        else:
-            line = f"{it['name']} • Est: {ev['trade_disp']}"
-        try:
-            self.root.clipboard_clear()
-            self.root.clipboard_append(line)
-            self._set_status(tr("copied"))
-        except Exception:
-            pass
-
-    def _set_pot(self, p):
-        self.bq_pot = p
-        self._recalc_beequip_card()
-
-    def _on_req_ab_toggle(self):
-        self._recalc_beequip_card()
-
-    def _on_sub_select(self, _e=None):
-        self.cb_sub.selection_clear()
-        if self._suppress_cb or not self.current_item:
-            return
-        self.bq_sub_idx = max(0, self.cb_sub.current())
-        self.bq_row_idx = self.bq_col_idx = 0
-        self._suppress_cb = True
-        self._populate_row_col_combos(self.current_item)
-        self._suppress_cb = False
-        self._recalc_beequip_card()
-
-    def _on_stat_combo_change(self, _e=None):
-        self.cb_row.selection_clear()
-        self.cb_col.selection_clear()
-        if self._suppress_cb or not self.current_item:
-            return
-        if self.cb_row["values"]:
-            self.bq_row_idx = max(0, self.cb_row.current())
-        if self.cb_col["values"]:
-            self.bq_col_idx = max(0, self.cb_col.current())
-        self._recalc_beequip_card()
-
-    def _on_unw_stat_change(self, _e=None):
-        self.cb_unw.selection_clear()
-        if self._suppress_cb or not self.current_item:
-            return
-        if self.cb_unw["values"]:
-            self.bq_unw_stat_idx = max(0, self.cb_unw.current())
-        self._recalc_beequip_card()
-
-    def _recalc_beequip_card(self, ocr_tags=None, extra_warn=None):
-        if not self.current_item or self.current_item["type"] != "beequip":
-            return
-        T = self.T
-        self._refresh_bq_buttons()
-        ev = evaluate_beequip(
-            self.current_item, self.bq_wax_mode, self.bq_pot,
-            self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx,
-            waxes_count=self.bq_waxes_num, has_req_ability=self.req_ab_var.get(),
-            unw_stat_idx=self.bq_unw_stat_idx, wax_slots=self.bq_wax_slots,
-        )
-        self.current_eval = ev
-
-        stars = "★" * self.bq_pot + "☆" * (5 - self.bq_pot)
-        wb = "0/5" if self.bq_wax_mode == "unwaxed" else ("5/5" if self.bq_wax_mode == "waxed" else f"{self.bq_waxes_num}/5")
-        c_cnt = sum(1 for s in self.bq_wax_slots if s == "caustic")
-        w_lbl = "Waxes" if CURRENT_LANG == "en" else "Воски"
-        c_sfx = f" ({c_cnt}C)" if c_cnt > 0 else ""
-        self.c_badges.set(f"{stars}  •  {w_lbl} {wb}{c_sfx}")
-
-        self.c_demand_lbl.pack_forget()
-        self.c_demand.set("")
-
-        # Left block: primary value (Stats / Unwaxed)
-        self.c_stat_title.set(ev["stat_title"])
-        self.c_stat_title_lbl.pack(fill="x", before=self.c_price_lbl)
-        self.c_price.set(ev["stat_price_str"])
-        self.c_price_lbl.configure(
-            font=(FONT, 19 if ev["show_turp"] else 22, "bold"),
-            fg=T[ev["stat_color_key"]],
-        )
-
-        # Right block: Turpentine value
-        if ev["show_turp"]:
-            self.c_turp_title.set(ev["turp_title"])
-            self.c_turp_price.set(ev["turp_price_str"])
-            t_fg = T[ev["turp_color_key"]]
-            self.c_turp_title_lbl.configure(fg=T["GREEN"] if ev["turp_better"] else T["MUTED"])
-            self.c_turp_price_lbl.configure(fg=t_fg)
-            self.turp_box.configure(highlightbackground=T["GREEN"] if ev["turp_better"] else T["BORDER"])
-            self.turp_box.pack(side="right", padx=(8, 0), pady=(1, 1))
-        else:
-            self.turp_box.pack_forget()
-
-        # Caustic / Gamble EV callout box
-        wev = ev.get("wax_ev")
-        if wev:
-            self.c_ev_badge.set(wev["badge"])
-            self.c_ev_price.set(wev["ev_str"])
-            self.c_ev_detail.set(wev["detail"])
-            if not self.ev_box.winfo_ismapped():
-                self.ev_box.pack(fill="x", padx=14, pady=(0, 8), before=self.why_box)
-        else:
-            self.ev_box.pack_forget()
-
-        self.c_why.set(ev["why"])
-        self.c_why_lbl.configure(fg=T["TEXT"])
-        extra_lines = [ev["extra"]]
-        if extra_warn:
-            extra_lines.append(extra_warn)
-        elif ocr_tags:
-            extra_lines.append("OCR: " + " • ".join(ocr_tags))
-        if self.settings.get("scan_debug") and self.last_ocr_bq_info:
-            dbg = self.last_ocr_bq_info
-            extra_lines.append(
-                f"[DEBUG] pot={dbg.get('pot')} waxes={dbg.get('waxes')} types={dbg.get('wax_types')} "
-                f"hb={dbg.get('hb_stats')} abs={sorted(dbg.get('abilities') or [])}"
-            )
-        self.c_extra.set("\n".join(extra_lines))
-
-        self.mini_title.set(f"{self.current_item['name']} ({self.bq_pot}★)")
-        self.mini_price.set(ev["mini_price"])
-        self.mini_sub.set(wev["badge"] if wev else ev["why"])
-
-    def _fill_raw_table(self, item):
-        self.raw_tree.delete(*self.raw_tree.get_children())
-        rows = item.get("raw_rows", [])
-        if not rows:
-            return
-        max_c = max(len(r) for r in rows)
-        cids = [f"c{i}" for i in range(max_c)]
-        self.raw_tree["columns"] = cids
-        hdr = rows[0] + [""] * (max_c - len(rows[0]))
-        for i, cid in enumerate(cids):
-            ht = hdr[i] or f"#{i + 1}"
-            self.raw_tree.heading(cid, text=ht, anchor="w")
-            self.raw_tree.column(cid, width=max(62, min(140, len(ht) * 8 + 14)), minwidth=48, anchor="w", stretch=False)
-        for idx, r in enumerate(rows[1:], start=1):
-            self.raw_tree.insert("", "end", values=r + [""] * (max_c - len(r)), tags=("odd" if idx % 2 else "even",))
-
-    # ───────────── Недавние предметы ─────────────
-    def _push_recent(self, item, price_str, info_str, state=None):
-        children = self.recent_tree.get_children()
-        if children:
-            top = self.recent_map.get(children[0])
-            if top and top["item"]["key"] == item["key"]:
-                self.recent_tree.item(children[0], values=(item["name"], price_str, info_str))
-                top["state"] = state
-                return
-        stripe = "odd" if len(children) % 2 else "even"
-        iid = self.recent_tree.insert("", 0, values=(item["name"], price_str, info_str), tags=(stripe,))
-        self.recent_map[iid] = {"item": item, "state": state}
-        if len(children) >= 25:
-            old = children[-1]
-            self.recent_tree.delete(old)
-            self.recent_map.pop(old, None)
-
-    def _on_recent_select(self, _e=None):
-        sel = self.recent_tree.selection()
-        if not sel or sel[0] not in self.recent_map:
-            return
-        rec = self.recent_map[sel[0]]
-        st = rec.get("state")
-        if st and rec["item"]["type"] == "beequip":
-            self.bq_wax_mode = st["wax_mode"]
-            self.bq_waxes_num = st["waxes_num"]
-            if st.get("wax_slots"):
-                self.bq_wax_slots = list(st["wax_slots"])[:5]
-            else:
-                self.bq_wax_slots = ["hard"] * self.bq_waxes_num + [""] * max(0, 5 - self.bq_waxes_num)
-            self.bq_pot = st["pot"]
-            self.bq_sub_idx = st["sub"]
-            self.bq_row_idx = st["row"]
-            self.bq_col_idx = st["col"]
-            self.bq_unw_stat_idx = st.get("unw_stat", 0)
-            self.req_ab_var.set(st["req_ab"])
-            self.show_item(rec["item"], source="Recent", add_recent=False, preserve_state=True)
-        else:
-            self.show_item(rec["item"], source="Recent", add_recent=False)
-
-    def delete_selected_recent(self, _e=None):
-        sel = [i for i in self.recent_tree.selection() if i in self.recent_map]
-        for iid in sel:
-            self.recent_tree.delete(iid)
-            self.recent_map.pop(iid, None)
-        if sel:
-            self._set_status("Удалено из недавних")
-
-    def clear_recent(self):
-        self.recent_tree.delete(*self.recent_tree.get_children())
-        self.recent_map.clear()
-        self._set_status("Список недавних предметов очищен")
-
-    # ───────────── Поиск ─────────────
-    def _on_search_change(self, _e=None):
-        if getattr(self, "_has_placeholder", False):
-            return
-        q = self.search_var.get().strip()
-        if not q:
-            self.suggest_list.place_forget()
-            return
-        matches = self.db.search_list(q, limit=8)
-        self.suggest_items = matches
-        self.suggest_list.delete(0, "end")
-        if not matches:
-            self.suggest_list.place_forget()
-            return
-        for it in matches:
-            self.suggest_list.insert("end", f"{it['name']}  [{it['category']}]  •  {it['price_pretty']}")
-        x = self.search_box.winfo_rootx() - self.root.winfo_rootx()
-        y = self.search_box.winfo_rooty() - self.root.winfo_rooty() + self.search_box.winfo_height() + 2
-        self.suggest_list.place(x=max(10, x - 90), y=y, width=min(440, max(290, self.search_box.winfo_width() + 160)))
-        self.suggest_list.lift()
-
-    def _on_search_enter(self, _e=None):
-        if self.suggest_items:
-            self._pick_suggest(0)
-
-    def _focus_suggest(self, _e=None):
-        if self.suggest_items:
-            self.suggest_list.focus_set()
-            self.suggest_list.selection_set(0)
-
-    def _on_suggest_click(self, _e=None):
-        sel = self.suggest_list.curselection()
-        if sel:
-            self._pick_suggest(sel[0])
-
-    def _pick_suggest(self, idx):
-        item = self.suggest_items[idx]
-        self.suggest_list.place_forget()
-        self._has_placeholder = False
-        self.search_entry.configure(fg=self.T["TEXT"])
-        self.search_var.set(item["name"])
-        if self.active_view != "values":
-            self.switch_view("values")
-        self.show_item(item, source="Поиск")
-
-    # ───────────── Методы Старого окна ─────────────
-    def _classic_show_card(self, e):
-        T = self.T
-        self.cl_title.set(e["sticker"])
-        self.cl_price.set(e.get("price", "—"))
-        for k, var in self.cl_vars.items():
-            var.set(e.get(k, "—"))
-        for fk in ("duped", "locked"):
-            self.cl_lbls[fk].configure(fg=T["RED"] if e.get(fk) == "true" else T["GREEN"])
-
-    def _classic_current(self):
-        sel = self.cl_tree.selection()
-        if sel and sel[0] in self.classic_entries:
-            return self.classic_entries[sel[0]]
-        return self.classic_history[-1] if self.classic_history else None
-
-    def _classic_on_select(self, _e=None):
-        e = self._classic_current()
-        if e:
-            self._classic_show_card(e)
-
-    def _classic_show_menu(self, event):
-        iid = self.cl_tree.identify_row(event.y)
-        if not iid:
-            return
-        if iid not in self.cl_tree.selection():
-            self.cl_tree.selection_set(iid)
-        self.cl_tree.focus(iid)
-        try:
-            self.cl_menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            self.cl_menu.grab_release()
-
-    def classic_copy_row(self):
-        e = self._classic_current()
-        if not e:
-            return
-        txt = "\n".join(f"{lbl}: {e.get(k, '—')}" for k, lbl, _ in CLASSIC_FIELDS)
-        self.root.clipboard_clear()
-        self.root.clipboard_append(txt)
-        self._set_status("Строка скопирована")
-
-    def classic_copy_field(self, key, label):
-        e = self._classic_current()
-        if not e:
-            return
-        self.root.clipboard_clear()
-        self.root.clipboard_append(str(e.get(key, "")))
-        self._set_status(f"Скопирован {label}")
-
-    def classic_open_profile(self):
-        e = self._classic_current()
-        if e and str(e.get("creator_id", "")).isdigit():
-            webbrowser.open(f"https://www.roblox.com/users/{int(e['creator_id'])}/profile")
-
-    def classic_delete_row(self):
-        sel = [i for i in self.cl_tree.selection() if i in self.classic_entries]
-        for iid in sel:
-            e = self.classic_entries.pop(iid)
-            self.classic_history[:] = [h for h in self.classic_history if h is not e]
-            self.cl_tree.delete(iid)
-        if self.classic_history:
-            self._classic_show_card(self.classic_history[-1])
-        else:
-            self.cl_title.set("Ожидание клика по стикеру…")
-            self.cl_price.set("—")
-            for v in self.cl_vars.values():
-                v.set("—")
-
-    def classic_clear(self):
-        self.cl_tree.delete(*self.cl_tree.get_children())
-        self.classic_entries.clear()
-        self.classic_history.clear()
-        self.cl_title.set("Ожидание клика по стикеру…")
-        self.cl_price.set("—")
-        for v in self.cl_vars.values():
-            v.set("—")
-
-    def classic_export_csv(self):
-        if not self.classic_history:
-            self._set_status("История стикеров пуста")
-            return
-        path = filedialog.asksaveasfilename(
-            parent=self.root, defaultextension=".csv",
-            initialfile=f"stickers_{datetime.now().strftime('%Y-%m-%d_%H-%M')}.csv",
-            filetypes=[("CSV файл", "*.csv")],
-        )
-        if not path:
-            return
-        with open(path, "w", newline="", encoding="utf-8-sig") as f:
-            w = csv.writer(f)
-            w.writerow([lbl for _, lbl, _ in CLASSIC_FIELDS])
-            for e in self.classic_history:
-                w.writerow([e.get(k, "") for k, _, _ in CLASSIC_FIELDS])
-        self._set_status(f"Экспортировано: {len(self.classic_history)}")
-
-    # ───────────── Калькулятор трейда ─────────────
-    def add_current_to_trade(self, side):
-        if not self.current_item or not self.current_eval:
-            return
-        ev, it = self.current_eval, self.current_item
-        name = f"{it['name']} ({ev['label']})" if it["type"] == "beequip" else it["name"]
-        lo = ev["lo"] if ev["lo"] is not None else 0.0
-        hi = ev["hi"] if ev["hi"] is not None else lo
-        disp = ev.get("trade_disp") or ev["price_str"]
-        rec = {"name": name, "disp": disp, "low": lo, "high": hi}
-        if side == "give":
-            self.trade_give.append(rec)
-            self.give_tree.insert("", "end", values=(name, disp))
-        else:
-            self.trade_get.append(rec)
-            self.get_tree.insert("", "end", values=(name, disp))
-        self._recalc_trade()
-        self._set_status(f"+ {'Отдаю' if side == 'give' else 'Получаю'}: {name}")
-
-    def remove_trade_item(self, side):
-        tree = self.give_tree if side == "give" else self.get_tree
-        arr = self.trade_give if side == "give" else self.trade_get
-        sel = tree.selection()
-        if not sel:
-            return
-        idx = tree.index(sel[0])
-        tree.delete(sel[0])
-        if 0 <= idx < len(arr):
-            arr.pop(idx)
-        self._recalc_trade()
-
-    def clear_trade(self):
-        self.trade_give.clear()
-        self.trade_get.clear()
-        self.give_tree.delete(*self.give_tree.get_children())
-        self.get_tree.delete(*self.get_tree.get_children())
-        self._recalc_trade()
-
-    def _recalc_trade(self):
-        T = self.T
-        g_lo, g_hi = sum(x["low"] for x in self.trade_give), sum(x["high"] for x in self.trade_give)
-        r_lo, r_hi = sum(x["low"] for x in self.trade_get), sum(x["high"] for x in self.trade_get)
-        self.give_sum_var.set(f"{tr('trade_total')}: {fmt_signs(g_lo, g_hi)}")
-        self.get_sum_var.set(f"{tr('trade_total')}: {fmt_signs(r_lo, r_hi)}")
-        if not self.trade_give and not self.trade_get:
-            self.trade_verdict.set(tr("trade_init"))
-            self.trade_verdict_lbl.configure(fg=T["GOLD"])
-            return
-        g_mid, r_mid = (g_lo + g_hi) / 2, (r_lo + r_hi) / 2
-        diff = r_mid - g_mid
-        pct = (diff / g_mid * 100) if g_mid > 0 else 0
-        if abs(diff) <= max(0.25, g_mid * 0.05):
-            v, c = ("FAIR — Even trade" if CURRENT_LANG == "en" else "FAIR — Ровный трейд"), T["GOLD"]
-        elif diff > 0:
-            v, c = f"WIN (+{fmt_num(diff)} signs / +{pct:.0f}%)", T["GREEN"]
-        else:
-            v, c = f"LOSE ({fmt_num(diff)} signs / {pct:.0f}%)", T["RED"]
-        self.trade_verdict.set(("Verdict: " if CURRENT_LANG == "en" else "Итог: ") + v)
-        self.trade_verdict_lbl.configure(fg=c)
-
-    def _toggle_topmost(self):
-        self.root.attributes("-topmost", self.topmost_var.get())
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -9546,192 +6803,6 @@ def uninstall_full_app(parent=None, silent=False):
     return True
 
 
-# ───────────── Мгновенный нативный Win32 оверлей выделения области (0ms латентность, без конфликта с WebView2) ─────────────
-def run_native_snip_overlay(hint_text="Drag around a card in Roblox or Discord  •  Esc / Right-click to cancel"):
-    """
-    Создаёт полупрозрачное полноэкранное Win32-окно поверх всех мониторов (в текущем потоке).
-    Возвращает (x, y, w, h) в экранных координатах или None при отмене.
-    """
-    u32 = ctypes.windll.user32
-    g32 = ctypes.windll.gdi32
-    k32 = ctypes.windll.kernel32
-
-    WNDPROC = ctypes.WINFUNCTYPE(
-        ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t
-    )
-
-    class WNDCLASSEXW(ctypes.Structure):
-        _fields_ = [
-            ("cbSize", ctypes.c_uint), ("style", ctypes.c_uint), ("lpfnWndProc", WNDPROC),
-            ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int), ("hInstance", ctypes.c_void_p),
-            ("hIcon", ctypes.c_void_p), ("hCursor", ctypes.c_void_p), ("hbrBackground", ctypes.c_void_p),
-            ("lpszMenuName", ctypes.c_wchar_p), ("lpszClassName", ctypes.c_wchar_p), ("hIconSm", ctypes.c_void_p),
-        ]
-
-    class PAINTSTRUCT(ctypes.Structure):
-        _fields_ = [
-            ("hdc", ctypes.c_void_p), ("fErase", ctypes.c_int), ("rcPaint", RECT),
-            ("fRestore", ctypes.c_int), ("fIncUpdate", ctypes.c_int), ("rgbReserved", ctypes.c_byte * 32),
-        ]
-
-    u32.DefWindowProcW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
-    u32.DefWindowProcW.restype = ctypes.c_ssize_t
-    u32.CreateWindowExW.argtypes = [
-        ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint,
-        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
-    ]
-    u32.CreateWindowExW.restype = ctypes.c_void_p
-    u32.RegisterClassExW.argtypes = [ctypes.POINTER(WNDCLASSEXW)]
-    u32.RegisterClassExW.restype = ctypes.c_ushort
-    u32.UnregisterClassW.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p]
-    u32.BeginPaint.argtypes = [ctypes.c_void_p, ctypes.POINTER(PAINTSTRUCT)]
-    u32.BeginPaint.restype = ctypes.c_void_p
-    u32.EndPaint.argtypes = [ctypes.c_void_p, ctypes.POINTER(PAINTSTRUCT)]
-    u32.FillRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(RECT), ctypes.c_void_p]
-    u32.InvalidateRect.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
-    u32.SetLayeredWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_ubyte, ctypes.c_uint]
-    u32.SetCapture.argtypes = [ctypes.c_void_p]
-    u32.DestroyWindow.argtypes = [ctypes.c_void_p]
-    u32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
-    u32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
-    u32.LoadCursorW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-    u32.LoadCursorW.restype = ctypes.c_void_p
-    k32.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
-    k32.GetModuleHandleW.restype = ctypes.c_void_p
-    g32.CreateSolidBrush.argtypes = [ctypes.c_uint]
-    g32.CreateSolidBrush.restype = ctypes.c_void_p
-    g32.CreatePen.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint]
-    g32.CreatePen.restype = ctypes.c_void_p
-    g32.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-    g32.SelectObject.restype = ctypes.c_void_p
-    g32.DeleteObject.argtypes = [ctypes.c_void_p]
-    g32.GetStockObject.argtypes = [ctypes.c_int]
-    g32.GetStockObject.restype = ctypes.c_void_p
-    g32.Rectangle.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
-    g32.SetBkMode.argtypes = [ctypes.c_void_p, ctypes.c_int]
-    g32.SetTextColor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
-    g32.TextOutW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_wchar_p, ctypes.c_int]
-    g32.CreateFontW.argtypes = [
-        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-        ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint,
-        ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_wchar_p,
-    ]
-    g32.CreateFontW.restype = ctypes.c_void_p
-
-    vx, vy, vw, vh = get_virtual_screen_rect()
-    prim_w = u32.GetSystemMetrics(0)
-    hinst = k32.GetModuleHandleW(None)
-    cls_name = f"BSSSnipOverlay_{os.getpid()}_{threading.get_ident()}"
-
-    state = {"down": False, "x0": 0, "y0": 0, "x1": 0, "y1": 0, "result": None}
-    bg_brush = g32.CreateSolidBrush(0x0014100D)  # BGR dark slate
-    fill_brush = g32.CreateSolidBrush(0x00F26558)  # BGR Blurple (#5865f2)
-    pen = g32.CreatePen(0, 3, 0x0042B9F5)  # BGR Gold (#f5b942)
-    font = g32.CreateFontW(-20, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI")
-
-    def _xy(lparam):
-        x = ctypes.c_short(lparam & 0xFFFF).value
-        y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
-        return x, y
-
-    def wnd_proc(hwnd, msg, wparam, lparam):
-        if msg == 0x0201:  # WM_LBUTTONDOWN
-            x, y = _xy(lparam)
-            state["down"] = True
-            state["x0"] = state["x1"] = x
-            state["y0"] = state["y1"] = y
-            u32.SetCapture(hwnd)
-            u32.InvalidateRect(hwnd, None, 1)
-            return 0
-        elif msg == 0x0200 and state["down"]:  # WM_MOUSEMOVE
-            x, y = _xy(lparam)
-            state["x1"], state["y1"] = x, y
-            u32.InvalidateRect(hwnd, None, 1)
-            return 0
-        elif msg == 0x0202 and state["down"]:  # WM_LBUTTONUP
-            x, y = _xy(lparam)
-            state["down"] = False
-            u32.ReleaseCapture()
-            rx1, ry1 = min(state["x0"], x), min(state["y0"], y)
-            rx2, ry2 = max(state["x0"], x), max(state["y0"], y)
-            rw, rh = rx2 - rx1, ry2 - ry1
-            if rw >= 24 and rh >= 24:
-                state["result"] = (vx + rx1, vy + ry1, rw, rh)
-            u32.DestroyWindow(hwnd)
-            return 0
-        elif msg == 0x0204 or (msg == 0x0100 and wparam == 0x1B):  # WM_RBUTTONDOWN / ESC
-            state["result"] = None
-            u32.DestroyWindow(hwnd)
-            return 0
-        elif msg == 0x000F:  # WM_PAINT
-            ps = PAINTSTRUCT()
-            hdc = u32.BeginPaint(hwnd, ctypes.byref(ps))
-            rc = RECT(0, 0, vw, vh)
-            u32.FillRect(hdc, ctypes.byref(rc), bg_brush)
-            old_f = g32.SelectObject(hdc, font)
-            g32.SetBkMode(hdc, 1)  # TRANSPARENT
-            g32.SetTextColor(hdc, 0x0042B9F5)  # Gold
-            hx = max(20, (prim_w // 2) - vx - 280)
-            hy = max(20, 42 - vy)
-            g32.TextOutW(hdc, hx, hy, hint_text, len(hint_text))
-            if state["down"]:
-                rx1, ry1 = min(state["x0"], state["x1"]), min(state["y0"], state["y1"])
-                rx2, ry2 = max(state["x0"], state["x1"]), max(state["y0"], state["y1"])
-                sel_rc = RECT(rx1, ry1, rx2, ry2)
-                u32.FillRect(hdc, ctypes.byref(sel_rc), fill_brush)
-                old_p = g32.SelectObject(hdc, pen)
-                old_b = g32.SelectObject(hdc, g32.GetStockObject(5))  # NULL_BRUSH
-                g32.Rectangle(hdc, rx1, ry1, rx2, ry2)
-                g32.SelectObject(hdc, old_b)
-                g32.SelectObject(hdc, old_p)
-                sz_txt = f"{rx2 - rx1} × {ry2 - ry1}"
-                g32.SetTextColor(hdc, 0x00FFFFFF)
-                g32.TextOutW(hdc, rx1 + 6, max(4, ry1 - 24), sz_txt, len(sz_txt))
-            g32.SelectObject(hdc, old_f)
-            u32.EndPaint(hwnd, ctypes.byref(ps))
-            return 0
-        elif msg == 0x0002:  # WM_DESTROY
-            u32.PostQuitMessage(0)
-            return 0
-        return u32.DefWindowProcW(hwnd, msg, wparam, lparam)
-
-    proc_ref = WNDPROC(wnd_proc)
-    wc = WNDCLASSEXW()
-    wc.cbSize = ctypes.sizeof(WNDCLASSEXW)
-    wc.lpfnWndProc = proc_ref
-    wc.hInstance = hinst
-    wc.hCursor = u32.LoadCursorW(None, ctypes.c_void_p(32515))  # IDC_CROSS
-    wc.hbrBackground = bg_brush
-    wc.lpszClassName = cls_name
-
-    if not u32.RegisterClassExW(ctypes.byref(wc)):
-        g32.DeleteObject(bg_brush); g32.DeleteObject(fill_brush); g32.DeleteObject(pen); g32.DeleteObject(font)
-        return None
-
-    hwnd = u32.CreateWindowExW(
-        0x00080088,  # WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW
-        cls_name, "BSS Snip", 0x80000000,  # WS_POPUP
-        vx, vy, vw, vh, None, None, hinst, None,
-    )
-    try:
-        if hwnd:
-            u32.SetLayeredWindowAttributes(hwnd, 0, 92, 0x2)  # LWA_ALPHA
-            u32.ShowWindow(hwnd, 5)
-            u32.SetForegroundWindow(hwnd)
-            m = MSG()
-            while u32.GetMessageW(ctypes.byref(m), None, 0, 0) > 0:
-                u32.TranslateMessage(ctypes.byref(m))
-                u32.DispatchMessageW(ctypes.byref(m))
-    finally:
-        u32.UnregisterClassW(cls_name, hinst)
-        g32.DeleteObject(bg_brush)
-        g32.DeleteObject(fill_brush)
-        g32.DeleteObject(pen)
-        g32.DeleteObject(font)
-    return state["result"]
-
-
 def _load_icon_url_map():
     out = {}
     candidates = [
@@ -9857,6 +6928,7 @@ class BSSPhoenixCTkApp:
 
         self._img_cache = {}
         self._img_cache_order = deque(maxlen=40)
+        self._failed_icon_urls = set()
         self._logo_img = self._load_logo_ctk(42)
         self._wax_ctk_imgs = {}
         self._wax_preset_img = None
@@ -9879,15 +6951,20 @@ class BSSPhoenixCTkApp:
         self.update_countdown = 0
         self.update_timer_id = None
         self._hk_thread_id = None
+        self._hk_thread = None
 
         self.on_top = True
         self.hover_enabled = False
         self.hover_event = threading.Event()
         self.active_tab = "inspector"
+        self._market_dirty = True
         self.is_mini = False
-        self._normal_geo = "630x750"
+        self._normal_geo = "670x760"
         self.raw_tbl_open = False
         self.settings_win = None
+        self._settings_tabs = None
+        self._settings_tab_map = {}
+        self.modal_hk_var = None
         self._tip_win = None
         self._tip_after = None
         self._tip_hide_after = None
@@ -9929,6 +7006,8 @@ class BSSPhoenixCTkApp:
 
         self.root.bind("<Control-v>", lambda _e: self._on_ctrl_v())
         self.root.bind("<Control-V>", lambda _e: self._on_ctrl_v())
+        self.root.bind("<Button-1>", self._on_root_click, add="+")
+        self.root.bind("<Configure>", self._on_root_configure, add="+")
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
         globals()["BSS_APP_STARTED"] = True
@@ -9965,7 +7044,7 @@ class BSSPhoenixCTkApp:
         self.ctk.set_appearance_mode("dark")
         self.root.title(f"BSS Value Inspector v{APP_VERSION}")
         self.root.geometry(self._normal_geo)
-        self.root.minsize(600, 600)
+        self.root.minsize(640, 600)
         self.root.configure(fg_color=self.P["RAIL"])
         self.root.attributes("-topmost", self.on_top)
         if APP_ICON_ICO and os.path.isfile(APP_ICON_ICO):
@@ -10060,11 +7139,80 @@ class BSSPhoenixCTkApp:
         # 3. Стикеры, кубы, ваучеры и скины ульев
         return self.icon_url_map.get(nk, "")
 
+    def _ctk_scale(self):
+        try:
+            sc = float(self.ctk.ScalingTracker.get_widget_scaling(self.root))
+            return sc if sc > 0.2 else 1.0
+        except Exception:
+            return 1.0
+
+    def _clear_ctk_image(self, widget):
+        """Обходит баг CustomTkinter: configure(image=None) не очищает старую tk-картинку в _label / _image_label."""
+        try:
+            widget.configure(image=None)
+        except Exception:
+            pass
+        for attr, hide_grid in (("_label", False), ("_image_label", True)):
+            sub = getattr(widget, attr, None)
+            if sub is not None:
+                try:
+                    sub.configure(image="")
+                    if hide_grid:
+                        sub.grid_forget()
+                except Exception:
+                    pass
+
+    def _fallback_icon_for_item(self, item):
+        cat = str((item or {}).get("category") or "").lower()
+        if "куб" in cat or "cub" in cat or "мишк" in cat:
+            return "🐻"
+        if "ваучер" in cat or "voucher" in cat or "сервис" in cat:
+            return "🎟"
+        if "уль" in cat or "hive" in cat:
+            return "🏠"
+        if "гриб" in cat or "mushroom" in cat:
+            return "🍄"
+        if "медвед" in cat or "bear" in cat:
+            return "🧸"
+        if "стикер" in cat or "sticker" in cat or "штамп" in cat or "beesmas" in cat:
+            return "🏷"
+        return "🐝"
+
+    def _is_descendant(self, widget, ancestor):
+        w = widget
+        while w is not None:
+            if w == ancestor:
+                return True
+            w = getattr(w, "master", None)
+        return False
+
+    def _on_root_click(self, event):
+        w = getattr(event, "widget", None)
+        try:
+            if self.suggest_frame.winfo_ismapped():
+                if not (self._is_descendant(w, self.suggest_frame) or self._is_descendant(w, self.search_entry)):
+                    self._hide_suggest()
+        except Exception:
+            pass
+        try:
+            if self.trade_suggest_frame.winfo_ismapped():
+                if not (self._is_descendant(w, self.trade_suggest_frame) or self._is_descendant(w, self.trade_search_entry)):
+                    self._hide_trade_suggest()
+        except Exception:
+            pass
+
+    def _on_root_configure(self, event):
+        if getattr(event, "widget", None) is self.root:
+            self._hide_suggest()
+            self._hide_trade_suggest()
+
     def _request_item_icon_async(self, item_key, url):
         if not url:
             return
         if item_key in self._img_cache:
             self._apply_hero_img(self._img_cache[item_key])
+            return
+        if url in self._failed_icon_urls:
             return
 
         if url.startswith("local:"):
@@ -10088,18 +7236,21 @@ class BSSPhoenixCTkApp:
                 from PIL import Image
                 raw = _http_get_bytes(url, APP_VERSION, max_bytes=1024 * 1024, timeout=8)
                 if not raw:
+                    self._failed_icon_urls.add(url)
                     return
-                if item_key in BEEQUIP_ICON_KEYS:
-                    try:
-                        os.makedirs(ICONS_CACHE_DIR, exist_ok=True)
-                        with open(os.path.join(ICONS_CACHE_DIR, f"{item_key}.png"), "wb") as f:
-                            f.write(raw)
-                    except Exception:
-                        pass
                 im = Image.open(io.BytesIO(raw)).convert("RGBA")
+                # Кэшируем все валидные иконки (биквипы, кубы, ваучеры, стикеры), чтобы они больше не протухали (403)
+                try:
+                    os.makedirs(ICONS_CACHE_DIR, exist_ok=True)
+                    safe_k = re.sub(r"[^a-z0-9_]+", "", str(item_key).lower())
+                    if safe_k:
+                        with open(os.path.join(ICONS_CACHE_DIR, f"{safe_k}.png"), "wb") as f:
+                            f.write(raw)
+                except Exception:
+                    pass
                 self.ev_queue.put(("icon_img_ready", (item_key, im)))
             except Exception:
-                pass
+                self._failed_icon_urls.add(url)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -10206,7 +7357,7 @@ class BSSPhoenixCTkApp:
         ws = ctk.CTkFrame(self.main_shell, fg_color=P["BG"], corner_radius=0)
         ws.pack(side="top", fill="both", expand=True)
 
-        self.rail = ctk.CTkFrame(ws, fg_color=P["RAIL"], width=62, corner_radius=0)
+        self.rail = ctk.CTkFrame(ws, fg_color=P["RAIL"], width=72, corner_radius=0)
         self.rail.pack(side="left", fill="y")
         self.rail.pack_propagate(False)
 
@@ -10219,11 +7370,11 @@ class BSSPhoenixCTkApp:
         ]
         for tid, lbl in nav_items:
             b = ctk.CTkButton(
-                self.rail, text=lbl, width=50, height=46, corner_radius=12,
+                self.rail, text=lbl, width=58, height=46, corner_radius=12,
                 fg_color=P["CARD"], hover_color=P["BLURPLE"], text_color=P["TEXT"],
                 font=(FONT, 10, "bold"), command=lambda k=tid: self.switch_tab(k),
             )
-            b.pack(pady=(8, 0))
+            b.pack(padx=7, pady=(8, 0))
             self.rail_btns[tid] = b
 
         # Bottom rail controls
@@ -10285,12 +7436,12 @@ class BSSPhoenixCTkApp:
         wrap = ctk.CTkFrame(self.screen_area, fg_color=P["BG"], corner_radius=0)
         self.views["inspector"] = wrap
 
-        # Command bar (pinned at top — right-side buttons packed FIRST so they never clip)
+        # Command bar (pinned at top — right-side buttons packed FIRST so they never clip at 100%-150% DPI)
         cmd = ctk.CTkFrame(wrap, fg_color=P["BG"], corner_radius=0)
-        cmd.pack(fill="x", padx=12, pady=(10, 6))
+        cmd.pack(fill="x", padx=10, pady=(10, 6))
 
         self.btn_mini = ctk.CTkButton(
-            cmd, text="◱", height=34, width=34, corner_radius=9,
+            cmd, text="◱", height=34, width=32, corner_radius=9,
             fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 13),
             command=lambda: self.toggle_mini_mode(True),
         )
@@ -10301,7 +7452,7 @@ class BSSPhoenixCTkApp:
         )
 
         self.btn_ontop = ctk.CTkButton(
-            cmd, text="📌", height=34, width=34, corner_radius=9,
+            cmd, text="📌", height=34, width=32, corner_radius=9,
             fg_color=P["BLURPLE"] if self.on_top else P["CARD"], hover_color=P["BLURPLE_H"],
             text_color="#fff" if self.on_top else P["MUTED"], font=(FONT, 13),
             command=self._toggle_on_top,
@@ -10317,7 +7468,7 @@ class BSSPhoenixCTkApp:
         )
 
         self.btn_refresh = ctk.CTkButton(
-            cmd, text="↻", height=34, width=34, corner_radius=9,
+            cmd, text="↻", height=34, width=32, corner_radius=9,
             fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 14, "bold"),
             command=self._on_refresh_click,
         )
@@ -10328,30 +7479,30 @@ class BSSPhoenixCTkApp:
         )
 
         self.btn_scan = ctk.CTkButton(
-            cmd, text="⚡ Quick Scan" if en else "⚡ Скан", height=34, width=90 if en else 78, corner_radius=9,
+            cmd, text="⚡ Quick" if en else "⚡ Скан", height=34, width=76 if en else 74, corner_radius=9,
             fg_color=P["GOLD"], hover_color="#e0a62e", text_color="#111214", font=(FONT, 12, "bold"),
             command=lambda: self.trigger_scan("Scan"),
         )
-        self.btn_scan.pack(side="right", padx=(0, 5))
+        self.btn_scan.pack(side="right", padx=(0, 4))
         self._add_tooltip(
             self.btn_scan,
             f"Quickly scan around your mouse cursor ({scan_lbl})" if en else f"Быстро просканировать область вокруг курсора ({scan_lbl})",
         )
 
         self.btn_snip = ctk.CTkButton(
-            cmd, text=f"Scan Area ({snip_lbl})" if en else f"Выделить ({snip_lbl})",
-            height=34, width=128, corner_radius=9,
+            cmd, text=f"Scan ({snip_lbl})" if en else f"Скан ({snip_lbl})",
+            height=34, width=108, corner_radius=9,
             fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], text_color="#fff", font=(FONT, 12, "bold"),
             command=self.start_snip_scan,
         )
-        self.btn_snip.pack(side="right", padx=(0, 5))
+        self.btn_snip.pack(side="right", padx=(0, 4))
         self._add_tooltip(
             self.btn_snip,
             "Drag a box around any item card on screen" if en else "Обвести мышкой любую карточку предмета на экране",
         )
 
         self.search_entry = ctk.CTkEntry(
-            cmd, height=34, corner_radius=9,
+            cmd, height=34, width=110, corner_radius=9,
             fg_color=P["SIDEBAR"], border_color=P["BORDER"], border_width=1,
             text_color=P["TEXT"], placeholder_text_color=P["MUTED"],
             placeholder_text="Search items (Smiley, Cub, Voucher)…" if en else "Поиск предметов (Smiley, Cub, Ваучер)…",
@@ -10389,7 +7540,7 @@ class BSSPhoenixCTkApp:
             text_color=P["TEXT"], font=(FONT, 16, "bold"), anchor="w",
         ).pack(fill="x")
         ctk.CTkLabel(
-            wt, text="Check Beequip, Sticker & Cub values from Roblox or Discord" if en else "Узнай цены биквипов, стикеров и кубов из Roblox или Discord",
+            wt, text="Check Beequip, Sticker, Voucher & Cub values from any screen" if en else "Узнай цены биквипов, стикеров, ваучеров и кубов с любого экрана",
             text_color=P["MUTED"], font=(FONT, 11), anchor="w",
         ).pack(fill="x")
 
@@ -10710,7 +7861,8 @@ class BSSPhoenixCTkApp:
 
         self.mw_scroll = ctk.CTkScrollableFrame(v, fg_color="transparent")
         self.mw_scroll.pack(fill="both", expand=True, padx=8, pady=(0, 8))
-        self._render_market_watch()
+        # Ленивый рендер: 60+ карточек Market Watch строятся только при открытии вкладки Market (0% CPU на старте!)
+        self._market_dirty = True
 
     def _build_log_view(self):
         ctk = self.ctk
@@ -10942,7 +8094,7 @@ class BSSPhoenixCTkApp:
                 f.pack_forget()
         for k, b in self.rail_btns.items():
             b.configure(fg_color=P["BLURPLE"] if k == tab else P["CARD"])
-        if tab == "market":
+        if tab == "market" and getattr(self, "_market_dirty", True):
             self._render_market_watch()
 
     def _toggle_on_top(self):
@@ -10982,7 +8134,7 @@ class BSSPhoenixCTkApp:
             self.main_shell.pack(fill="both", expand=True)
             self.root.resizable(True, True)
             self.root.maxsize(0, 0)
-            self.root.minsize(600, 600)
+            self.root.minsize(640, 600)
             self.root.geometry(self._normal_geo)
             self.root.attributes("-topmost", self.on_top)
 
@@ -11077,9 +8229,10 @@ class BSSPhoenixCTkApp:
                 command=lambda item=it: self._pick_suggest(item),
             )
             b.pack(fill="x", padx=4, pady=1)
-        x = self.search_entry.winfo_rootx() - self.root.winfo_rootx()
-        y = self.search_entry.winfo_rooty() - self.root.winfo_rooty() + self.search_entry.winfo_height() + 4
-        w = max(280, self.search_entry.winfo_width())
+        sc = self._ctk_scale()
+        x = (self.search_entry.winfo_rootx() - self.root.winfo_rootx()) / sc
+        y = (self.search_entry.winfo_rooty() - self.root.winfo_rooty() + self.search_entry.winfo_height() + 4) / sc
+        w = max(280, self.search_entry.winfo_width() / sc)
         self.suggest_frame.configure(width=w)
         self.suggest_frame.place(x=x, y=y)
         self.suggest_frame.lift()
@@ -11121,8 +8274,9 @@ class BSSPhoenixCTkApp:
                 self.hero_outer.pack(fill="x", padx=6, pady=(2, 8))
         self._render_candidates()
 
-        # Item icon
-        self.hero_img_lbl.configure(image=None, text="🐝")
+        # Item icon (полностью сбрасываем прошлую tk-картинку перед загрузкой новой!)
+        self._clear_ctk_image(self.hero_img_lbl)
+        self.hero_img_lbl.configure(text=self._fallback_icon_for_item(item))
         iurl = self._icon_for_key(item["key"])
         if iurl:
             self._request_item_icon_async(item["key"], iurl)
@@ -11161,7 +8315,7 @@ class BSSPhoenixCTkApp:
                 self.req_ab_var.set(self.bq_req_ab)
 
             if req_rule:
-                self.req_ab_chk.configure(text=req_rule[1])
+                self.req_ab_chk.configure(text=req_ability_label(req_rule))
                 if self.req_ab_bar.winfo_manager() != "pack":
                     self.req_ab_bar.pack(fill="x", padx=12, pady=(10, 0), before=self.r_pot)
             else:
@@ -11394,10 +8548,14 @@ class BSSPhoenixCTkApp:
                 wt = "hard" if wt else ""
             lbl, bg, brd, fg = styles[wt]
             wimg = self._wax_ctk_imgs.get(wt) if wt else None
-            wb.configure(
-                text=lbl, image=wimg, compound="left",
-                fg_color=bg, border_color=brd, text_color=fg,
-            )
+            if wimg is None:
+                self._clear_ctk_image(wb)
+                wb.configure(text=lbl, fg_color=bg, border_color=brd, text_color=fg)
+            else:
+                wb.configure(
+                    text=lbl, image=wimg, compound="left",
+                    fg_color=bg, border_color=brd, text_color=fg,
+                )
 
         is_unw = (self.bq_wax_mode == "unwaxed")
         for k, show in [
@@ -11614,11 +8772,13 @@ class BSSPhoenixCTkApp:
     def _item_quick_trade_vals(self, item):
         if item["type"] == "beequip":
             ev = evaluate_beequip(item, "unwaxed", 5, 0, 0, 0)
+            tag = "5★ Unw"
             if ev["lo"] is None:
                 ev = evaluate_beequip(item, "waxed", 5, 0, 0, 0)
+                tag = "5★ Waxed"
             lo = ev["lo"] if ev["lo"] is not None else 0.0
             hi = ev["hi"] if ev["hi"] is not None else lo
-            return f"{item['name']} (5★ Unw)", lo, hi, ev["trade_disp"]
+            return f"{item['name']} ({tag})", lo, hi, ev["trade_disp"]
         ov = get_live_override(item["key"])
         if ov and ov.get("low") is not None:
             lo = float(ov["low"])
@@ -11677,9 +8837,10 @@ class BSSPhoenixCTkApp:
                 fg_color=P["GREEN_BG"], hover_color=P["GREEN"], text_color="#bbf7d0", font=(FONT, 10, "bold"),
                 command=lambda item=it: self._add_item_direct_to_trade(item, "get"),
             ).pack(side="left")
-        x = self.trade_search_entry.winfo_rootx() - self.root.winfo_rootx()
-        y = self.trade_search_entry.winfo_rooty() - self.root.winfo_rooty() + self.trade_search_entry.winfo_height() + 4
-        w = max(360, self.trade_search_entry.winfo_width() + 140)
+        sc = self._ctk_scale()
+        x = (self.trade_search_entry.winfo_rootx() - self.root.winfo_rootx()) / sc
+        y = (self.trade_search_entry.winfo_rooty() - self.root.winfo_rooty() + self.trade_search_entry.winfo_height() + 4) / sc
+        w = max(360, (self.trade_search_entry.winfo_width() / sc) + 140)
         self.trade_suggest_frame.configure(width=w)
         self.trade_suggest_frame.place(x=x, y=y)
         self.trade_suggest_frame.lift()
@@ -11774,6 +8935,7 @@ class BSSPhoenixCTkApp:
         return 0, 0, 0, ""
 
     def _render_market_watch(self):
+        self._market_dirty = False
         for w in self.mw_scroll.winfo_children():
             w.destroy()
         ctk = self.ctk
@@ -11847,32 +9009,35 @@ class BSSPhoenixCTkApp:
         for it, lp, sp, td, note, pstate in rows:
             col = P["RED"] if td == "down" else (P["GREEN"] if td == "up" else P["GOLD"])
             arrow = "▼ " if td == "down" else ("▲ " if td == "up" else "")
-            card = ctk.CTkFrame(self.mw_scroll, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=10)
+            card = tk.Frame(self.mw_scroll, bg=P["CARD"], highlightbackground=P["BORDER"], highlightthickness=1, cursor="hand2")
             card.pack(fill="x", padx=4, pady=3)
+            open_fn = lambda _e=None, item=it, ps=pstate: self._open_market_watch_item(item, ps)
 
             # Right price column packed first so it NEVER gets clipped!
-            right = ctk.CTkFrame(card, fg_color="transparent")
+            right = tk.Frame(card, bg=P["CARD"])
             right.pack(side="right", padx=(6, 12), pady=6)
-            ctk.CTkLabel(right, text=f"{arrow}{lp}", text_color=col, font=(FONT, 12, "bold"), anchor="e").pack(anchor="e")
+            l_pr = tk.Label(right, text=f"{arrow}{lp}", bg=P["CARD"], fg=col, font=(FONT, 10, "bold"), anchor="e", cursor="hand2")
+            l_pr.pack(anchor="e")
+            bind_list = [card, right, l_pr]
             if sp:
                 old_clean = sp.replace(" signs", "").strip()
                 if old_clean != lp.replace(" signs", "").strip():
-                    ctk.CTkLabel(right, text=f"was {old_clean}" if en else f"было {old_clean}", text_color=P["MUTED"], font=(FONT, 10), anchor="e").pack(anchor="e")
+                    l_old = tk.Label(right, text=f"was {old_clean}" if en else f"было {old_clean}", bg=P["CARD"], fg=P["MUTED"], font=(FONT, 8), anchor="e", cursor="hand2")
+                    l_old.pack(anchor="e")
+                    bind_list.append(l_old)
 
-            # Left clickable name + subtext
-            left = ctk.CTkFrame(card, fg_color="transparent")
-            left.pack(side="left", fill="x", expand=True, padx=(10, 4), pady=5)
-            open_fn = lambda _e=None, item=it, ps=pstate: self._open_market_watch_item(item, ps)
-            btn_nm = ctk.CTkButton(
-                left, text=it["name"], anchor="w", height=22, corner_radius=6,
-                fg_color="transparent", hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 12, "bold"),
-                command=open_fn,
-            )
-            btn_nm.pack(fill="x")
+            # Left clickable name + subtext (лёгкие нативные tk.Label — в 8 раз быстрее и 0 лишних Canvas!)
+            left = tk.Frame(card, bg=P["CARD"])
+            left.pack(side="left", fill="x", expand=True, padx=(12, 4), pady=6)
+            l_nm = tk.Label(left, text=it["name"], bg=P["CARD"], fg=P["TEXT"], font=(FONT, 10, "bold"), anchor="w", cursor="hand2")
+            l_nm.pack(fill="x")
+            bind_list.extend([left, l_nm])
             if note:
-                lbl_nt = ctk.CTkLabel(left, text=note, text_color=P["MUTED"], font=(FONT, 10), anchor="w")
-                lbl_nt.pack(fill="x", padx=6)
-                lbl_nt.bind("<Button-1>", open_fn)
+                l_nt = tk.Label(left, text=note, bg=P["CARD"], fg=P["MUTED"], font=(FONT, 8), anchor="w", cursor="hand2")
+                l_nt.pack(fill="x")
+                bind_list.append(l_nt)
+            for bw in bind_list:
+                bw.bind("<Button-1>", open_fn)
 
     def _render_log_table(self):
         self.log_tree.delete(*self.log_tree.get_children())
@@ -11898,14 +9063,16 @@ class BSSPhoenixCTkApp:
     def _export_log_csv(self):
         if not self.classic_history:
             return
-        out = os.path.join(os.path.expanduser("~"), "Desktop", f"bss_stickers_{datetime.now().strftime('%Y%m%d_%H%M')}.csv")
+        desk = _sh_folder_path(0x0010, os.path.join(os.path.expanduser("~"), "Desktop"))
+        out = os.path.join(desk, f"bss_stickers_{datetime.now().strftime('%Y%m%d_%H%M')}.csv")
+        en = (CURRENT_LANG == "en")
         try:
             with open(out, "w", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f)
-                w.writerow([lbl for _, lbl, _ in CLASSIC_FIELDS])
+                w.writerow([lbl_en if en else lbl_ru for _, lbl_en, lbl_ru in CLASSIC_FIELDS])
                 for m in self.classic_history:
                     w.writerow([m.get(k, "") for k, _, _ in CLASSIC_FIELDS])
-            self._set_status("Exported CSV to Desktop!" if CURRENT_LANG == "en" else "CSV сохранён на Рабочий стол!")
+            self._set_status("Exported CSV to Desktop!" if en else "CSV сохранён на Рабочий стол!")
         except Exception:
             pass
 
@@ -11920,6 +9087,11 @@ class BSSPhoenixCTkApp:
         P = self.P
         en = (CURRENT_LANG == "en")
         if self.settings_win and self.settings_win.winfo_exists():
+            try:
+                if self._settings_tabs and initial_tab in self._settings_tab_map:
+                    self._settings_tabs.set(self._settings_tab_map[initial_tab])
+            except Exception:
+                pass
             self.settings_win.lift()
             return
         win = ctk.CTkToplevel(self.root)
@@ -11949,7 +9121,9 @@ class BSSPhoenixCTkApp:
         t_set = tabs.add(t_set_lbl)
         t_upd = tabs.add(t_upd_lbl)
         t_gde = tabs.add(t_gde_lbl)
-        tabs.set({"settings": t_set_lbl, "updates": t_upd_lbl, "guide": t_gde_lbl}.get(initial_tab, t_set_lbl))
+        self._settings_tabs = tabs
+        self._settings_tab_map = {"settings": t_set_lbl, "updates": t_upd_lbl, "guide": t_gde_lbl}
+        tabs.set(self._settings_tab_map.get(initial_tab, t_set_lbl))
 
         # Tab 1: Settings
         g1 = ctk.CTkFrame(t_set, fg_color=P["CARD"], corner_radius=10)
@@ -11982,7 +9156,8 @@ class BSSPhoenixCTkApp:
         hk_r = ctk.CTkFrame(g2, fg_color="transparent")
         hk_r.pack(fill="x", padx=12, pady=(0, 8))
         hk_prefix = "Hotkeys" if en else "Клавиши"
-        ctk.CTkLabel(hk_r, text=f"{hk_prefix}: {self.settings['snip_hotkey']['label']} / {self.settings['scan_hotkey']['label']}", text_color=P["MUTED"], font=(FONT, 11)).pack(side="left")
+        self.modal_hk_var = tk.StringVar(value=f"{hk_prefix}: {self.settings['snip_hotkey']['label']} / {self.settings['scan_hotkey']['label']}")
+        ctk.CTkLabel(hk_r, textvariable=self.modal_hk_var, text_color=P["MUTED"], font=(FONT, 11)).pack(side="left")
         ctk.CTkButton(hk_r, text="Change…" if en else "Изменить…", width=88, height=26, corner_radius=7, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], command=self._open_hotkey_dialog).pack(side="right")
 
         g3 = ctk.CTkFrame(t_set, fg_color=P["CARD"], corner_radius=10)
@@ -12076,11 +9251,22 @@ class BSSPhoenixCTkApp:
         self.settings["scan_hotkey"] = new_scan
         save_settings(self.settings)
         en = (CURRENT_LANG == "en")
-        self.btn_snip.configure(text=f"Scan Area ({new_snip['label']})" if en else f"Выделить ({new_snip['label']})")
+        self.btn_snip.configure(text=f"Scan ({new_snip['label']})" if en else f"Скан ({new_snip['label']})")
         self.btn_mini_snip.configure(text=f"Scan {new_snip['label']}" if en else f"Скан {new_snip['label']}")
+        if self.modal_hk_var is not None:
+            try:
+                hk_prefix = "Hotkeys" if en else "Клавиши"
+                self.modal_hk_var.set(f"{hk_prefix}: {new_snip['label']} / {new_scan['label']}")
+            except Exception:
+                pass
         if self._hk_thread_id:
             try:
                 ctypes.windll.user32.PostThreadMessageW(self._hk_thread_id, 0x0012, 0, 0)
+            except Exception:
+                pass
+        if self._hk_thread and self._hk_thread.is_alive():
+            try:
+                self._hk_thread.join(timeout=0.5)
             except Exception:
                 pass
         self._start_hotkey_thread()
@@ -12434,7 +9620,9 @@ class BSSPhoenixCTkApp:
             u32.UnregisterHotKey(None, 201)
             u32.UnregisterHotKey(None, 202)
 
-        threading.Thread(target=loop, daemon=True).start()
+        t = threading.Thread(target=loop, daemon=True)
+        self._hk_thread = t
+        t.start()
 
     def _hover_worker(self):
         last_pos, still_since, scanned_pos = (0, 0), time.time(), None
@@ -12511,6 +9699,10 @@ class BSSPhoenixCTkApp:
         now = time.time()
         if now - log_last_seen.get(key, 0) < DEDUP_SECONDS:
             return
+        if len(log_last_seen) > 1000:
+            cutoff = now - 60.0
+            for k_old in [k for k, t_old in log_last_seen.items() if t_old < cutoff]:
+                log_last_seen.pop(k_old, None)
         log_last_seen[key] = now
         u = get_roblox_user(cid)
         ts = int(ctime)
@@ -12578,11 +9770,27 @@ class BSSPhoenixCTkApp:
                     self.ev_queue.put(("status", "Value sheet is up to date" if CURRENT_LANG == "en" else "Цены уже актуальные"))
                 patch_update_meta(p)
                 if icon_urls:
+                    updated_urls = False
                     for k, u in icon_urls.items():
                         nk = re.sub(r"[^a-z0-9_]+", "", str(k).lower())
                         if nk and isinstance(u, str) and u.startswith("http"):
-                            self.icon_url_map[nk] = u
-                    self.icon_matcher.sync_from_urls(icon_urls, cb)
+                            if self.icon_url_map.get(nk) != u:
+                                self.icon_url_map[nk] = u
+                                updated_urls = True
+                    if updated_urls:
+                        self._failed_icon_urls.clear()
+                        try:
+                            os.makedirs(DATA_DIR, exist_ok=True)
+                            with open(ICON_URLS_PATH, "w", encoding="utf-8") as f:
+                                json.dump(self.icon_url_map, f, ensure_ascii=False, indent=1)
+                        except Exception:
+                            pass
+                    # Не запускаем 8-поточную закачку 305 иконок при тихом старте (0% фоновой нагрузки)
+                    if not auto:
+                        if not getattr(self, "_icon_matcher_loaded", False):
+                            self._icon_matcher_loaded = True
+                            self.icon_matcher.load()
+                        self.icon_matcher.sync_from_urls(icon_urls, cb)
             except Exception:
                 if not auto:
                     self.ev_queue.put(("status", "Offline — using cache"))
@@ -12599,9 +9807,9 @@ class BSSPhoenixCTkApp:
         cfg = dict(self.update_cfg)
 
         def worker():
-            ok = fetch_and_save_live_market(cfg)
-            if ok or manual:
-                self.ev_queue.put(("live_synced", (ok, manual)))
+            ok, changed = fetch_and_save_live_market(cfg)
+            if (ok and changed) or manual:
+                self.ev_queue.put(("live_synced", (ok, changed, manual)))
 
         threading.Thread(target=worker, daemon=True).start()
         if not manual:
@@ -12779,15 +9987,34 @@ class BSSPhoenixCTkApp:
                         data, auto = payload
                         self.db.load_from_dict(data)
                         self._render_quick_items()
+                        self._market_dirty = True
+                        if self.active_tab == "market":
+                            self._render_market_watch()
                         if self.current_item and self.current_item["key"] in self.db.items:
-                            self.show_item(self.db.items[self.current_item["key"]], source="Updated", log_meta=self.current_log_meta, add_recent=False, preserve_state=True)
+                            self.show_item(
+                                self.db.items[self.current_item["key"]],
+                                source=self.current_source or "Updated",
+                                log_meta=self.current_log_meta,
+                                bq_info=self.last_ocr_bq_info,
+                                add_recent=False, preserve_state=True,
+                                candidates=self.inferred_candidates,
+                            )
                         self._set_status("Values updated!" if not auto else "Values auto-updated")
                     elif kind == "live_synced":
-                        ok, is_manual = payload
-                        if ok:
-                            self._render_market_watch()
+                        ok, changed, is_manual = payload
+                        if ok and changed:
+                            self._market_dirty = True
+                            if self.active_tab == "market":
+                                self._render_market_watch()
                             if self.current_item:
-                                self.show_item(self.current_item, source="Live", log_meta=self.current_log_meta, add_recent=False, preserve_state=True)
+                                self.show_item(
+                                    self.current_item,
+                                    source=self.current_source or "Live",
+                                    log_meta=self.current_log_meta,
+                                    bq_info=self.last_ocr_bq_info,
+                                    add_recent=False, preserve_state=True,
+                                    candidates=self.inferred_candidates,
+                                )
                         if is_manual:
                             self._set_status("Live market synced!" if ok else "Live sync failed")
                         else:
@@ -12822,17 +10049,14 @@ class BSSPhoenixCTkApp:
                 self.root.after(100 if (had_ev or self.ocr_busy) else 300, self._poll_events)
 
 
+class BSSValueInspectorApp(BSSPhoenixCTkApp):
+    """Compatibility alias for v4.x launchers checking class BSSValueInspectorApp."""
+
+
 def run_best_ui():
-    try:
-        import customtkinter as ctk
-        root = ctk.CTk()
-        BSSPhoenixCTkApp(root)
-        root.mainloop()
-        return
-    except Exception:
-        pass
-    root = tk.Tk()
-    BSSValueInspectorApp(root)
+    import customtkinter as ctk
+    root = ctk.CTk()
+    BSSPhoenixCTkApp(root)
     root.mainloop()
 
 
