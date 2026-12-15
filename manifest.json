@@ -1,25 +1,26 @@
 {
   "schema_version": 2,
-  "app_version": "1.10",
+  "app_version": "1.11",
   "launcher_version": "4.1",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-15T17:10:59Z",
+  "released_at": "2026-12-15T20:51:08Z",
   "changelog": [
-    "Clean snip capture without overlay ghosting or white window flash on scan",
-    "Major accuracy upgrade for small collage cards (3x-4x adaptive OCR scaling, dedicated header pass, top-left icon crop, and comma/missing-dot stat recovery like 4.9% Blue Field Capacity)",
-    "Fixed -1 star miscounts caused by bright card borders and added Haste/Ability Pollen rules so Toy Drum, Toy Horn, Whistle, Snow Tiara, and Pink Shades never mix up",
-    "Expanded wax strip scan width and pale Soft Wax detection"
+    "Tight icon matching strictly above Potential line so nameless cards (Paperclip, Toy Drum, Pink Shades, unwaxed cards) detect accurately",
+    "Fixed Potential star counter center sampling and colon/border filtering across 3-star, 4-star, and 5-star cards",
+    "Sharp luminance-gated stat masks recover small percentage numbers like 6+%, 10+%, and 3+%",
+    "Fixed stat line merging so adjacent stats on Pink Shades and Snow Tiara never collide",
+    "Fixed Elf Cap CRAH ranges, Bang Snap and Smiley bomb matching, removed stray table columns, fully localized English dropdown labels, and eliminated the brief white flash after scanning"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "371af81e4af028823ebb1b91117faf8be8733ce08299ccd3c06e8bf22036e17b",
-    "size": 598319,
+    "sha256": "ab37d1aa508372ecfc3e9c1b01f07468fc12a71a7cb5f9c76123cca70acba816",
+    "size": 610798,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "09b787caea1605e5742e150e9397705162117dfab9b8a76da17804dc18903bd6",
-    "size": 21526724,
+    "sha256": "acfed7cdd87a15603a74617b3547b284ee028421a9b065aae79479bbdd876b83",
+    "size": 21530586,
     "url": ""
   }
 }

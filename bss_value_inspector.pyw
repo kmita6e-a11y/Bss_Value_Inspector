@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.10"
+APP_VERSION = "1.11"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -864,9 +864,9 @@ STAT_PATTERNS = [
     (r"gather\s*bubble\s*chance", "gbc"),
     (r"gather\s*flame\s*chance", "gfc"),
     (r"flame\s*pollen", "fp"),
-    (r"white\s*(?:field\s*)?capacity", "wfc"),
-    (r"blue\s*(?:field\s*)?capacity", "bfc"),
-    (r"red\s*(?:field\s*)?capacity", "rfc"),
+    (r"white\s*(?:[fh][il1e]{1,3}ld\s*)?capacity", "wfc"),
+    (r"blue\s*(?:[fh][il1e]{1,3}ld\s*)?capacity", "bfc"),
+    (r"red\s*(?:[fh][il1e]{1,3}ld\s*)?capacity", "rfc"),
     (r"white\s*pollen", "wp"),
     (r"red\s*pollen", "rp"),
     (r"bee\s*gather\s*pollen", "bgp"),
@@ -1102,32 +1102,60 @@ def parse_price_info(raw):
 
 def expand_stat_readable(lbl):
     s = " ".join(str(lbl).split()).strip()
+    is_en = (CURRENT_LANG == "en")
     if not s:
-        return "Базовый"
+        return "Base" if is_en else "Базовый"
     low = s.lower()
-    exact_map = {
-        "value": "Базовая цена",
-        "value:": "Базовая цена",
-        "no scc or focus": "Без SCC и без Focus",
-        "scc+focus": "+Super-Crit Chance [HB] и +Focus",
-        "scc": "+Super-Crit Chance [HB]",
-        "focus": "+Focus (способность)",
-        "no hb": "Без Hive Bonus",
-        "no other hb": "Без доп. Hive Bonus",
-        "no ar no hb": "Без Ability Rate и без Hive Bonus",
-        "ar no hb": "+Ability Rate (без Hive Bonus)",
-        "bar hb": "+Bee Ability Rate [HB]",
-        "bms": "+Bee Movespeed [HB]",
-        "bms+pms": "+Bee и Player Movespeed [HB]",
-        "hah": "+Honey At Hive [HB]",
-        "hft": "+Honey From Tokens [HB]",
-        "hah+hft": "+HAH и +HFT [HB]",
-        "0 cr": "Без Convert Rate",
-        "with cr": "С Convert Rate",
-        "ticket chance": "+Ticket Chance",
-        "0 md hb with hm": "0% Mark Duration [HB] + Honey Mark",
-        "1 md hb with hm": "+1% Mark Duration [HB] + Honey Mark",
-    }
+    if is_en:
+        exact_map = {
+            "value": "Base value",
+            "value:": "Base value",
+            "базовая цена": "Base value",
+            "no scc or focus": "No SCC or Focus",
+            "scc+focus": "+Super-Crit Chance [HB] & +Focus",
+            "scc": "+Super-Crit Chance [HB]",
+            "focus": "+Focus (ability)",
+            "no hb": "No Hive Bonus",
+            "no other hb": "No extra Hive Bonus",
+            "no ar no hb": "No Ability Rate & no Hive Bonus",
+            "ar no hb": "+Ability Rate (no Hive Bonus)",
+            "bar hb": "+Bee Ability Rate [HB]",
+            "bms": "+Bee Movespeed [HB]",
+            "bms+pms": "+Bee & Player Movespeed [HB]",
+            "hah": "+Honey At Hive [HB]",
+            "hft": "+Honey From Tokens [HB]",
+            "hah+hft": "+HAH & +HFT [HB]",
+            "0 cr": "No Convert Rate",
+            "with cr": "With Convert Rate",
+            "ticket chance": "+Ticket Chance",
+            "0 md hb with hm": "0% Mark Duration [HB] + Honey Mark",
+            "1 md hb with hm": "+1% Mark Duration [HB] + Honey Mark",
+        }
+    else:
+        exact_map = {
+            "value": "Базовая цена",
+            "value:": "Базовая цена",
+            "базовая цена": "Базовая цена",
+            "no scc or focus": "Без SCC и без Focus",
+            "scc+focus": "+Super-Crit Chance [HB] и +Focus",
+            "scc": "+Super-Crit Chance [HB]",
+            "focus": "+Focus (способность)",
+            "no hb": "Без Hive Bonus",
+            "no other hb": "Без доп. Hive Bonus",
+            "no ar no hb": "Без Ability Rate и без Hive Bonus",
+            "ar no hb": "+Ability Rate (без Hive Bonus)",
+            "bar hb": "+Bee Ability Rate [HB]",
+            "bms": "+Bee Movespeed [HB]",
+            "bms+pms": "+Bee и Player Movespeed [HB]",
+            "hah": "+Honey At Hive [HB]",
+            "hft": "+Honey From Tokens [HB]",
+            "hah+hft": "+HAH и +HFT [HB]",
+            "0 cr": "Без Convert Rate",
+            "with cr": "С Convert Rate",
+            "ticket chance": "+Ticket Chance",
+            "0 md hb with hm": "0% Mark Duration [HB] + Honey Mark",
+            "1 md hb with hm": "+1% Mark Duration [HB] + Honey Mark",
+        }
     if low in exact_map:
         return exact_map[low]
 
@@ -1490,9 +1518,28 @@ def build_waxed_subtables(grid, tab_name):
 
     subtables, cur_title, cur_cols, cur_rows = [], "Main", [], []
 
+    def _is_junk_col(col_lbl, col_vals):
+        cl = col_lbl.strip().lower()
+        if not cl:
+            return True
+        if cl in ("legend", "notes", "note", "wfc", "white field capacity", "hfic", "bp") and not any(is_price_cell(v) or "pot-dependant" in v.lower() for v in col_vals):
+            return True
+        if "legend" in cl or "ignore it" in cl or "garunteed" in cl or "guaranteed" in cl or len(cl) > 36:
+            return True
+        if not any(is_price_cell(v) or "pot-dependant" in v.lower() for v in col_vals):
+            return True
+        return False
+
     def flush():
         if cur_cols and cur_rows:
-            subtables.append({"title": cur_title, "cols": cur_cols, "rows": cur_rows})
+            keep_idx = [
+                ci for ci, c in enumerate(cur_cols)
+                if not _is_junk_col(c, [vals[ci] if ci < len(vals) else "" for _, vals in cur_rows])
+            ]
+            if keep_idx:
+                f_cols = [cur_cols[ci] for ci in keep_idx]
+                f_rows = [(rl, [vals[ci] if ci < len(vals) else "" for ci in keep_idx]) for rl, vals in cur_rows]
+                subtables.append({"title": cur_title, "cols": f_cols, "rows": f_rows})
 
     for idx, r in enumerate(grid):
         ne_right = [c for c in r[1:] if c.strip()]
@@ -1530,12 +1577,14 @@ def extract_extra_subtables(rows, tab_name):
         for i, r in enumerate(rows):
             for ci, cell in enumerate(r):
                 if cell.strip().lower() == "whistle" and ci >= 3 and i + 1 < len(rows):
-                    cols = [c.strip() for c in r[ci + 1:] if c.strip()]
+                    raw_cols = [c.strip() for c in r[ci + 1:] if c.strip()]
                     nxt = rows[i + 1]
-                    if cols and ci < len(nxt) and "melody" in nxt[ci].lower():
-                        vals = [nxt[ci + 1 + k].strip() if (ci + 1 + k) < len(nxt) else "" for k in range(len(cols))]
-                        extras.append({"title": "Melody (+Melody)", "cols": cols, "rows": [("Melody", vals)]})
-                        return extras
+                    if raw_cols and ci < len(nxt) and "melody" in nxt[ci].lower():
+                        raw_vals = [nxt[ci + 1 + k].strip() if (ci + 1 + k) < len(nxt) else "" for k in range(len(raw_cols))]
+                        paired = [(c, v) for c, v in zip(raw_cols, raw_vals) if is_price_cell(v) or "pot-dependant" in v.lower()]
+                        if paired:
+                            extras.append({"title": "Melody (+Melody)", "cols": [c for c, _ in paired], "rows": [("Melody", [v for _, v in paired])]})
+                            return extras
 
     elif low == "candy ring":
         for i, r in enumerate(rows):
@@ -1548,7 +1597,7 @@ def extract_extra_subtables(rows, tab_name):
                 vals = [nxt[1 + k].strip() if (1 + k) < len(nxt) else "" for k in range(len(cols))]
                 title = "With HFT (+Honey From Tokens)" if r0 == "with hft" else "HPG (Honey Per Goo)"
                 if cols and any(is_price_cell(v) for v in vals):
-                    extras.append({"title": title, "cols": cols, "rows": [("Базовая цена", vals)]})
+                    extras.append({"title": title, "cols": cols, "rows": [("Value", vals)]})
 
     elif low == "smiley sticker":
         # Ветка No HM (0 mbe / 1 mbe × 0/1/2 md HB) и ветка Blue Bomb (0.75-1)
@@ -2269,7 +2318,7 @@ def extract_sig_from_pil(img):
 
 
 def extract_query_thumbs_pil(img):
-    """Извлекает до 4 кандидатных областей иконки из скриншота (full / top / top_in / mid) через PIL."""
+    """Извлекает кандидатные области иконки из скриншота (full / above_pot / top_center / top_left / top / mid)."""
     w, h = img.size
     thumbs = {}
     if w >= 12 and h >= 12:
@@ -2277,6 +2326,16 @@ def extract_query_thumbs_pil(img):
         if s_full:
             thumbs["full"] = s_full
     if w >= 55 and h >= 75:
+        # Верхний центр карточки (bsstrades.com / Discord — строго над строкой Potential)
+        tc_crop = img.crop((int(w * 0.16), int(h * 0.02), int(w * 0.84), int(h * 0.33)))
+        s_tc = extract_sig_from_pil(tc_crop)
+        if s_tc:
+            thumbs["top_center"] = s_tc
+        # Внутренний квадрат иконки (срезает цветную квадратную рамку bsstrades вокруг иконки)
+        tci_crop = img.crop((int(w * 0.25), int(h * 0.05), int(w * 0.75), int(h * 0.31)))
+        s_tci = extract_sig_from_pil(tci_crop)
+        if s_tci:
+            thumbs["top_center_in"] = s_tci
         # Верхний левый квадрат иконки на карточках Roblox (отделён от Level/Color/Limit/Potential справа)
         tl_crop = img.crop((int(w * 0.03), int(h * 0.08), int(w * 0.46), int(h * 0.34)))
         s_tl = extract_sig_from_pil(tl_crop)
@@ -2286,11 +2345,6 @@ def extract_query_thumbs_pil(img):
         s_top = extract_sig_from_pil(top_crop)
         if s_top:
             thumbs["top"] = s_top
-        # Центральная зона иконки внутри карточки (bsstrades.com / Discord — отсекает синюю шапку OFFERING и края)
-        top_in_crop = img.crop((int(w * 0.14), int(h * 0.11), int(w * 0.86), int(h * 0.55)))
-        s_top_in = extract_sig_from_pil(top_in_crop)
-        if s_top_in:
-            thumbs["top_in"] = s_top_in
         mid_crop = img.crop((int(w * 0.04), int(h * 0.18), int(w * 0.96), int(h * 0.82)))
         s_mid = extract_sig_from_pil(mid_crop)
         if s_mid:
@@ -3910,7 +3964,12 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             base_stats["ar"] = float(pm_pine.group(3))
         tags.append(f"Pine {pm_pine.group(0)}")
 
-    # Объединяем перенесённые строки вида "[Hive Bonus] +1% Mark" + "Duration" с сохранением флага жёлтого цвета
+    # Объединяем перенесённые строки вида "[Hive Bonus] +1% Mark" + "Duration" с сохранением флага жёлтого цвета.
+    # ВАЖНО: никогда не приклеиваем следующую строку стата, если текущая строка УЖЕ содержит законченный стат!
+    def _has_complete_stat(txt):
+        tl = txt.lower()
+        return any(re.search(sp, tl) for sp, _ in STAT_PATTERNS)
+
     merged_lines = []
     i = 0
     while i < len(ocr_lines):
@@ -3921,10 +3980,17 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             raw_nxt = ocr_lines[i + 1].strip()
             nxt_yellow = raw_nxt.startswith("__HB__")
             nxt = raw_nxt[6:].strip() if nxt_yellow else raw_nxt
-            if nxt and (
-                (not re.match(r"^[+\[\(0-9]", nxt) and len(nxt) <= 18 and re.search(r"(duration|pollen|power|chance|rate|capacity|amount|energy|lifespan|conversion|attack|mark|link|band)", nxt, re.I))
-                or re.match(r"^\(\s*\d+(?:\.\d+)?\s*[+-]\s*\d+(?:\.\d+)?\s*\)$", nxt)
-            ):
+            is_parens_nxt = bool(nxt and re.match(r"^\(\s*\d+(?:\.\d+)?\s*[+•\-]\s*\d+(?:\.\d+)?\s*\)$", nxt))
+            nxt_words = re.sub(r"\([^)]*\)", "", nxt).split() if nxt else []
+            is_wrap_tail = bool(
+                nxt
+                and not _has_complete_stat(cur)
+                and not (len(nxt_words) >= 2 and _has_complete_stat(nxt))
+                and not re.match(r"^[+\[\(0-9]", nxt)
+                and len(nxt) <= 18
+                and re.search(r"(duration|pollen|power|chance|rate|capacity|amount|energy|lifespan|conversion|attack|mark|link|band)", nxt, re.I)
+            )
+            if is_parens_nxt or is_wrap_tail:
                 merged_lines.append((cur + " " + nxt, cur_yellow or nxt_yellow))
                 i += 2
                 continue
@@ -3950,6 +4016,8 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
 
         # Полные названия статов (как в Roblox и на карточках BSSTRADES / Discord, включая 6+% и 5+% и 4,9%)
         no_p = re.sub(r"\([^)]*\)", "", ll)
+        # Типичная OCR-замена "10" -> "IO" / "I0" / "l0" / "1O" в начале строки на мелких карточках
+        no_p = re.sub(r"^\s*[il1][o0](?=\s*[\.+%,'`\u2022]|\s+[a-z])", "10", no_p)
         num_m = re.search(r"([+-]?\d+(?:[.,]\d+)?)\s*\+?\s*(?:%|x)?", no_p)
         raw_num_s = num_m.group(1) if num_m else ""
         val = float(raw_num_s.replace(",", ".")) if raw_num_s else None
@@ -3970,8 +4038,9 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                 # Mark Duration >= 3% (напр. 10% MD) — всегда базовый стат, а не MD Hive Bonus (0–2%)
                 treat_as_hb = is_hb and not (skey == "md" and val is not None and val >= 3.0 and not line_has_hb)
                 if treat_as_hb:
-                    hb_stats[skey] = val if val is not None else 1.0
-                    tags.append(f"HB +{fmt_num(hb_stats[skey])}% {skey.upper()}")
+                    if val is not None or skey not in hb_stats:
+                        hb_stats[skey] = val if val is not None else 1.0
+                        tags.append(f"HB +{fmt_num(hb_stats[skey])}% {skey.upper()}")
                 elif val is not None and skey in base_stats and skey not in hb_stats and (skey != "md" or val < 3.0):
                     # Страховка для BSSTRADES.COM: если стат встретился дважды (напр. +10% MD и +1% MD),
                     # второй — это жёлтый [Hive Bonus]!
@@ -4043,7 +4112,9 @@ def _match_num_cond(cond_text, actual_val):
         return actual_val >= float(m_plus.group(1)) - 0.05
     m_num = re.search(r"(\d+(?:\.\d+)?)", s)
     if m_num:
-        return abs(actual_val - float(m_num.group(1))) <= 0.15
+        target = float(m_num.group(1))
+        tol = 0.04 if ("." in m_num.group(1)) else 0.15
+        return abs(actual_val - target) <= tol
     return False
 
 
@@ -4117,6 +4188,10 @@ def _score_axis(label, info, item_key=""):
     ]:
         if word in s:
             score += 22 if akey in abs_s else -18
+    # Обычные бомбы (без '+') для Bang Snap и Smiley Sticker (Blue Bomb)
+    for akey, word in [("blue_bomb", "blue bomb"), ("red_bomb", "red bomb"), ("buzz_bomb", "buzz bomb")]:
+        if word in s and (word + "+") not in s:
+            score += 22 if akey in abs_s else -18
 
     if "pollen" in s and "/" in s:
         p_part, ar_part = s.split("/", 1)
@@ -4145,9 +4220,14 @@ def _score_axis(label, info, item_key=""):
     if not matched_stat:
         for pat, skey in [(r"mark\s*duration", "md"), (r"crit\s*power", "crp"), (r"bee\s*attack", "ba"), (r"capacity", "cap")]:
             if re.search(pat, s):
+                matched_stat = True
                 act = gval(skey, force_hb=force_hb)
                 score += (26 if act > 0 else 14) if _match_num_cond(s, act) else -10
                 break
+    # Elf Cap: колонки '3.1-4', '4.1-5.5', '5.6-6.5' в таблице не имеют суффикса 'crah'
+    if not matched_stat and item_key == "elfcap" and re.match(r"^[<>]?\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?$", s):
+        act = gval("crah", force_hb=False)
+        score += (26 if act > 0 else 14) if _match_num_cond(s, act) else -10
     return score
 
 
@@ -4759,24 +4839,29 @@ def _count_stars_in_crop(crop_rgb):
     if in_b:
         blobs.append((b_start, cw))
 
-    # Фильтруем явный мусор (двоеточие ':' шириной 1-2px в самом начале или правую тонкую рамку на всю высоту)
+    # Фильтруем явный мусор (двоеточие ':' в начале перед пробелом — независимо от масштаба!)
     clean_blobs = []
-    for x0, x1 in blobs:
+    for bi, (x0, x1) in enumerate(blobs):
         bw = x1 - x0
         if bw < 2:
             continue
-        # Если в самом левом краю кропа узкое двоеточие перед большим зазором — пропускаем
-        if not clean_blobs and x0 <= 4 and bw <= max(3, int(ch * 0.35)):
+        # Двоеточие ':' перед первой звездой: узкий кластер слева перед заметным зазором
+        if not clean_blobs and bi + 1 < len(blobs):
+            nxt_x0 = blobs[bi + 1][0]
+            if x0 <= max(6, int(ch * 0.45)) and bw <= max(4, int(ch * 0.40)) and (nxt_x0 - x1) >= max(2, int(ch * 0.16)):
+                continue
+        if not clean_blobs and x0 <= 4 and bw <= max(3, int(ch * 0.25)):
             continue
-        # Останавливаемся, если до следующего кластера огромный пустой разрыв (дальше идёт другой UI / рамка)
+        # Останавливаемся, если до следующего кластера большой пустой разрыв (> 0.95 высоты строки — дальше граница карточки!)
         if clean_blobs:
             prev_x0, prev_x1 = clean_blobs[-1]
-            prev_w = max(4, prev_x1 - prev_x0)
+            if (prev_x1 - prev_x0) >= int(ch * 3.0):
+                break
             gap = x0 - prev_x1
-            if gap > max(8, int(max(ch, prev_w) * 1.15)):
+            if gap > max(8, int(ch * 0.95)):
                 break
         clean_blobs.append((x0, x1))
-        if len(clean_blobs) >= 5:
+        if (x1 - x0) >= int(ch * 3.0) or len(clean_blobs) >= 5:
             break
 
     if not clean_blobs:
@@ -4794,7 +4879,7 @@ def _count_stars_in_crop(crop_rgb):
         lx = clean_blobs[0][0]
         rx = clean_blobs[-1][1]
         span = rx - lx
-        # Ограничиваем span сверху, если вдруг правая граница зацепила лишний хвост (> 7.5 высоты строки)
+        # Ограничиваем span сверху, если вдруг правая граница зацепила лишний хвост (> 7.2 высоты строки)
         max_sane_span = int(ch * 7.2)
         if span > max_sane_span:
             rx = lx + max_sane_span
@@ -4812,15 +4897,17 @@ def _count_stars_in_crop(crop_rgb):
     ty = min(all_y0) if all_y0 else 0
     by = (max(all_y1) + 1) if all_y1 else ch
     sh = max(3, by - ty)
-    cy1 = ty + max(1, int(sh * 0.20))
-    cy2 = max(cy1 + 1, by - max(1, int(sh * 0.20)))
+    # Строго центральное ядро звезды (34%..66% X, 36%..66% Y):
+    # у пустой звезды с толстой чёрной обводкой (bsstrades) в самом центре светлая дырка (~10-45),
+    # у заполненной звезды центр сплошной тёмный/золотой (~120-185)!
+    cy1 = ty + int(sh * 0.36)
+    cy2 = max(cy1 + 1, by - int(sh * 0.34))
 
-    # Измеряем заполненность сердцевины каждой из 5 звёзд (учитывает и тёмную заливку на светлом фоне, и золотую на тёмном!)
     scores = []
     for ax, bx in slots:
         sw = max(2, bx - ax)
-        cx1 = ax + max(1, int(sw * 0.20))
-        cx2 = max(cx1 + 1, bx - max(1, int(sw * 0.20)))
+        cx1 = ax + int(sw * 0.34)
+        cx2 = max(cx1 + 1, bx - int(sw * 0.34))
         vals = []
         for x in range(max(0, cx1), min(cw, cx2)):
             for y in range(max(0, cy1), min(ch, cy2)):
@@ -4829,15 +4916,13 @@ def _count_stars_in_crop(crop_rgb):
         if not vals:
             scores.append(0.0)
         else:
-            vals.sort(reverse=True)
-            k = max(1, int(len(vals) * 0.55))
-            scores.append(sum(vals[:k]) / k)
+            scores.append(sum(vals) / len(vals))
 
     max_s = max(scores)
     if max_s < 32.0:
         return 0
-    # Относительный порог: полая звезда имеет низкий core score (~10-30), заполненная ~70-180
-    thr = max(34.0, max_s * 0.54)
+    # Порог по среднему центра: полая звезда ~5-50, заполненная ~105-185
+    thr = max(36.0, max_s * 0.56)
     filled = 0
     for sc in scores:
         if sc >= thr:
@@ -4962,6 +5047,18 @@ def _merge_ocr_pass_lines(pass1_lines, pass2_yellow_lines, pass3_green_lines=Non
     out = list(pass1_lines)
     p1_compacts = [norm_compact(ln[6:] if ln.startswith("__HB__") else ln) for ln in out]
 
+    def _has_digit(s):
+        return bool(re.search(r"\d", s))
+
+    def _better_line(new_raw, old_raw):
+        old_clean = old_raw[6:] if old_raw.startswith("__HB__") else old_raw
+        # Если в цветной маске нашлась цифра (напр. "6+% Bee Ability Pollen"), а в pass1 её нет — всегда берём её!
+        if _has_digit(new_raw) and not _has_digit(old_clean):
+            return True
+        if len(norm_compact(new_raw)) > len(norm_compact(old_clean)) + 2:
+            return True
+        return False
+
     for yln in (pass2_yellow_lines or []):
         raw = yln[6:].strip() if yln.startswith("__HB__") else yln.strip()
         if len(raw) < 2:
@@ -4977,7 +5074,7 @@ def _merge_ocr_pass_lines(pass1_lines, pass2_yellow_lines, pass3_green_lines=Non
                 matched_idx = idx
                 break
         if matched_idx is not None:
-            if len(yc) > len(p1_compacts[matched_idx]) + 2:
+            if _better_line(raw, out[matched_idx]):
                 out[matched_idx] = "__HB__" + raw
                 p1_compacts[matched_idx] = yc
             elif not out[matched_idx].startswith("__HB__"):
@@ -5001,7 +5098,7 @@ def _merge_ocr_pass_lines(pass1_lines, pass2_yellow_lines, pass3_green_lines=Non
                 matched_idx = idx
                 break
         if matched_idx is not None:
-            if (not out[matched_idx].startswith("__HB__")) and len(gc) > len(p1_compacts[matched_idx]) + 2:
+            if (not out[matched_idx].startswith("__HB__")) and _better_line(raw, out[matched_idx]):
                 out[matched_idx] = raw
                 p1_compacts[matched_idx] = gc
         else:
@@ -5409,17 +5506,23 @@ Function CountStarsBox($bmp, $x1, $y1, $x2, $y2) {
     if ($inB) { $blobs.Add(@($bSt, $cw)) }
 
     $clean = New-Object System.Collections.Generic.List[object]
-    foreach ($bl in $blobs) {
+    for ($bi = 0; $bi -lt $blobs.Count; $bi++) {
+        $bl = $blobs[$bi]
         $bw = $bl[1] - $bl[0]
         if ($bw -lt 2) { continue }
-        if ($clean.Count -eq 0 -and $bl[0] -le 3 -and $bw -le [Math]::Max(3, [int]($ch * 0.20))) { continue }
+        # Фильтруем двоеточие ':' перед первой звездой (масштабно-независимо: и на 1x, и на 4x апскейле!)
+        if ($clean.Count -eq 0 -and ($bi + 1) -lt $blobs.Count) {
+            $nxt = $blobs[$bi + 1]
+            if ($bl[0] -le [Math]::Max(6, [int]($ch * 0.45)) -and $bw -le [Math]::Max(4, [int]($ch * 0.40)) -and ($nxt[0] - $bl[1]) -ge [Math]::Max(2, [int]($ch * 0.16))) { continue }
+        }
+        if ($clean.Count -eq 0 -and $bl[0] -le 4 -and $bw -le [Math]::Max(3, [int]($ch * 0.25))) { continue }
         if ($clean.Count -gt 0) {
             $prev = $clean[$clean.Count - 1]
-            $pw = [Math]::Max(4, $prev[1] - $prev[0])
-            if (($bl[0] - $prev[1]) -gt [Math]::Max(8, [int]([Math]::Max($ch, $pw) * 1.15))) { break }
+            if (($prev[1] - $prev[0]) -ge [int]($ch * 3.0)) { break }
+            if (($bl[0] - $prev[1]) -gt [Math]::Max(8, [int]($ch * 0.95))) { break }
         }
         $clean.Add($bl)
-        if ($clean.Count -ge 5) { break }
+        if (($bl[1] - $bl[0]) -ge [int]($ch * 3.0) -or $clean.Count -ge 5) { break }
     }
     if ($clean.Count -eq 0) { return -1 }
 
@@ -5458,17 +5561,19 @@ Function CountStarsBox($bmp, $x1, $y1, $x2, $y2) {
     }
     if ($by -le $ty) { $ty = 0; $by = $ch }
     $sh = [Math]::Max(3, $by - $ty)
-    $cy1 = $ty + [Math]::Max(1, [int]($sh * 0.20))
-    $cy2 = [Math]::Max($cy1 + 1, $by - [Math]::Max(1, [int]($sh * 0.20)))
+    # Строго центральное ядро звезды (34%..66% X, 36%..66% Y), среднее ВСЕХ пикселей ядра:
+    # пустая звезда с толстой обводкой имеет светлую дырку в самом центре (~5-50), заполненная ~105-185!
+    $cy1 = $ty + [int]($sh * 0.36)
+    $cy2 = [Math]::Max($cy1 + 1, $by - [int]($sh * 0.34))
 
     $scores = New-Object double[] 5
     $maxS = 0.0
     for ($si = 0; $si -lt 5; $si++) {
         $ax = $slots[$si][0]; $bx = $slots[$si][1]
         $sw = [Math]::Max(2, $bx - $ax)
-        $cx1 = $ax + [Math]::Max(1, [int]($sw * 0.20))
-        $cx2 = [Math]::Max($cx1 + 1, $bx - [Math]::Max(1, [int]($sw * 0.20)))
-        $vals = New-Object System.Collections.Generic.List[double]
+        $cx1 = $ax + [int]($sw * 0.34)
+        $cx2 = [Math]::Max($cx1 + 1, $bx - [int]($sw * 0.34))
+        $sum = 0.0; $cnt = 0
         for ($ix = [Math]::Max(0, $cx1); $ix -lt [Math]::Min($cw, $cx2); $ix++) {
             for ($iy = [Math]::Max(0, $cy1); $iy -lt [Math]::Min($ch, $cy2); $iy++) {
                 $c = $bmp.GetPixel($x1 + $ix, $y1 + $iy)
@@ -5483,21 +5588,17 @@ Function CountStarsBox($bmp, $x1, $y1, $x2, $y2) {
                     $gd = [Math]::Min($r - $b, $g - $b) * 0.9
                     if ($gd -gt $sc) { $sc = $gd }
                 }
-                $vals.Add($sc)
+                $sum += $sc; $cnt++
             }
         }
-        if ($vals.Count -gt 0) {
-            $vals.Sort(); $vals.Reverse()
-            $k = [Math]::Max(1, [int]($vals.Count * 0.55))
-            $sum = 0.0
-            for ($vi = 0; $vi -lt $k; $vi++) { $sum += $vals[$vi] }
-            $avg = $sum / $k
+        if ($cnt -gt 0) {
+            $avg = $sum / [double]$cnt
             $scores[$si] = $avg
             if ($avg -gt $maxS) { $maxS = $avg }
         }
     }
     if ($maxS -lt 32.0) { return 0 }
-    $thr = [Math]::Max(34.0, $maxS * 0.54)
+    $thr = [Math]::Max(36.0, $maxS * 0.56)
     $filled = 0
     for ($si = 0; $si -lt 5; $si++) {
         if ($scores[$si] -ge $thr) { $filled++ }
@@ -5534,33 +5635,75 @@ Function MakeOcrBitmap($srcBmp) {
     $g.Dispose()
     return @($dst, $scale)
 }
-Function MakeColorMaskBitmap($srcBmp, $mode) {
+Function MakeColorMaskBitmap($srcBmp, $mode, $yTop = 0, $yBot = 0) {
     $sw = $srcBmp.Width; $sh = $srcBmp.Height
     if ($sw -lt 30 -or $sh -lt 20) { return $null }
     $cw = $sw
+    $sy0 = 0
     $ch = $sh
-    if ($mode -eq "header") {
+    $baseMode = if ($mode.EndsWith("_hi")) { $mode.Substring(0, $mode.Length - 3) } else { $mode }
+    $isHi = $mode.EndsWith("_hi")
+    if ($baseMode -eq "header") {
         $ch = [Math]::Min($sh, [Math]::Max(24, [int]($sh * 0.24)))
-    } elseif (($sw * $sh) -gt 650000 -and $sw -ge 850) {
-        $cw = [Math]::Min($sw, [Math]::Max(520, [int]($sw * 0.36)))
+    } else {
+        if (($sw * $sh) -gt 650000 -and $sw -ge 850) {
+            $cw = [Math]::Min($sw, [Math]::Max(520, [int]($sw * 0.36)))
+        }
+        if ($yBot -gt ($yTop + 14) -and $yTop -ge 0 -and $yBot -le $sh) {
+            $sy0 = $yTop
+            $ch = $yBot - $yTop
+        }
     }
-    $work = New-Object System.Drawing.Bitmap($cw, $ch, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $scale = 1
+    $preScale = 1
+    $postScale = 1
+    if ($baseMode -eq "header") {
+        if ($cw -le 280 -and $sh -le 450) { $postScale = 4 }
+        elseif ($cw -le 480 -and $sh -le 780) { $postScale = 3 }
+        elseif ($cw -le 950 -and $sh -le 1150) { $postScale = 2 }
+    } elseif (($cw * $ch) -le 42000) {
+        # Крошечная полоса статов (bsstrades / мелкий коллаж): апскейлим ДО маски для 1:1 чёткости яркости!
+        $preScale = 3
+    } else {
+        # Крупная карточка Roblox/Discord: маска на 1x (мгновенно!), затем апскейл 2x если нужно
+        if ($cw -le 480 -and $sh -le 780) { $postScale = 2 }
+    }
+    $pad = if ($baseMode -eq "header") { 8 } elseif ($preScale -gt 1) { 24 } else { 12 }
+    $nw = $cw * $preScale
+    $nh = $ch * $preScale
+    $fw = $nw + $pad * 2
+    $fh = $nh + $pad * 2
+    $cropBmp = New-Object System.Drawing.Bitmap($cw, $ch, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $gc = [System.Drawing.Graphics]::FromImage($cropBmp)
+    $gc.DrawImage($srcBmp, (New-Object System.Drawing.Rectangle(0, 0, $cw, $ch)), (New-Object System.Drawing.Rectangle(0, $sy0, $cw, $ch)), [System.Drawing.GraphicsUnit]::Pixel)
+    $gc.Dispose()
+
+    $work = New-Object System.Drawing.Bitmap($fw, $fh, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
     $gw = [System.Drawing.Graphics]::FromImage($work)
-    $srcRect = New-Object System.Drawing.Rectangle(0, 0, $cw, $ch)
-    $dstRect = New-Object System.Drawing.Rectangle(0, 0, $cw, $ch)
-    $gw.DrawImage($srcBmp, $dstRect, $srcRect, [System.Drawing.GraphicsUnit]::Pixel)
-    $gw.Dispose()
-    $bd = $work.LockBits($dstRect, [System.Drawing.Imaging.ImageLockMode]::ReadWrite, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
-    $bytes = [Math]::Abs($bd.Stride) * $ch
+    $gw.Clear([System.Drawing.Color]::FromArgb(128, 128, 128))
+    $gw.InterpolationMode = if ($isHi -and $baseMode -eq "green") { [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBilinear } else { [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic }
+    if ($isHi) {
+        $gw.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $ia = New-Object System.Drawing.Imaging.ImageAttributes
+        $ia.SetWrapMode([System.Drawing.Drawing2D.WrapMode]::TileFlipXY)
+        $gw.DrawImage($cropBmp, (New-Object System.Drawing.Rectangle($pad, $pad, $nw, $nh)), 0, 0, $cw, $ch, [System.Drawing.GraphicsUnit]::Pixel, $ia)
+        $ia.Dispose()
+    } else {
+        $gw.DrawImage($cropBmp, $pad, $pad, $nw, $nh)
+    }
+    $gw.Dispose(); $cropBmp.Dispose()
+
+    $fullRect = New-Object System.Drawing.Rectangle(0, 0, $fw, $fh)
+    $bd = $work.LockBits($fullRect, [System.Drawing.Imaging.ImageLockMode]::ReadWrite, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $bytes = [Math]::Abs($bd.Stride) * $fh
     $buf = New-Object byte[] $bytes
     [System.Runtime.InteropServices.Marshal]::Copy($bd.Scan0, $buf, 0, $bytes)
     $stride = [Math]::Abs($bd.Stride)
     $hits = 0
-    if ($mode -eq "header") {
-        # Белые буквы заголовка с тёмной обводкой (Whistle, Toy Drum, Snow Tiara) -> чёрный текст на белом фоне
-        for ($ry = 0; $ry -lt $ch; $ry++) {
+    if ($baseMode -eq "header") {
+        for ($ry = 0; $ry -lt $fh; $ry++) {
             $off = $ry * $stride
-            for ($rx = 0; $rx -lt $cw; $rx++) {
+            for ($rx = 0; $rx -lt $fw; $rx++) {
                 $i = $off + $rx * 3
                 $b = [int]$buf[$i]; $gv = [int]$buf[$i + 1]; $r = [int]$buf[$i + 2]
                 $mx = [Math]::Max($r, [Math]::Max($gv, $b))
@@ -5573,59 +5716,60 @@ Function MakeColorMaskBitmap($srcBmp, $mode) {
                 $buf[$i] = [byte]$v; $buf[$i + 1] = [byte]$v; $buf[$i + 2] = [byte]$v
             }
         }
-        $minHits = 18
-    } elseif ($mode -eq "yellow") {
-        for ($ry = 0; $ry -lt $ch; $ry++) {
+        $minHits = 18 * $preScale * $preScale
+    } elseif ($baseMode -eq "yellow") {
+        $lLo = if ($isHi) { 172.0 } else { 156.0 }
+        $lHi = if ($isHi) { 208.0 } else { 198.0 }
+        $lSpan = $lHi - $lLo
+        for ($ry = 0; $ry -lt $fh; $ry++) {
             $off = $ry * $stride
-            for ($rx = 0; $rx -lt $cw; $rx++) {
+            for ($rx = 0; $rx -lt $fw; $rx++) {
                 $i = $off + $rx * 3
                 $b = [int]$buf[$i]; $gv = [int]$buf[$i + 1]; $r = [int]$buf[$i + 2]
                 $v = 255
-                if ($r -gt 132 -and $gv -gt 105 -and $r -ge ($gv - 28)) {
-                    $ys = [Math]::Min($r - $b, $gv - $b)
-                    if ($ys -ge 20) {
-                        $v = [Math]::Max(0, 255 - [int](($ys - 16) * 4.4))
-                        if ($ys -ge 28) { $hits++ }
+                if (($r - $b) -ge 22 -and ($gv - $b) -ge 16 -and $r -ge ($gv - 25)) {
+                    $lum = 0.299 * $r + 0.587 * $gv + 0.114 * $b
+                    if ($lum -ge $lLo) {
+                        if ($lum -ge $lHi) { $v = 0; $hits++ }
+                        else { $v = [int](255.0 * (1.0 - ($lum - $lLo) / $lSpan)); if ($v -lt 160) { $hits++ } }
                     }
                 }
                 $buf[$i] = [byte]$v; $buf[$i + 1] = [byte]$v; $buf[$i + 2] = [byte]$v
             }
         }
-        $minHits = 14
+        $minHits = 14 * $preScale * $preScale
     } else {
-        for ($ry = 0; $ry -lt $ch; $ry++) {
+        $lLo = if ($isHi) { 164.0 } else { 156.0 }
+        $lHi = if ($isHi) { 202.0 } else { 198.0 }
+        $lSpan = $lHi - $lLo
+        for ($ry = 0; $ry -lt $fh; $ry++) {
             $off = $ry * $stride
-            for ($rx = 0; $rx -lt $cw; $rx++) {
+            for ($rx = 0; $rx -lt $fw; $rx++) {
                 $i = $off + $rx * 3
                 $b = [int]$buf[$i]; $gv = [int]$buf[$i + 1]; $r = [int]$buf[$i + 2]
                 $v = 255
-                if ($gv -gt 108) {
-                    $gs = [Math]::Min($gv - $r, $gv - $b)
-                    if ($gs -ge 15) {
-                        $v = [Math]::Max(0, 255 - [int](($gs - 11) * 5.2))
-                        if ($gs -ge 22) { $hits++ }
+                if (($gv - $r) -ge 10 -and ($gv - $b) -ge 10) {
+                    $lum = 0.299 * $r + 0.587 * $gv + 0.114 * $b
+                    if ($lum -ge $lLo) {
+                        if ($lum -ge $lHi) { $v = 0; $hits++ }
+                        else { $v = [int](255.0 * (1.0 - ($lum - $lLo) / $lSpan)); if ($v -lt 160) { $hits++ } }
                     }
                 }
                 $buf[$i] = [byte]$v; $buf[$i + 1] = [byte]$v; $buf[$i + 2] = [byte]$v
             }
         }
-        $minHits = 20
+        $minHits = 16 * $preScale * $preScale
     }
     [System.Runtime.InteropServices.Marshal]::Copy($buf, 0, $bd.Scan0, $bytes)
     $work.UnlockBits($bd)
     if ($hits -lt $minHits) { $work.Dispose(); return $null }
-    $scale = 1
-    if ($cw -le 260 -and $ch -le 420) { $scale = 4 }
-    elseif ($cw -le 460 -and $ch -le 760) { $scale = 3 }
-    elseif ($cw -le 950 -and $ch -le 1150) { $scale = 2 }
-    if ($scale -eq 1) { return $work }
-    $nw = $cw * $scale; $nh = $ch * $scale
-    $dst = New-Object System.Drawing.Bitmap($nw, $nh, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
-    $g = [System.Drawing.Graphics]::FromImage($dst)
-    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-    $g.DrawImage($work, 0, 0, $nw, $nh)
-    $g.Dispose()
-    $work.Dispose()
+    if ($postScale -le 1) { return $work }
+    $pw2 = $fw * $postScale; $ph2 = $fh * $postScale
+    $dst = New-Object System.Drawing.Bitmap($pw2, $ph2, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $gd = [System.Drawing.Graphics]::FromImage($dst)
+    $gd.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $gd.DrawImage($work, 0, 0, $pw2, $ph2)
+    $gd.Dispose(); $work.Dispose()
     return $dst
 }
 Function DetectIconColor($bmp) {
@@ -5893,9 +6037,19 @@ if ($null -ne $engine) {
     if ($ic -ne "") { Write-Output ("__ICON__:" + $ic) }
     EmitThumb $bmp "full" 0 0 $bmp.Width $bmp.Height
     if ($bmp.Width -ge 55 -and $bmp.Height -ge 75) {
+        if ($null -ne $potRect) {
+            $potYOrig = [int]($potRect.Y / $sc)
+            if ($potYOrig -ge 28) {
+                $apY1 = [int]($bmp.Height * 0.02)
+                $apY2 = [Math]::Min($bmp.Height, [Math]::Max($apY1 + 16, $potYOrig - 2))
+                EmitThumb $bmp "above_pot" ([int]($bmp.Width * 0.12)) $apY1 ([int]($bmp.Width * 0.88)) $apY2
+                EmitThumb $bmp "above_pot_in" ([int]($bmp.Width * 0.24)) ([Math]::Min($apY2 - 12, [int]($bmp.Height * 0.05))) ([int]($bmp.Width * 0.76)) ([Math]::Max($apY1 + 14, $apY2 - 5))
+            }
+        }
+        EmitThumb $bmp "top_center" ([int]($bmp.Width * 0.16)) ([int]($bmp.Height * 0.02)) ([int]($bmp.Width * 0.84)) ([int]($bmp.Height * 0.33))
+        EmitThumb $bmp "top_center_in" ([int]($bmp.Width * 0.25)) ([int]($bmp.Height * 0.05)) ([int]($bmp.Width * 0.75)) ([int]($bmp.Height * 0.31))
         EmitThumb $bmp "top_left" ([int]($bmp.Width * 0.03)) ([int]($bmp.Height * 0.08)) ([int]($bmp.Width * 0.46)) ([int]($bmp.Height * 0.34))
         EmitThumb $bmp "top" ([int]($bmp.Width * 0.06)) ([int]($bmp.Height * 0.02)) ([int]($bmp.Width * 0.94)) ([int]($bmp.Height * 0.42))
-        EmitThumb $bmp "top_in" ([int]($bmp.Width * 0.14)) ([int]($bmp.Height * 0.11)) ([int]($bmp.Width * 0.86)) ([int]($bmp.Height * 0.55))
         EmitThumb $bmp "mid" ([int]($bmp.Width * 0.04)) ([int]($bmp.Height * 0.18)) ([int]($bmp.Width * 0.96)) ([int]($bmp.Height * 0.82))
     }
     if ($null -ne $waxBox) {
@@ -5929,9 +6083,18 @@ if ($null -ne $engine) {
         }
         if ($st -ge 0) { Write-Output ("__STARS__:" + $st) }
     }
+    # Вычисляем вертикальную полосу статов (строго ниже Potential и строго выше Waxes Used!),
+    # чтобы цветная иконка сверху и воски снизу не создавали чёрных клякс в жёлтой/зелёной масках!
+    $statY1 = 0; $statY2 = 0
+    if ($bmp.Width -le 560 -and $bmp.Height -ge 100) {
+        $statY1 = if ($null -ne $potRect) { [Math]::Min($bmp.Height - 16, [int](($potRect.Y + $potRect.Height) / $sc) + 1) } else { [int]($bmp.Height * 0.34) }
+        $statY2 = if ($null -ne $waxBox) { [Math]::Max($statY1 + 16, $waxBox[1] - 1) } else { [int]($bmp.Height * 0.84) }
+    }
     # Проход 2 (шапка: белый заголовок с обводкой), Проход 3 (жёлтая маска [Hive Bonus]) и Проход 4 (зелёная маска)
+    # Если на мелкой карточке в жёлтой/зелёной маске попалась строка стата без цифры — мгновенный резкий до-проход (_hi)!
     foreach ($cm in @(@("header", "__HPASS__:"), @("yellow", "__YPASS__:"), @("green", "__GPASS__:"))) {
-        $mBmp = MakeColorMaskBitmap $bmp $cm[0]
+        $mBmp = MakeColorMaskBitmap $bmp $cm[0] $statY1 $statY2
+        $needHi = $false
         if ($null -ne $mBmp) {
             $tmpM = $tmp + "." + $cm[0] + ".png"
             $mBmp.Save($tmpM, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -5941,11 +6104,35 @@ if ($null -ne $engine) {
             $mDec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($mStream)) ([Windows.Graphics.Imaging.BitmapDecoder])
             $mSbmp = Await ($mDec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
             $mRes = Await ($engine.RecognizeAsync($mSbmp)) ([Windows.Media.Ocr.OcrResult])
+            if ($cm[0] -ne "header" -and $bmp.Width -le 480) {
+                if ($mRes.Lines.Count -eq 0) { $needHi = $true }
+                foreach ($ml in $mRes.Lines) {
+                    if ($ml.Text -notmatch "\d" -and $ml.Text -notmatch "Ability:") { $needHi = $true }
+                }
+            }
             foreach ($ml in $mRes.Lines) {
                 Write-Output ($cm[1] + $ml.Text)
             }
             $mStream.Dispose()
             Remove-Item -LiteralPath $tmpM -Force -ErrorAction SilentlyContinue
+        }
+        if ($needHi) {
+            $hiBmp = MakeColorMaskBitmap $bmp ($cm[0] + "_hi") $statY1 $statY2
+            if ($null -ne $hiBmp) {
+                $tmpH = $tmp + "." + $cm[0] + "hi.png"
+                $hiBmp.Save($tmpH, [System.Drawing.Imaging.ImageFormat]::Png)
+                $hiBmp.Dispose()
+                $hFile = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($tmpH)) ([Windows.Storage.StorageFile])
+                $hStream = Await ($hFile.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+                $hDec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($hStream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+                $hSbmp = Await ($hDec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+                $hRes = Await ($engine.RecognizeAsync($hSbmp)) ([Windows.Media.Ocr.OcrResult])
+                foreach ($hl in $hRes.Lines) {
+                    Write-Output ($cm[1] + $hl.Text)
+                }
+                $hStream.Dispose()
+                Remove-Item -LiteralPath $tmpH -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }
@@ -8048,7 +8235,11 @@ class BSSValueInspectorApp:
             cands = infer_beequip_candidates_from_stats(self.db, lines, bq_info, icon_color=icon_color)
             if thumbs and self.icon_matcher.sigs:
                 bq_keys = {k for k, it in self.db.items.items() if it["type"] == "beequip"}
-                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=bq_keys, region_order=("top", "full"), top_k=5)
+                vis = self.icon_matcher.match_thumbs(
+                    thumbs, allowed_keys=bq_keys,
+                    region_order=("above_pot", "above_pot_in", "top_center", "top_center_in", "top_left", "top", "full"),
+                    top_k=6,
+                )
                 if vis:
                     vis_map = {k: sc for sc, k in vis}
                     if cands:
@@ -8056,13 +8247,13 @@ class BSSValueInspectorApp:
                         scored = []
                         for rank_i, cand in enumerate(cands):
                             vsc = vis_map.get(cand["key"], 65.0)
-                            scored.append((vsc + rank_i * 5.0, cand))
-                        # Если визуальный #1 супер-уверенный (< 32) и его нет в cands, ставим его первым!
-                        if vis[0][0] < 32.0 and vis[0][1] in self.db.items and all(c["key"] != vis[0][1] for c in cands):
+                            scored.append((vsc + rank_i * 2.5, cand))
+                        # Если визуальный #1 уверенный (< 38) и его нет в cands, ставим его первым!
+                        if vis[0][0] < 38.0 and vis[0][1] in self.db.items and all(c["key"] != vis[0][1] for c in cands):
                             scored.append((vis[0][0] - 4.0, self.db.items[vis[0][1]]))
                         scored.sort(key=lambda x: x[0])
                         cands = [it for _, it in scored[:5]]
-                    elif vis[0][0] <= 46.0:
+                    elif vis[0][0] <= 48.0:
                         cands = [self.db.items[k] for _, k in vis if k in self.db.items][:5]
             if cands:
                 return cands[0], bq_info, True, cands, None
@@ -11976,10 +12167,28 @@ class BSSPhoenixCTkApp:
         th = {"PRIMARY": P["BLURPLE"], "GOLD": P["GOLD"]}
         SnipOverlay(self.root, th, self._on_snip_done)
 
+    def _restore_window_smooth(self):
+        try:
+            self.root.attributes("-alpha", 0.0)
+        except Exception:
+            pass
+        self.root.deiconify()
+        try:
+            self.root.update_idletasks()
+        except Exception:
+            pass
+        self.root.after(25, self._fade_in_window)
+
+    def _fade_in_window(self):
+        try:
+            self.root.attributes("-alpha", 1.0)
+        except Exception:
+            pass
+
     def _on_snip_done(self, rect):
         self.snip_active = False
         if not rect:
-            self.root.deiconify()
+            self._restore_window_smooth()
             return
         # Ждём 95 мс, чтобы Windows DWM полностью убрал тёмную шторку SnipOverlay,
         # снимаем чистый кадр ДО возврата главного окна (исчезает белая вспышка и синяя тень на кадре!)
@@ -11994,7 +12203,7 @@ class BSSPhoenixCTkApp:
             pre_img = ImageGrab.grab(bbox=(int(x), int(y), int(x + w), int(y + h)), all_screens=True).convert("RGB")
         except Exception:
             pre_img = None
-        self.root.deiconify()
+        self._restore_window_smooth()
         self._scan_rect(x, y, w, h, source="Scan", pre_img=pre_img)
 
     def _ensure_rapid_ocr(self):
@@ -12079,16 +12288,20 @@ class BSSPhoenixCTkApp:
             cands = infer_beequip_candidates_from_stats(self.db, lines, bq_info, icon_color=icon_color)
             if thumbs and self.icon_matcher.sigs:
                 bq_keys = {k for k, it in self.db.items.items() if it["type"] == "beequip"}
-                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=bq_keys, region_order=("top_left", "top_in", "top", "full"), top_k=6)
+                vis = self.icon_matcher.match_thumbs(
+                    thumbs, allowed_keys=bq_keys,
+                    region_order=("above_pot", "above_pot_in", "top_center", "top_center_in", "top_left", "top", "full"),
+                    top_k=6,
+                )
                 if vis:
                     vm = {k: sc for sc, k in vis}
                     if cands:
                         scored = [(vm.get(c["key"], 65.0) + i * 2.5, c) for i, c in enumerate(cands)]
-                        if vis[0][0] < 36.0 and vis[0][1] in self.db.items and all(c["key"] != vis[0][1] for c in cands):
+                        if vis[0][0] < 38.0 and vis[0][1] in self.db.items and all(c["key"] != vis[0][1] for c in cands):
                             scored.append((vis[0][0] - 4.0, self.db.items[vis[0][1]]))
                         scored.sort(key=lambda x: x[0])
                         cands = [it for _, it in scored[:5]]
-                    elif vis[0][0] <= 46.0:
+                    elif vis[0][0] <= 48.0:
                         cands = [self.db.items[k] for _, k in vis if k in self.db.items][:5]
             if cands:
                 return cands[0], bq_info, True, cands, None
@@ -12096,14 +12309,18 @@ class BSSPhoenixCTkApp:
         if re.search(r"\bvoucher\b|ваучер", full_low):
             vs = sorted([it for it in self.db.items.values() if it["category"] == "Ваучер"], key=lambda x: -(x["low"] or 0))
             if thumbs and self.icon_matcher.sigs:
-                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys={v["key"] for v in vs}, region_order=("mid", "top", "full"), top_k=6)
+                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys={v["key"] for v in vs}, region_order=("mid", "top_center", "top", "full"), top_k=6)
                 if vis:
                     vs = [self.db.items[k] for _, k in vis if k in self.db.items]
             if vs:
                 return vs[0], None, True, vs[:6], None
         if thumbs and self.icon_matcher.sigs:
-            vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=set(self.db.items.keys()), region_order=("top_left", "top_in", "top", "full", "mid"), top_k=6)
-            if vis and vis[0][0] <= 46.0:
+            vis = self.icon_matcher.match_thumbs(
+                thumbs, allowed_keys=set(self.db.items.keys()),
+                region_order=("above_pot", "above_pot_in", "top_center", "top_center_in", "top_left", "top", "full", "mid"),
+                top_k=6,
+            )
+            if vis and vis[0][0] <= 48.0:
                 best = [self.db.items[k] for _, k in vis if k in self.db.items]
                 if best:
                     return best[0], (bq_info if best[0]["type"] == "beequip" else None), True, best[:5], None
