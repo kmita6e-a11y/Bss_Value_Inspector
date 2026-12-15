@@ -21,6 +21,6 @@ icon_signatures.json
 inspector_settings.json
 update_meta.json
 tabby_*.json
-icons/
+/icons/
 crash.log
 release_notes.md
