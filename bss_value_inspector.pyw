@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.7"
+APP_VERSION = "1.8"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -667,6 +667,7 @@ ABBR_RU = {
     "scp": "Super-Crit Power (сила супер-крита)",
     "scc": "Super-Crit Chance (шанс супер-крита)",
     "crp": "Crit Power (сила крита)",
+    "crc": "Crit Chance (шанс крита)",
     "crah": "Convert Rate At Hive (конвертация в улье)",
     "cr": "Convert Rate (конвертация)",
     "ca": "Convert Amount (объём конвертации)",
@@ -713,6 +714,7 @@ ABBR_SHORT = {
     "scp": "Super-Crit Power [HB]",
     "scc": "Super-Crit Chance [HB]",
     "crp": "Crit Power [HB]",
+    "crc": "Crit Chance",
     "crah": "Convert Rate At Hive [HB]",
     "cr": "Convert Rate",
     "ca": "Convert Amount",
@@ -756,6 +758,7 @@ STAT_PATTERNS = [
     (r"super[-\s]*crit\s*power", "scp"),
     (r"super[-\s]*crit\s*chance", "scc"),
     (r"critical\s*power|crit\s*power", "crp"),
+    (r"critical\s*chance|crit\s*chance", "crc"),
     (r"convert\s*rate\s*at\s*hive", "crah"),
     (r"convert\s*rate", "cr"),
     (r"convert\s*amount", "ca"),
@@ -2168,7 +2171,7 @@ def extract_sig_from_pil(img):
 
 
 def extract_query_thumbs_pil(img):
-    """Извлекает до 3 кандидатных областей иконки из скриншота (full / top / mid) через PIL."""
+    """Извлекает до 4 кандидатных областей иконки из скриншота (full / top / top_in / mid) через PIL."""
     w, h = img.size
     thumbs = {}
     if w >= 12 and h >= 12:
@@ -2180,6 +2183,11 @@ def extract_query_thumbs_pil(img):
         s_top = extract_sig_from_pil(top_crop)
         if s_top:
             thumbs["top"] = s_top
+        # Центральная зона иконки внутри карточки (bsstrades.com / Discord — отсекает синюю шапку OFFERING и края)
+        top_in_crop = img.crop((int(w * 0.14), int(h * 0.11), int(w * 0.86), int(h * 0.55)))
+        s_top_in = extract_sig_from_pil(top_in_crop)
+        if s_top_in:
+            thumbs["top_in"] = s_top_in
         mid_crop = img.crop((int(w * 0.04), int(h * 0.18), int(w * 0.96), int(h * 0.82)))
         s_mid = extract_sig_from_pil(mid_crop)
         if s_mid:
@@ -2374,6 +2382,75 @@ class IconMatcher:
             self._index_raw_bytes(raw_map)
             self.save()
         return len(self.sigs)
+
+    def sync_beequip_icons(self, cfg=None, allow_network=True):
+        """
+        Индексирует все 41 иконку биквипов из встроенной папки assets/icons или кэша
+        (а при hot-update без локальной папки — докачивает 1 раз из GitHub Raw).
+        Позволяет точно узнавать биквипы на карточках без названия (bsstrades.com / Discord).
+        """
+        missing = [k for k in sorted(BEEQUIP_ICON_KEYS) if k not in self.sigs]
+        if not missing:
+            return 0
+        search_dirs = [
+            os.path.join(getattr(sys, "_MEIPASS", ""), "assets", "icons"),
+            os.path.join(APP_DIR, "assets", "icons"),
+            ICONS_CACHE_DIR,
+        ]
+        raw_map = {}
+        still_missing = []
+        for k in missing:
+            found_p = None
+            for d in search_dirs:
+                if d:
+                    p = os.path.join(d, f"{k}.png")
+                    if os.path.isfile(p):
+                        found_p = p
+                        break
+            if found_p:
+                try:
+                    with open(found_p, "rb") as fh:
+                        b = fh.read()
+                    if len(b) >= 80:
+                        raw_map[k] = b
+                        continue
+                except Exception:
+                    pass
+            still_missing.append(k)
+
+        if allow_network and still_missing:
+            repo = ((cfg or {}).get("github_repo") or GITHUB_REPO or "").strip()
+            br = ((cfg or {}).get("github_branch") or GITHUB_BRANCH or "main").strip()
+            if repo:
+                try:
+                    os.makedirs(ICONS_CACHE_DIR, exist_ok=True)
+                except Exception:
+                    pass
+
+                def _dl_bq(bk):
+                    u = f"https://raw.githubusercontent.com/{repo}/{br}/assets/icons/{bk}.png"
+                    try:
+                        b = _http_get_bytes(u, APP_VERSION, max_bytes=256 * 1024, timeout=10)
+                        if b and len(b) >= 80:
+                            try:
+                                with open(os.path.join(ICONS_CACHE_DIR, f"{bk}.png"), "wb") as f:
+                                    f.write(b)
+                            except Exception:
+                                pass
+                            return bk, b
+                    except Exception:
+                        pass
+                    return bk, None
+
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    for bk, b in pool.map(_dl_bq, still_missing):
+                        if b:
+                            raw_map[bk] = b
+
+        if raw_map:
+            self._index_raw_bytes(raw_map)
+            self.save()
+        return len(raw_map)
 
     def _index_raw_bytes(self, raw_map):
         # Путь 1: Pillow — 100% в оперативной памяти (0 файлов на диске)
@@ -3527,6 +3604,10 @@ def infer_beequip_candidates_from_stats(db, ocr_lines, info, icon_color=None):
             add("beesmastop", 72)
             add("kazoo", 65)
             add("pinkshades", 15)
+    if "crc" in all_keys:
+        add("kazoo", 55 if "crp" in all_keys else 45)
+        add("toydrum", 30)
+        add("pinkshades", 25)
     if "cr" in all_keys and "crah" not in all_keys and "bap" not in all_keys:
         add("thimble", 55)
         add("toyhorn", 45)
@@ -3634,7 +3715,7 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
     wm = re.search(r"waxes?\s*used\s*[:\-]?\s*(\d)", full_low)
     has_wax_parens = bool(re.search(r"\(\s*\d+(?:\.\d+)?\s*[+-]\s*\d+", full_low))
     is_lf_or_offering = bool(
-        re.search(r"\d+(?:\.\d+)?\s*\+\s*%|\blooking\s*for\b|\boffering\b|\b\d+\s*md\b", full_low)
+        re.search(r"\d+(?:\.\d+)?\s*\+\s*%|\b\d+\s*md\b", full_low)
     )
     is_roblox_ui = any(
         m in full_low for m in ("level:", "color:", "limit:", "only for", "unequip", "put in storage", "discard")
@@ -3670,17 +3751,6 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                 text_wax_types.extend(["soft"] * int(m_sh.group(3)))
             break
     text_wax_types = text_wax_types[:5]
-
-    if (
-        waxes is None
-        and not text_wax_types
-        and ("potential" in full_low or detected_stars is not None)
-        and not any(w in full_low for w in ("wax", "caustic", "swirl"))
-        and not has_wax_parens
-        and not is_roblox_ui
-    ):
-        # Clean BSSTRADES.COM cards omit "Waxes Used" at 0/5
-        waxes = 0
 
     wax_types = vis_wax_types if vis_wax_types else text_wax_types
     if vis_wax_count is not None and 0 <= vis_wax_count <= 5:
@@ -3798,6 +3868,21 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                 else:
                     base_stats[sk] = sv
                     tags.append(f"{fmt_num(sv)} {sk.upper()}")
+
+    if (
+        waxes is None
+        and not text_wax_types
+        and ("potential" in full_low or detected_stars is not None)
+        and not any(w in full_low for w in ("wax", "caustic", "swirl"))
+        and not has_wax_parens
+        and not is_roblox_ui
+    ):
+        # Clean trade-maker cards (bsstrades.com): no rolled stats -> 0/5 Unwaxed; rolled stats shown -> 5/5 Waxed
+        waxes = 0 if (not hb_stats and not base_stats and not abilities) else 5
+        if waxes == 0:
+            tags.insert(0, "0/5 unwaxed")
+        else:
+            tags.insert(0, "Waxes 5/5")
 
     seen, uniq = set(), []
     for t in tags:
@@ -5578,6 +5663,7 @@ if ($null -ne $engine) {
     EmitThumb $bmp "full" 0 0 $bmp.Width $bmp.Height
     if ($bmp.Width -ge 55 -and $bmp.Height -ge 75) {
         EmitThumb $bmp "top" ([int]($bmp.Width * 0.06)) ([int]($bmp.Height * 0.02)) ([int]($bmp.Width * 0.94)) ([int]($bmp.Height * 0.42))
+        EmitThumb $bmp "top_in" ([int]($bmp.Width * 0.14)) ([int]($bmp.Height * 0.11)) ([int]($bmp.Width * 0.86)) ([int]($bmp.Height * 0.55))
         EmitThumb $bmp "mid" ([int]($bmp.Width * 0.04)) ([int]($bmp.Height * 0.18)) ([int]($bmp.Width * 0.96)) ([int]($bmp.Height * 0.82))
     }
     if ($null -ne $waxBox) {
@@ -5880,16 +5966,21 @@ class HotkeyDialog:
         self.scan = dict(cur_scan)
         self.capturing = None
 
+        en = (CURRENT_LANG == "en")
         self.win = tk.Toplevel(parent)
-        self.win.title("Горячие клавиши")
-        self.win.geometry("360x225")
+        self.win.title("Hotkey Settings" if en else "Горячие клавиши")
+        self.win.geometry("380x272")
         self.win.resizable(False, False)
         self.win.configure(bg=theme["BG"])
         self.win.attributes("-topmost", True)
         self.win.transient(parent)
         self.win.grab_set()
-
-        en = (CURRENT_LANG == "en")
+        _apply_dwm_dark_titlebar(self.win, theme["BG"], theme["TEXT"])
+        if APP_ICON_ICO and os.path.isfile(APP_ICON_ICO):
+            try:
+                self.win.iconbitmap(APP_ICON_ICO)
+            except Exception:
+                pass
         tk.Label(
             self.win, text="Hotkey Settings" if en else "Настройка горячих клавиш", bg=theme["BG"], fg=theme["GOLD"],
             font=(FONT, 12, "bold"),
@@ -5908,7 +5999,7 @@ class HotkeyDialog:
         self.scan_var = tk.StringVar(value=self.scan["label"])
 
         for key_id, lbl, var in [
-            ("snip", "✂ Snip (region):" if en else "✂ Рамка (скриншот):", self.snip_var),
+            ("snip", "Scan Area:" if en else "Выделить область:", self.snip_var),
             ("scan", "Quick Scan:" if en else "Быстрый скан:", self.scan_var),
         ]:
             row = tk.Frame(self.win, bg=theme["PANEL"], highlightthickness=1, highlightbackground=theme["BORDER"])
@@ -5942,13 +6033,18 @@ class HotkeyDialog:
         self.win.bind("<KeyPress>", self._on_key)
 
     def _start_capture(self, target):
+        en = (CURRENT_LANG == "en")
         self.capturing = target
-        (self.snip_var if target == "snip" else self.scan_var).set("Нажмите клавиши…")
-        self.hint_var.set("Нажмите нужное сочетание (например Alt+Q, Ctrl+1, F4)…")
+        (self.snip_var if target == "snip" else self.scan_var).set("Press keys…" if en else "Нажмите клавиши…")
+        self.hint_var.set(
+            "Press a key combo (e.g. Alt+Q, Ctrl+1, F4)…" if en
+            else "Нажмите нужное сочетание (например Alt+Q, Ctrl+1, F4)…"
+        )
 
     def _on_key(self, event):
         if not self.capturing:
             return
+        en = (CURRENT_LANG == "en")
         vk = event.keycode
         # Игнорируем нажатие одних лишь модификаторов (Ctrl, Alt, Shift)
         if vk in (16, 17, 18, 91, 92, 160, 161, 162, 163, 164, 165):
@@ -5962,7 +6058,10 @@ class HotkeyDialog:
             mod |= MOD_SHIFT
         # Защитим буквы/цифры без модификаторов (иначе нельзя будет печатать!)
         if mod == 0 and not (0x70 <= vk <= 0x7B):
-            self.hint_var.set("Для букв и цифр зажмите Alt, Ctrl или Shift!")
+            self.hint_var.set(
+                "Hold Alt, Ctrl, or Shift for letters/numbers!" if en
+                else "Для букв и цифр зажмите Alt, Ctrl или Shift!"
+            )
             return
         lbl = format_hotkey(mod, vk)
         entry = {"mod": mod, "vk": vk, "label": lbl}
@@ -5973,7 +6072,9 @@ class HotkeyDialog:
             self.scan = entry
             self.scan_var.set(lbl)
         self.capturing = None
-        self.hint_var.set(f"Задано: {lbl}. Нажмите «Сохранить».")
+        self.hint_var.set(
+            f"Set to: {lbl}. Click Save." if en else f"Задано: {lbl}. Нажмите «Сохранить»."
+        )
 
     def _reset_defaults(self):
         self.snip = dict(DEFAULT_SETTINGS["snip_hotkey"])
@@ -9411,7 +9512,7 @@ class BSSPhoenixCTkApp:
         self.ctk.set_appearance_mode("dark")
         self.root.title(f"BSS Value Inspector v{APP_VERSION}")
         self.root.geometry(self._normal_geo)
-        self.root.minsize(540, 600)
+        self.root.minsize(600, 600)
         self.root.configure(fg_color=self.P["RAIL"])
         self.root.attributes("-topmost", self.on_top)
         if APP_ICON_ICO and os.path.isfile(APP_ICON_ICO):
@@ -9731,9 +9832,70 @@ class BSSPhoenixCTkApp:
         wrap = ctk.CTkFrame(self.screen_area, fg_color=P["BG"], corner_radius=0)
         self.views["inspector"] = wrap
 
-        # Command bar (pinned at top)
+        # Command bar (pinned at top — right-side buttons packed FIRST so they never clip)
         cmd = ctk.CTkFrame(wrap, fg_color=P["BG"], corner_radius=0)
         cmd.pack(fill="x", padx=12, pady=(10, 6))
+
+        self.btn_mini = ctk.CTkButton(
+            cmd, text="◱", height=34, width=34, corner_radius=9,
+            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 13),
+            command=lambda: self.toggle_mini_mode(True),
+        )
+        self.btn_mini.pack(side="right")
+        self._add_tooltip(
+            self.btn_mini,
+            "Mini mode — compact floating bar" if en else "Мини-режим — компактная полоска поверх экрана",
+        )
+
+        self.btn_ontop = ctk.CTkButton(
+            cmd, text="📌", height=34, width=34, corner_radius=9,
+            fg_color=P["BLURPLE"] if self.on_top else P["CARD"], hover_color=P["BLURPLE_H"],
+            text_color="#fff" if self.on_top else P["MUTED"], font=(FONT, 13),
+            command=self._toggle_on_top,
+        )
+        self.btn_ontop.pack(side="right", padx=(0, 4))
+        self._add_tooltip(
+            self.btn_ontop,
+            lambda: (
+                ("Always on top: ON — click to unpin" if self.on_top else "Always on top: OFF — click to pin above game")
+                if CURRENT_LANG == "en"
+                else ("Поверх всех окон: ВКЛ — нажмите, чтобы открепить" if self.on_top else "Поверх всех окон: ВЫКЛ — закрепить поверх игры")
+            ),
+        )
+
+        self.btn_refresh = ctk.CTkButton(
+            cmd, text="↻", height=34, width=34, corner_radius=9,
+            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 14, "bold"),
+            command=self._on_refresh_click,
+        )
+        self.btn_refresh.pack(side="right", padx=(0, 4))
+        self._add_tooltip(
+            self.btn_refresh,
+            "Refresh prices & live market" if en else "Обновить цены и живой рынок",
+        )
+
+        self.btn_scan = ctk.CTkButton(
+            cmd, text="⚡ Quick Scan" if en else "⚡ Скан", height=34, width=90 if en else 78, corner_radius=9,
+            fg_color=P["GOLD"], hover_color="#e0a62e", text_color="#111214", font=(FONT, 12, "bold"),
+            command=lambda: self.trigger_scan("Scan"),
+        )
+        self.btn_scan.pack(side="right", padx=(0, 5))
+        self._add_tooltip(
+            self.btn_scan,
+            f"Quickly scan around your mouse cursor ({scan_lbl})" if en else f"Быстро просканировать область вокруг курсора ({scan_lbl})",
+        )
+
+        self.btn_snip = ctk.CTkButton(
+            cmd, text=f"Scan Area ({snip_lbl})" if en else f"Выделить ({snip_lbl})",
+            height=34, width=128, corner_radius=9,
+            fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], text_color="#fff", font=(FONT, 12, "bold"),
+            command=self.start_snip_scan,
+        )
+        self.btn_snip.pack(side="right", padx=(0, 5))
+        self._add_tooltip(
+            self.btn_snip,
+            "Drag a box around any item card on screen" if en else "Обвести мышкой любую карточку предмета на экране",
+        )
 
         self.search_entry = ctk.CTkEntry(
             cmd, height=34, corner_radius=9,
@@ -9746,67 +9908,6 @@ class BSSPhoenixCTkApp:
         self.search_entry.bind("<KeyRelease>", self._on_search_change)
         self.search_entry.bind("<Return>", self._on_search_enter)
         self.search_entry.bind("<Escape>", lambda _e: self._hide_suggest())
-
-        self.btn_snip = ctk.CTkButton(
-            cmd, text=f"Scan Area ({snip_lbl})" if en else f"Выделить ({snip_lbl})",
-            height=34, width=132, corner_radius=9,
-            fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], text_color="#fff", font=(FONT, 12, "bold"),
-            command=self.start_snip_scan,
-        )
-        self.btn_snip.pack(side="left", padx=(0, 5))
-        self._add_tooltip(
-            self.btn_snip,
-            "Drag a box around any item card on screen" if en else "Обвести мышкой любую карточку предмета на экране",
-        )
-
-        self.btn_scan = ctk.CTkButton(
-            cmd, text="⚡ Quick Scan" if en else "⚡ Скан", height=34, width=92, corner_radius=9,
-            fg_color=P["GOLD"], hover_color="#e0a62e", text_color="#111214", font=(FONT, 12, "bold"),
-            command=lambda: self.trigger_scan("Scan"),
-        )
-        self.btn_scan.pack(side="left", padx=(0, 5))
-        self._add_tooltip(
-            self.btn_scan,
-            f"Quickly scan around your mouse cursor ({scan_lbl})" if en else f"Быстро просканировать область вокруг курсора ({scan_lbl})",
-        )
-
-        self.btn_refresh = ctk.CTkButton(
-            cmd, text="↻", height=34, width=34, corner_radius=9,
-            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 14, "bold"),
-            command=self._on_refresh_click,
-        )
-        self.btn_refresh.pack(side="left", padx=(0, 4))
-        self._add_tooltip(
-            self.btn_refresh,
-            "Refresh prices & live market" if en else "Обновить цены и живой рынок",
-        )
-
-        self.btn_ontop = ctk.CTkButton(
-            cmd, text="📌", height=34, width=34, corner_radius=9,
-            fg_color=P["BLURPLE"] if self.on_top else P["CARD"], hover_color=P["BLURPLE_H"],
-            text_color="#fff" if self.on_top else P["MUTED"], font=(FONT, 13),
-            command=self._toggle_on_top,
-        )
-        self.btn_ontop.pack(side="left", padx=(0, 4))
-        self._add_tooltip(
-            self.btn_ontop,
-            lambda: (
-                ("Always on top: ON — click to unpin" if self.on_top else "Always on top: OFF — click to pin above game")
-                if CURRENT_LANG == "en"
-                else ("Поверх всех окон: ВКЛ — нажмите, чтобы открепить" if self.on_top else "Поверх всех окон: ВЫКЛ — закрепить поверх игры")
-            ),
-        )
-
-        self.btn_mini = ctk.CTkButton(
-            cmd, text="◱", height=34, width=34, corner_radius=9,
-            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 13),
-            command=lambda: self.toggle_mini_mode(True),
-        )
-        self.btn_mini.pack(side="left")
-        self._add_tooltip(
-            self.btn_mini,
-            "Mini mode — compact floating bar" if en else "Мини-режим — компактная полоска поверх экрана",
-        )
 
         # Scrollable body
         self.insp_scroll = ctk.CTkScrollableFrame(
@@ -9922,16 +10023,16 @@ class BSSPhoenixCTkApp:
         self.ev_prog = ctk.CTkProgressBar(self.ev_card, height=7, corner_radius=4, fg_color="#181224", progress_color=P["PURPLE"])
         self.ev_prog.pack(fill="x", padx=10, pady=(2, 3))
         self.ev_detail_var = tk.StringVar(value="")
-        ctk.CTkLabel(self.ev_card, textvariable=self.ev_detail_var, text_color="#d8b4fe", font=(FONT, 10), anchor="w", justify="left", wraplength=480).pack(fill="x", padx=10, pady=(0, 7))
+        ctk.CTkLabel(self.ev_card, textvariable=self.ev_detail_var, text_color="#d8b4fe", font=(FONT, 10), anchor="w", justify="left", wraplength=440).pack(fill="x", padx=10, pady=(0, 7))
 
         # Breakdown strip
         self.why_strip = ctk.CTkFrame(hero, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BORDER"], corner_radius=8)
         self.why_strip.pack(fill="x", pady=(2, 8))
         self.why_main_var = tk.StringVar(value="")
-        self.why_main_lbl = ctk.CTkLabel(self.why_strip, textvariable=self.why_main_var, text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w", justify="left", wraplength=480)
+        self.why_main_lbl = ctk.CTkLabel(self.why_strip, textvariable=self.why_main_var, text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w", justify="left", wraplength=440)
         self.why_main_lbl.pack(fill="x", padx=10, pady=(6, 1))
         self.why_extra_var = tk.StringVar(value="")
-        ctk.CTkLabel(self.why_strip, textvariable=self.why_extra_var, text_color=P["MUTED"], font=(FONT, 10), anchor="w", justify="left", wraplength=480).pack(fill="x", padx=10, pady=(0, 6))
+        ctk.CTkLabel(self.why_strip, textvariable=self.why_extra_var, text_color=P["MUTED"], font=(FONT, 10), anchor="w", justify="left", wraplength=440).pack(fill="x", padx=10, pady=(0, 6))
 
         # Action row
         arow = ctk.CTkFrame(hero, fg_color="transparent")
@@ -10185,37 +10286,77 @@ class BSSPhoenixCTkApp:
         tcard.pack(fill="both", expand=True, padx=12, pady=(0, 8))
         cols = ("sticker_name", "creator", "trades", "duped", "locked", "created")
         self.log_tree = ttk.Treeview(tcard, columns=cols, show="headings")
-        for cid, lbl, w in [("sticker_name", "Sticker", 145), ("creator", "Creator", 110), ("trades", "Trades", 52), ("duped", "Duped", 55), ("locked", "Locked", 55), ("created", "Created", 120)]:
+        for cid, lbl, w in [("sticker_name", "Sticker", 130), ("creator", "Creator", 96), ("trades", "Trades", 48), ("duped", "Duped", 48), ("locked", "Locked", 50), ("created", "Created", 112)]:
             self.log_tree.heading(cid, text=lbl, anchor="w")
-            self.log_tree.column(cid, width=w, minwidth=45, anchor="w")
+            self.log_tree.column(cid, width=w, minwidth=44, anchor="w", stretch=True)
         self.log_tree.tag_configure("flagged", foreground=P["RED"])
         self.log_tree.bind("<<TreeviewSelect>>", self._on_log_select)
         l_vsb = ttk.Scrollbar(tcard, orient="vertical", command=self.log_tree.yview)
-        self.log_tree.configure(yscrollcommand=l_vsb.set)
-        l_vsb.pack(side="right", fill="y", pady=6, padx=(0, 4))
-        self.log_tree.pack(fill="both", expand=True, padx=(6, 0), pady=6)
+        l_hsb = ttk.Scrollbar(tcard, orient="horizontal", command=self.log_tree.xview)
+        self.log_tree.configure(yscrollcommand=l_vsb.set, xscrollcommand=l_hsb.set)
+        l_vsb.pack(side="right", fill="y", pady=(6, 4), padx=(0, 4))
+        l_hsb.pack(side="bottom", fill="x", padx=6, pady=(0, 4))
+        self.log_tree.pack(fill="both", expand=True, padx=(6, 0), pady=(6, 0))
 
     def _build_mini_shell(self, snip_lbl):
         ctk = self.ctk
         P = self.P
-        self.mini_shell = ctk.CTkFrame(self.root, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BLURPLE"], corner_radius=0)
-        left = ctk.CTkFrame(self.mini_shell, fg_color="transparent")
-        left.pack(side="left", fill="both", expand=True, padx=10, pady=6)
-        self.mini_title_var = tk.StringVar(value=tr("ready"))
-        ctk.CTkLabel(left, textvariable=self.mini_title_var, text_color=P["TEXT"], font=(FONT, 12, "bold"), anchor="w").pack(fill="x")
-        self.mini_sub_var = tk.StringVar(value=f"{snip_lbl} scan • Ctrl+V paste")
-        ctk.CTkLabel(left, textvariable=self.mini_sub_var, text_color=P["MUTED"], font=(FONT, 10), anchor="w").pack(fill="x")
-        self.mini_price_var = tk.StringVar(value="—")
-        ctk.CTkLabel(self.mini_shell, textvariable=self.mini_price_var, text_color=P["GOLD"], font=(FONT, 14, "bold")).pack(side="left", padx=8)
         en = (CURRENT_LANG == "en")
-        self.btn_mini_snip = ctk.CTkButton(self.mini_shell, text=f"Scan {snip_lbl}" if en else f"Скан {snip_lbl}", width=86, height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=self.start_snip_scan)
-        self.btn_mini_snip.pack(side="left", padx=(0, 5))
-        self.btn_mini_expand = ctk.CTkButton(self.mini_shell, text="↗", width=32, height=30, corner_radius=8, fg_color=P["CARD"], hover_color=P["HOVER"], font=(FONT, 13, "bold"), command=lambda: self.toggle_mini_mode(False))
-        self.btn_mini_expand.pack(side="left", padx=(0, 8))
+        self.mini_shell = ctk.CTkFrame(self.root, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BLURPLE"], corner_radius=0)
+
+        # Pack right-side controls FIRST so long item text NEVER pushes buttons off-screen!
+        self.btn_mini_expand = ctk.CTkButton(
+            self.mini_shell, text="↗", width=32, height=30, corner_radius=8,
+            fg_color=P["CARD"], hover_color=P["HOVER"], font=(FONT, 13, "bold"),
+            command=lambda: self.toggle_mini_mode(False),
+        )
+        self.btn_mini_expand.pack(side="right", padx=(0, 8), pady=8)
         self._add_tooltip(
             self.btn_mini_expand,
-            "Expand back to full window" if en else "Развернуть обратно в полное окно",
+            "Expand back to full window (or double-click bar)" if en else "Развернуть в полное окно (или двойной клик по полоске)",
         )
+
+        self.btn_mini_snip = ctk.CTkButton(
+            self.mini_shell, text=f"Scan {snip_lbl}" if en else f"Скан {snip_lbl}",
+            width=88, height=30, corner_radius=8,
+            fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"),
+            command=self.start_snip_scan,
+        )
+        self.btn_mini_snip.pack(side="right", padx=(0, 5), pady=8)
+
+        self.mini_price_var = tk.StringVar(value="—")
+        self.mini_price_lbl = ctk.CTkLabel(
+            self.mini_shell, textvariable=self.mini_price_var,
+            text_color=P["GOLD"], font=(FONT, 13, "bold"), anchor="e",
+        )
+        self.mini_price_lbl.pack(side="right", padx=(4, 8), pady=8)
+
+        left = ctk.CTkFrame(self.mini_shell, fg_color="transparent")
+        left.pack(side="left", fill="both", expand=True, padx=(10, 4), pady=6)
+        self.mini_title_var = tk.StringVar(value=tr("ready"))
+        lbl_mt = ctk.CTkLabel(left, textvariable=self.mini_title_var, text_color=P["TEXT"], font=(FONT, 12, "bold"), anchor="w", width=10)
+        lbl_mt.pack(fill="x")
+        self.mini_sub_var = tk.StringVar(value=f"{snip_lbl} scan • Ctrl+V paste" if en else f"{snip_lbl} скан • Ctrl+V буфер")
+        lbl_ms = ctk.CTkLabel(left, textvariable=self.mini_sub_var, text_color=P["MUTED"], font=(FONT, 10), anchor="w", width=10)
+        lbl_ms.pack(fill="x")
+
+        # Double-click anywhere on the mini bar to expand back to full window
+        expand_fn = lambda _e=None: self.toggle_mini_mode(False)
+        for w in (self.mini_shell, left, lbl_mt, lbl_ms, self.mini_price_lbl):
+            try:
+                w.bind("<Double-Button-1>", expand_fn)
+            except Exception:
+                pass
+
+    def _set_mini_info(self, title=None, sub=None, price=None):
+        if title is not None:
+            t = str(title).strip()
+            self.mini_title_var.set((t[:26] + "…") if len(t) > 27 else t)
+        if sub is not None:
+            s = str(sub).strip()
+            self.mini_sub_var.set((s[:38] + "…") if len(s) > 39 else s)
+        if price is not None:
+            self.mini_price_var.set(str(price).strip())
 
     # ───────────── LIGHTWEIGHT HOVER TOOLTIPS (0% IDLE CPU) ─────────────
     def _add_tooltip(self, widget, text_or_fn):
@@ -10361,18 +10502,34 @@ class BSSPhoenixCTkApp:
         )
 
     def toggle_mini_mode(self, mini):
-        self.is_mini = bool(mini)
-        if self.is_mini:
-            self._normal_geo = self.root.geometry()
+        self._hide_tooltip()
+        self._hide_suggest()
+        self._hide_trade_suggest()
+        want_mini = bool(mini)
+        if want_mini:
+            if not self.is_mini:
+                try:
+                    if self.root.state() == "zoomed":
+                        self.root.state("normal")
+                        self.root.update_idletasks()
+                except Exception:
+                    pass
+                self._normal_geo = self.root.geometry()
+            self.is_mini = True
             self.main_shell.pack_forget()
             self.mini_shell.pack(fill="both", expand=True)
-            self.root.minsize(380, 58)
-            self.root.geometry("450x64")
+            self.root.minsize(400, 60)
+            self.root.maxsize(760, 68)
+            self.root.resizable(True, False)
+            self.root.geometry("460x64")
             self.root.attributes("-topmost", True)
         else:
+            self.is_mini = False
             self.mini_shell.pack_forget()
             self.main_shell.pack(fill="both", expand=True)
-            self.root.minsize(540, 600)
+            self.root.resizable(True, True)
+            self.root.maxsize(0, 0)
+            self.root.minsize(600, 600)
             self.root.geometry(self._normal_geo)
             self.root.attributes("-topmost", self.on_top)
 
@@ -10405,6 +10562,7 @@ class BSSPhoenixCTkApp:
         self.root.configure(fg_color=self.P["RAIL"])
         _apply_dwm_dark_titlebar(self.root, self.P["RAIL"], self.P["TEXT"])
         self._apply_ttk_dark_style()
+        saved_mini = self.is_mini
         self._build_ui()
         self._render_quick_items()
         self._render_trade()
@@ -10413,6 +10571,8 @@ class BSSPhoenixCTkApp:
             self.show_item(saved_item, source=saved_src, log_meta=saved_meta, add_recent=False, preserve_state=True, candidates=saved_cands)
         if self.pending_update_info and not self.update_dismissed:
             self._show_update_banner()
+        if saved_mini:
+            self.toggle_mini_mode(True)
         self._set_status()
 
     # ───────────── SEARCH & QUICK ITEMS ─────────────
@@ -10635,9 +10795,7 @@ class BSSPhoenixCTkApp:
                 self.why_main_lbl.configure(text_color=P["TEXT"])
                 self.why_extra_var.set(live_note or ("Click a sticker in Roblox to check creator & Duped/Locked flags." if CURRENT_LANG == "en" else "Кликните стикер в Roblox для проверки создателя и Duped/Locked."))
 
-            self.mini_title_var.set(item["name"])
-            self.mini_sub_var.set(f"{tr_cat(item['category'])} • {dem_txt}")
-            self.mini_price_var.set(disp_price)
+            self._set_mini_info(item["name"], f"{tr_cat(item['category'])} • {dem_txt}", disp_price)
             if add_recent:
                 self._push_recent(item, disp_price, tr_cat(item["category"]))
 
@@ -10862,9 +11020,11 @@ class BSSPhoenixCTkApp:
             ex.append(f"[DEBUG] pot={d.get('pot')} waxes={d.get('waxes')} types={d.get('wax_types')}")
         self.why_extra_var.set("\n".join(ex))
 
-        self.mini_title_var.set(f"{self.current_item['name']} ({self.bq_pot}★)")
-        self.mini_sub_var.set(wev["badge"] if wev else ev["why"])
-        self.mini_price_var.set(ev["mini_price"])
+        self._set_mini_info(
+            f"{self.current_item['name']} ({self.bq_pot}★)",
+            wev["badge"] if wev else ev["why"],
+            ev["mini_price"],
+        )
 
     def toggle_raw_table(self):
         self.raw_tbl_open = not self.raw_tbl_open
@@ -10927,13 +11087,17 @@ class BSSPhoenixCTkApp:
         for idx, rec in enumerate(self.recent_list):
             row = ctk.CTkFrame(self.recent_box, fg_color=P["SIDEBAR"], corner_radius=8, height=30)
             row.pack(fill="x", pady=2)
+            # Pack ✕ and price FIRST on the right so long item names never clip them
+            ctk.CTkButton(row, text="✕", width=24, height=24, corner_radius=6, fg_color="transparent", hover_color=P["RED_BG"], text_color=P["MUTED"], font=(FONT, 10), command=lambda i=idx: self._del_recent(i)).pack(side="right", padx=3)
+            ctk.CTkLabel(row, text=rec["price"], text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="right", padx=6)
+            lbl_txt = f"{rec['item']['name']}  •  {rec['info']}"
+            if len(lbl_txt) > 46:
+                lbl_txt = lbl_txt[:45] + "…"
             ctk.CTkButton(
-                row, text=f"{rec['item']['name']}   •   {rec['info']}", anchor="w", height=28, corner_radius=7,
+                row, text=lbl_txt, anchor="w", height=28, corner_radius=7,
                 fg_color="transparent", hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"),
                 command=lambda i=idx: self._select_recent(i),
             ).pack(side="left", fill="x", expand=True, padx=(4, 2))
-            ctk.CTkLabel(row, text=rec["price"], text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="left", padx=6)
-            ctk.CTkButton(row, text="✕", width=24, height=24, corner_radius=6, fg_color="transparent", hover_color=P["RED_BG"], text_color=P["MUTED"], font=(FONT, 10), command=lambda i=idx: self._del_recent(i)).pack(side="right", padx=3)
 
     def _select_recent(self, idx):
         if not (0 <= idx < len(self.recent_list)):
@@ -11114,9 +11278,12 @@ class BSSPhoenixCTkApp:
             for i, x in enumerate(arr):
                 r = ctk.CTkFrame(box, fg_color=P["SIDEBAR"], corner_radius=7)
                 r.pack(fill="x", pady=2)
-                ctk.CTkLabel(r, text=x["name"], text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w").pack(side="left", padx=8, pady=5, fill="x", expand=True)
-                ctk.CTkLabel(r, text=x["disp"], text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="left", padx=4)
                 ctk.CTkButton(r, text="✕", width=22, height=22, corner_radius=5, fg_color="transparent", hover_color=P["RED_BG"], text_color=P["MUTED"], font=(FONT, 10), command=lambda s=side, idx=i: self._rm_trade(s, idx)).pack(side="right", padx=3)
+                ctk.CTkLabel(r, text=x["disp"], text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="right", padx=4)
+                nm_s = x["name"]
+                if len(nm_s) > 26:
+                    nm_s = nm_s[:25] + "…"
+                ctk.CTkLabel(r, text=nm_s, text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w", width=10).pack(side="left", padx=(8, 4), pady=5, fill="x", expand=True)
 
     def _render_market_watch(self):
         for w in self.mw_scroll.winfo_children():
@@ -11235,7 +11402,7 @@ class BSSPhoenixCTkApp:
         win = ctk.CTkToplevel(self.root)
         self.settings_win = win
         win.title("Settings & Updates — BSS Value Inspector" if en else "Настройки и обновления")
-        win.geometry("480x440")
+        win.geometry("500x456")
         win.resizable(False, False)
         win.configure(fg_color=P["BG"])
         win.attributes("-topmost", True)
@@ -11291,14 +11458,16 @@ class BSSPhoenixCTkApp:
         ctk.CTkCheckBox(g2, text="Show OCR Scan Debug" if en else "Показывать отладку OCR", variable=dbg_var, fg_color=P["BLURPLE"], command=lambda: self._set_debug(dbg_var.get())).pack(anchor="w", padx=12, pady=(0, 6))
         hk_r = ctk.CTkFrame(g2, fg_color="transparent")
         hk_r.pack(fill="x", padx=12, pady=(0, 8))
-        ctk.CTkLabel(hk_r, text=f"Hotkeys: {self.settings['snip_hotkey']['label']} / {self.settings['scan_hotkey']['label']}", text_color=P["MUTED"], font=(FONT, 11)).pack(side="left")
-        ctk.CTkButton(hk_r, text="Change…" if en else "Изменить…", width=84, height=26, corner_radius=7, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], command=self._open_hotkey_dialog).pack(side="right")
+        hk_prefix = "Hotkeys" if en else "Клавиши"
+        ctk.CTkLabel(hk_r, text=f"{hk_prefix}: {self.settings['snip_hotkey']['label']} / {self.settings['scan_hotkey']['label']}", text_color=P["MUTED"], font=(FONT, 11)).pack(side="left")
+        ctk.CTkButton(hk_r, text="Change…" if en else "Изменить…", width=88, height=26, corner_radius=7, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], command=self._open_hotkey_dialog).pack(side="right")
 
         g3 = ctk.CTkFrame(t_set, fg_color=P["CARD"], corner_radius=10)
         g3.pack(fill="x")
         cur_loc = INSTALL_DIR if os.path.isdir(INSTALL_DIR) else APP_DIR
+        disp_loc = ("…" + cur_loc[-50:]) if len(cur_loc) > 53 else cur_loc
         ctk.CTkLabel(
-            g3, text=f"📁 {cur_loc}", text_color=P["MUTED"], font=(FONT, 10), anchor="w",
+            g3, text=f"📁 {disp_loc}", text_color=P["MUTED"], font=(FONT, 10), anchor="w",
         ).pack(fill="x", padx=12, pady=(8, 2))
         sr = ctk.CTkFrame(g3, fg_color="transparent")
         sr.pack(fill="x", padx=12, pady=(4, 10))
@@ -11319,30 +11488,40 @@ class BSSPhoenixCTkApp:
 
         ub = ctk.CTkFrame(t_upd, fg_color="transparent")
         ub.pack(fill="x")
-        self.btn_m_chk = ctk.CTkButton(ub, text=tr("upd_check_btn"), width=106, height=30, corner_radius=8, fg_color=P["BLURPLE"], command=lambda: self._start_app_update_check(manual=True))
-        self.btn_m_chk.pack(side="left", padx=(0, 6))
-        self.btn_m_inst = ctk.CTkButton(ub, text="Update" if en else "Обновить", width=116, height=30, corner_radius=8, fg_color=P["GREEN"], command=self._start_download_and_install_update)
+        self.btn_m_chk = ctk.CTkButton(ub, text=tr("upd_check_btn"), width=104 if en else 124, height=30, corner_radius=8, fg_color=P["BLURPLE"], command=lambda: self._start_app_update_check(manual=True))
+        self.btn_m_chk.pack(side="left", padx=(0, 5))
+        self.btn_m_inst = ctk.CTkButton(ub, text="Update" if en else "Обновить", width=92, height=30, corner_radius=8, fg_color=P["GREEN"], command=self._start_download_and_install_update)
         if self.pending_update_info:
-            self.btn_m_inst.pack(side="left", padx=(0, 6))
+            self.btn_m_inst.pack(side="left", padx=(0, 5))
         self._refresh_upd_modal(self.pending_update_info)
         if can_rollback_core():
-            ctk.CTkButton(ub, text="Rollback", width=76, height=30, corner_radius=8, fg_color=P["CARD_ALT"], text_color=P["GOLD"], command=self._do_rollback).pack(side="left", padx=(0, 6))
+            ctk.CTkButton(ub, text="Rollback" if en else "Откат", width=68, height=30, corner_radius=8, fg_color=P["CARD_ALT"], text_color=P["GOLD"], command=self._do_rollback).pack(side="left", padx=(0, 5))
         if os.path.isfile(CRASH_LOG_PATH):
-            ctk.CTkButton(ub, text="Log", width=48, height=30, corner_radius=8, fg_color=P["CARD_ALT"], command=lambda: os.startfile(CRASH_LOG_PATH)).pack(side="right")
+            ctk.CTkButton(ub, text="Log", width=44, height=30, corner_radius=8, fg_color=P["CARD_ALT"], command=lambda: os.startfile(CRASH_LOG_PATH)).pack(side="right")
         if self.update_cfg.get("github_repo"):
-            ctk.CTkButton(ub, text="GitHub", width=66, height=30, corner_radius=8, fg_color=P["CARD_ALT"], command=lambda: webbrowser.open(f"https://github.com/{self.update_cfg['github_repo']}/releases")).pack(side="right", padx=(0, 5))
+            ctk.CTkButton(ub, text="GitHub", width=62, height=30, corner_radius=8, fg_color=P["CARD_ALT"], command=lambda: webbrowser.open(f"https://github.com/{self.update_cfg['github_repo']}/releases")).pack(side="right", padx=(0, 5))
 
         # Tab 3: Quick Guide
-        for ttl, desc, col in [
-            ("1. Scan Area (Alt+Q)", "Highlight any item card in Roblox or Discord. Reads stats, 0–5★ potential, and detects Caustic / Hard / Soft / Swirled waxes.", P["GOLD"]),
-            ("2. 🟣 1/5 Caustic Gamble EV", "Surviving 1 Caustic Wax (25% chance) with 4 open slots adds Swirled Wax re-roll value. Click any slot to test!", P["PURPLE"]),
-            ("3. 📈 Live Market Watch", "Tracks live price drops & rises automatically every 20 min. Click any item in Market Watch to inspect it.", P["CYAN"]),
-            ("4. 📋 Paste & Copy", "Press Ctrl+V to scan copied images or Discord text. Click '📋 Copy' to share clean formatted values.", P["GREEN"]),
-        ]:
+        guide_items = (
+            [
+                ("1. Scan Area (Alt+Q)", "Highlight any item card on screen. Reads stats, 0–5★ potential, item icons, and detects Caustic / Hard / Soft / Swirled waxes.", P["GOLD"]),
+                ("2. 🧪 1/5 Caustic Gamble EV", "Surviving 1 Caustic Wax (25% chance) with 4 open slots adds Swirled Wax re-roll value. Click any wax slot to test!", P["GREEN"]),
+                ("3. 📈 Live Market Watch", "Tracks live price shifts automatically every 20 min. Click any item in Market Watch to inspect it.", P["CYAN"]),
+                ("4. 📋 Paste & Mini Mode", "Press Ctrl+V to scan copied images or text. Use Mini Mode (◱) for a compact bar — double-click it to expand back.", P["PURPLE"]),
+            ]
+            if en else
+            [
+                ("1. Выделение области (Alt+Q)", "Обведите любую карточку предмета на экране. Определяет звёзды (0–5★), иконки, статы и все 4 типа воска (Caustic / Hard / Soft / Swirled).", P["GOLD"]),
+                ("2. 🧪 1/5 Caustic Gamble EV", "Выживший 1 Caustic Wax (шанс 25%) с 4 свободными слотами даёт доплату за реролл Swirled. Кликайте по слотам для расчёта!", P["GREEN"]),
+                ("3. 📈 Живой рынок (Market)", "Отслеживает актуальные сдвиги цен каждые 20 минут. Кликните по любому предмету в списке, чтобы открыть его.", P["CYAN"]),
+                ("4. 📋 Буфер и Мини-режим", "Ctrl+V сканирует скопированный скрин или текст. Мини-режим (◱) делает компактную полоску — двойной клик возвращает полное окно.", P["PURPLE"]),
+            ]
+        )
+        for ttl, desc, col in guide_items:
             gc = ctk.CTkFrame(t_gde, fg_color=P["CARD"], corner_radius=9)
             gc.pack(fill="x", pady=4)
             ctk.CTkLabel(gc, text=ttl, text_color=col, font=(FONT, 12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(6, 1))
-            ctk.CTkLabel(gc, text=desc, text_color=P["MUTED"], font=(FONT, 10), anchor="w", justify="left", wraplength=415).pack(fill="x", padx=10, pady=(0, 6))
+            ctk.CTkLabel(gc, text=desc, text_color=P["MUTED"], font=(FONT, 10), anchor="w", justify="left", wraplength=435).pack(fill="x", padx=10, pady=(0, 6))
 
     def _set_lang(self, l):
         global CURRENT_LANG
@@ -11523,6 +11702,10 @@ class BSSPhoenixCTkApp:
                 self.icon_matcher.load()
             except Exception:
                 pass
+            try:
+                self.icon_matcher.sync_beequip_icons(self.update_cfg, allow_network=True)
+            except Exception:
+                pass
 
     def _resolve_ocr(self, lines, stars, icon_color, waxes_vis, thumbs, source):
         if thumbs:
@@ -11537,12 +11720,12 @@ class BSSPhoenixCTkApp:
             cands = infer_beequip_candidates_from_stats(self.db, lines, bq_info, icon_color=icon_color)
             if thumbs and self.icon_matcher.sigs:
                 bq_keys = {k for k, it in self.db.items.items() if it["type"] == "beequip"}
-                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=bq_keys, region_order=("top", "full"), top_k=5)
+                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=bq_keys, region_order=("top_in", "top", "full"), top_k=6)
                 if vis:
                     vm = {k: sc for sc, k in vis}
                     if cands:
-                        scored = [(vm.get(c["key"], 65.0) + i * 5.0, c) for i, c in enumerate(cands)]
-                        if vis[0][0] < 32.0 and vis[0][1] in self.db.items and all(c["key"] != vis[0][1] for c in cands):
+                        scored = [(vm.get(c["key"], 65.0) + i * 2.5, c) for i, c in enumerate(cands)]
+                        if vis[0][0] < 36.0 and vis[0][1] in self.db.items and all(c["key"] != vis[0][1] for c in cands):
                             scored.append((vis[0][0] - 4.0, self.db.items[vis[0][1]]))
                         scored.sort(key=lambda x: x[0])
                         cands = [it for _, it in scored[:5]]
@@ -11560,18 +11743,21 @@ class BSSPhoenixCTkApp:
             if vs:
                 return vs[0], None, True, vs[:6], None
         if thumbs and self.icon_matcher.sigs:
-            vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=set(self.db.items.keys()), region_order=("full", "top", "mid"), top_k=6)
+            vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=set(self.db.items.keys()), region_order=("top_in", "top", "full", "mid"), top_k=6)
             if vis and vis[0][0] <= 46.0:
                 best = [self.db.items[k] for _, k in vis if k in self.db.items]
                 if best:
-                    return best[0], None, True, best[:5], None
+                    return best[0], (bq_info if best[0]["type"] == "beequip" else None), True, best[:5], None
         return None, None, False, [], "Nothing recognized — try dragging tightly around the card."
 
     def _scan_rect(self, x, y, w, h, source="Snip"):
         if self.ocr_busy:
             return
         self.ocr_busy = True
-        self._set_status("Scanning…" if CURRENT_LANG == "en" else "Сканирую…")
+        msg = "Scanning…" if CURRENT_LANG == "en" else "Сканирую…"
+        self._set_status(msg)
+        if self.is_mini:
+            self._set_mini_info(sub=msg)
 
         def worker():
             try:
@@ -11589,12 +11775,16 @@ class BSSPhoenixCTkApp:
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_ctrl_v(self):
-        if self.root.focus_get() == self.search_entry._entry:
+        foc = self.root.focus_get()
+        if foc == self.search_entry._entry or (hasattr(self, "trade_search_entry") and foc == self.trade_search_entry._entry):
             return
         if self.ocr_busy:
             return
         self.ocr_busy = True
-        self._set_status("Scanning clipboard…" if CURRENT_LANG == "en" else "Сканирую буфер…")
+        msg = "Scanning clipboard…" if CURRENT_LANG == "en" else "Сканирую буфер…"
+        self._set_status(msg)
+        if self.is_mini:
+            self._set_mini_info(sub=msg)
         clip_txt = ""
         try:
             clip_txt = self.root.clipboard_get()
@@ -11626,7 +11816,10 @@ class BSSPhoenixCTkApp:
             return
         self.ocr_busy = True
         if source != "Hover":
-            self._set_status("Scanning…" if CURRENT_LANG == "en" else "Сканирую…")
+            msg = "Scanning…" if CURRENT_LANG == "en" else "Сканирую…"
+            self._set_status(msg)
+            if self.is_mini:
+                self._set_mini_info(sub=msg)
         cx, cy = get_cursor_pos()
         vx, vy, vw, vh = get_virtual_screen_rect()
         ar = (self.root.winfo_rootx(), self.root.winfo_rooty(), self.root.winfo_width(), self.root.winfo_height())
@@ -11989,6 +12182,8 @@ class BSSPhoenixCTkApp:
                 try:
                     if kind == "status":
                         self.status_var.set(payload)
+                        if self.is_mini and payload:
+                            self._set_mini_info(sub=payload)
                     elif kind == "hotkey":
                         if payload == "SNIP":
                             self.start_snip_scan()

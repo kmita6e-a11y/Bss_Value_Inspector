@@ -1,22 +1,25 @@
 {
   "schema_version": 2,
-  "app_version": "1.7",
+  "app_version": "1.8",
   "launcher_version": "4.1",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-15T10:18:38Z",
+  "released_at": "2026-12-15T14:13:07Z",
   "changelog": [
-    "Fixed wax detection for all 4 real wax types (Hard, Soft, Swirled, Caustic) and ignored checkmarks/crosses so the 5th slot is never misread|Added real in-game icons for all 41 beequips (Toy Drum, Paperclip, Smiley Sticker, etc.)|Added real wax icons directly inside the 5 wax slot buttons and 1/5 Caustic preset|Replaced remaining Snip label with Scan"
+    "Visual icon recognition for all 41 beequips on nameless cards",
+    "Fixed Mini Mode button clipping, disabled blank fullscreen maximize, added double-click to expand",
+    "Added Critical Chance stat parsing and fixed unwaxed card detection",
+    "Fixed toolbar overflow, Hotkey dialog clipping, Logs horizontal scroll, and EN/RU modal layouts"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "3b3b6cc61acaf98e33498e475061ec4d6a33d3987013ab7d084a279dd5674a8c",
-    "size": 571668,
+    "sha256": "5ae170b573f49583ec5ef59e66a08c35d72cc7d1b6fde40662588453ebe24124",
+    "size": 580801,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "91e4d506f4f367eb80713f45cf0c55e11e3c3b24b5700b3172eb947b19173adb",
-    "size": 21521345,
+    "sha256": "869b2c3ee999ca1549995c2483721c113447b5fdb990bad2e300e6734883908b",
+    "size": 21523310,
     "url": ""
   }
 }
