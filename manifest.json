@@ -1,25 +1,24 @@
 {
   "schema_version": 2,
-  "app_version": "1.8",
+  "app_version": "1.9",
   "launcher_version": "4.1",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-15T14:13:07Z",
+  "released_at": "2026-12-15T15:39:44Z",
   "changelog": [
-    "Visual icon recognition for all 41 beequips on nameless cards",
-    "Fixed Mini Mode button clipping, disabled blank fullscreen maximize, added double-click to expand",
-    "Added Critical Chance stat parsing and fixed unwaxed card detection",
-    "Fixed toolbar overflow, Hotkey dialog clipping, Logs horizontal scroll, and EN/RU modal layouts"
+    "Live rolled beequip pricing with per-item market adjustments for Toy Drum, Snow Tiara, Smiley Sticker, Elf Cap, Paper Angel, Reindeer Antlers, Camphor Lipbalm, Pink Shades, Toy Horn, Pinecone, and Kazoo",
+    "Updated live prices for Turpentine (1.5 signs), Cubs, Vouchers, High-Tier Hive Skins, Rare Stickers, and Unwaxed Beequips (including 4.9% BFC Snow Tiara)",
+    "Clicking any beequip row in Market Watch now jumps straight to its exact waxed or unwaxed roll in Inspector"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "5ae170b573f49583ec5ef59e66a08c35d72cc7d1b6fde40662588453ebe24124",
-    "size": 580801,
+    "sha256": "ac0691cf884cdf289ff13cc20c96a8ab7f7268ea22c4fb8f719b93d7ca685fb5",
+    "size": 590276,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "869b2c3ee999ca1549995c2483721c113447b5fdb990bad2e300e6734883908b",
-    "size": 21523310,
+    "sha256": "780f4971de86d557087c614d24f746563f54785af4edf94f1de795651b826f3c",
+    "size": 21525311,
     "url": ""
   }
 }

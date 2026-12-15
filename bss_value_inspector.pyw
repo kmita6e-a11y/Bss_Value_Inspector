@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.8"
+APP_VERSION = "1.9"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -113,7 +113,7 @@ AUTO_CHECK_INTERVAL = 3 * 3600    # Тихая автопроверка даты
 FULL_RESYNC_INTERVAL = 24 * 3600  # Полная пересверка раз в 24 часа (на случай, если дату забыли поменять)
 SHEET_ID = "1s442ZexdU2sBVeZSbAl3c6y3rht7o8MiQhaC0He-YDw"
 HTTP_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-TURP_COST = 2.0
+TURP_COST = 1.5
 
 LOG_DIR = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Roblox", "logs")
 LOG_PATTERN = re.compile(
@@ -399,8 +399,23 @@ LIVE_MARKET = {
     "wax_ev_config": dict(DEFAULT_WAX_EV_CFG),
     "overrides": {},
     "unwaxed_overrides": {},
+    "waxed_overrides": {},
+    "waxed_scales": {},
     "caustic_overrides": {},
 }
+
+
+def _round_market_val(v):
+    if v is None:
+        return None
+    v = max(0.0, float(v))
+    if v >= 10.0:
+        return float(round(v))
+    if v >= 3.0:
+        return round(v * 2.0) / 2.0
+    if v >= 0.5:
+        return round(v * 4.0) / 4.0
+    return round(v, 2)
 
 
 def apply_live_market_dict(data):
@@ -426,6 +441,18 @@ def apply_live_market_dict(data):
             LIVE_MARKET["unwaxed_overrides"] = {
                 str(k).strip().lower(): v for k, v in data["unwaxed_overrides"].items()
                 if isinstance(v, dict) and not str(k).startswith("_")
+            }
+        if isinstance(data.get("waxed_overrides"), dict):
+            LIVE_MARKET["waxed_overrides"] = {
+                norm_compact(k): [r for r in v if isinstance(r, dict)]
+                for k, v in data["waxed_overrides"].items()
+                if isinstance(v, list) and not str(k).startswith("_")
+            }
+        if isinstance(data.get("waxed_scales"), dict):
+            LIVE_MARKET["waxed_scales"] = {
+                norm_compact(k): [r for r in v if isinstance(r, dict)]
+                for k, v in data["waxed_scales"].items()
+                if isinstance(v, list) and not str(k).startswith("_")
             }
         if isinstance(data.get("caustic_overrides"), dict):
             LIVE_MARKET["caustic_overrides"] = {
@@ -469,13 +496,82 @@ def get_live_override(item_key):
         return LIVE_MARKET.get("overrides", {}).get(norm_compact(item_key))
 
 
-def get_unwaxed_override(item_key, pot):
+def get_unwaxed_override(item_key, pot, stat_raw=""):
     if not item_key:
         return None
     k = norm_compact(item_key)
+    st = norm_compact(stat_raw) if stat_raw else ""
     with LIVE_MARKET_LOCK:
         uo = LIVE_MARKET.get("unwaxed_overrides", {})
+        if st:
+            hit = uo.get(f"{k}:{pot}:{st}")
+            if hit:
+                return hit
         return uo.get(f"{k}:{pot}")
+
+
+def get_waxed_adjustment(item_key, sub_title, row_lbl, col_lbl, base_lo, base_hi):
+    if not item_key:
+        return None
+    k = norm_compact(item_key)
+    s_norm = norm_compact(sub_title or "")
+    r_norm = norm_compact(row_lbl or "")
+    c_norm = norm_compact(col_lbl or "")
+    with LIVE_MARKET_LOCK:
+        rules = list(LIVE_MARKET.get("waxed_overrides", {}).get(k, []))
+        scales = list(LIVE_MARKET.get("waxed_scales", {}).get(k, []))
+    for rule in rules:
+        if rule.get("low") is None:
+            continue
+        rs = norm_compact(rule.get("sub", ""))
+        rr = norm_compact(rule.get("row", ""))
+        rc = norm_compact(rule.get("col", ""))
+        if rs and rs not in s_norm:
+            continue
+        if rr and rr != r_norm:
+            continue
+        if rc and rc != c_norm:
+            continue
+        lo = float(rule["low"])
+        hi = float(rule.get("high", lo))
+        return {
+            "low": lo,
+            "high": hi,
+            "trend": str(rule.get("trend") or ""),
+            "note": str(rule.get("note") or ""),
+            "kind": "override",
+        }
+    if base_lo is not None and scales:
+        b_hi = base_lo if base_hi is None else base_hi
+        b_mid = (base_lo + b_hi) / 2.0
+        for sc_rule in scales:
+            ss = norm_compact(sc_rule.get("sub", ""))
+            sr = norm_compact(sc_rule.get("row_contains", ""))
+            sc_c = norm_compact(sc_rule.get("col_contains", ""))
+            if ss and ss not in s_norm:
+                continue
+            if sr and sr not in r_norm:
+                continue
+            if sc_c and sc_c not in c_norm:
+                continue
+            min_p = float(sc_rule.get("min_price", 0.0) or 0.0)
+            if b_mid < min_p:
+                continue
+            factor = float(sc_rule.get("scale", 1.0) or 1.0)
+            if abs(factor - 1.0) < 1e-4:
+                continue
+            nlo = _round_market_val(base_lo * factor)
+            nhi = _round_market_val(b_hi * factor)
+            if nhi < nlo:
+                nhi = nlo
+            return {
+                "low": nlo,
+                "high": nhi,
+                "trend": str(sc_rule.get("trend") or ("down" if factor < 1.0 else "up")),
+                "note": str(sc_rule.get("note") or ""),
+                "kind": "scale",
+            }
+    return None
 
 
 def get_caustic_override(item_key, pot):
@@ -492,6 +588,7 @@ def get_live_override_count():
         return (
             len(LIVE_MARKET.get("overrides", {}))
             + len(LIVE_MARKET.get("unwaxed_overrides", {}))
+            + sum(len(v) for v in LIVE_MARKET.get("waxed_overrides", {}).values())
             + len(LIVE_MARKET.get("caustic_overrides", {}))
         )
 
@@ -4109,13 +4206,20 @@ def _short_range(lo, hi):
 
 
 def _get_item_top_waxed_target(item):
-    """Находит реалистичную верхнюю цель (top-tier rolled value) из таблиц биквипа для расчёта EV."""
+    """Находит реалистичную верхнюю цель (top-tier rolled value) из таблиц биквипа с учётом живого рынка для расчёта EV."""
     mids = []
+    ik = item.get("key", "")
     for sub in item.get("subtables", []):
-        for _rl, vals in sub.get("rows", []):
-            for cell in vals:
+        stitle = sub.get("title", "")
+        cols = sub.get("cols", [])
+        for r_lbl, vals in sub.get("rows", []):
+            for ci, cell in enumerate(vals):
                 _, lo, hi, _, is_ps = parse_price_info(cell)
                 if lo is not None and not is_ps:
+                    c_lbl = cols[ci] if ci < len(cols) else ""
+                    adj = get_waxed_adjustment(ik, stitle, r_lbl, c_lbl, lo, hi)
+                    if adj:
+                        lo, hi = adj["low"], adj["high"]
                     hi = lo if hi is None else hi
                     mid = (lo + hi) / 2.0
                     if mid > 0.25:
@@ -4316,11 +4420,13 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     unw_matrix = item.get("unwaxed_matrix")
     unw_entry = None
     unw_stat_lbl = ""
+    unw_stat_raw = ""
 
     if unw_matrix and unw_matrix.get("stats"):
         if wax_mode == "unwaxed":
             s_idx = max(0, min(unw_stat_idx, len(unw_matrix["stats"]) - 1))
-            unw_stat_lbl = expand_stat_readable(unw_matrix["stats"][s_idx])
+            unw_stat_raw = unw_matrix["stats"][s_idx]
+            unw_stat_lbl = expand_stat_readable(unw_stat_raw)
             unw_entry = unw_matrix["prices"].get((pot, s_idx))
         else:
             # В режиме waxed/partial (где селектор базового unwaxed-стата скрыт) берём минимальную базовую цену
@@ -4343,7 +4449,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         sheet_unw_str = pretty_price(unw_entry[0], unw_lo, unw_hi)
 
     # Проверяем живой рыночный оверрайд для Unwaxed биквипа (автоматически обновляет Unwaxed + Turpentine + Caustic EV!)
-    u_ov = get_unwaxed_override(item["key"], pot)
+    u_ov = get_unwaxed_override(item["key"], pot, stat_raw=unw_stat_raw)
     if u_ov and u_ov.get("low") is not None:
         unw_lo = float(u_ov["low"])
         unw_hi = float(u_ov.get("high", unw_lo))
@@ -4365,8 +4471,13 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         if unw_entry and unw_entry[1] is not None:
             p_str = fmt_signs(unw_lo, unw_hi) if unw_live_note else pretty_price(unw_entry[0], unw_lo, unw_hi)
             ck = price_color_key(unw_lo, unw_hi)
+            unw_sub = (
+                (f"was {sheet_unw_str}" if CURRENT_LANG == "en" else f"было {sheet_unw_str}")
+                if (unw_live_note and sheet_unw_str and sheet_unw_str != p_str) else ""
+            )
             return {
                 "stat_title": (tr("unwaxed_title") + (" • LIVE" if unw_live_note else "")),
+                "stat_sub": unw_sub,
                 "stat_price_str": p_str, "stat_lo": unw_lo, "stat_hi": unw_hi, "stat_color_key": ck,
                 "show_turp": False, "turp_title": "", "turp_price_str": "",
                 "turp_lo": None, "turp_hi": None, "turp_color_key": "MUTED", "turp_better": False,
@@ -4379,6 +4490,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
             }
         return {
             "stat_title": tr("unwaxed_title"),
+            "stat_sub": "",
             "stat_price_str": tr("tbd"), "stat_lo": None, "stat_hi": None, "stat_color_key": "MUTED",
             "show_turp": False, "turp_title": "", "turp_price_str": "",
             "turp_lo": None, "turp_hi": None, "turp_color_key": "MUTED", "turp_better": False,
@@ -4407,6 +4519,9 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     stat_raw, stat_lo, stat_hi = "TBD", None, None
     readable_parts = []
     missing_req = bool(req_rule and not has_req_ability)
+    waxed_live = False
+    waxed_live_sub = ""
+    waxed_live_note = ""
 
     if missing_req:
         req_short = req_rule[2]
@@ -4423,13 +4538,16 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         if req_rule and has_req_ability:
             readable_parts.append(req_rule[2])
         subtables = item.get("subtables", [])
+        sub_title_cur = r_lbl_cur = c_lbl_cur = ""
         if subtables and 0 <= sub_idx < len(subtables):
             sub = subtables[sub_idx]
+            sub_title_cur = sub.get("title", "")
             if sub["title"] not in ("Main", "Основная", "Capacity", "CRAH") and not sub["title"].startswith("Pinecone"):
                 readable_parts.append(sub["title"])
             if 0 <= row_idx < len(sub["rows"]):
                 r_lbl, vals = sub["rows"][row_idx]
                 c_lbl = sub["cols"][col_idx] if 0 <= col_idx < len(sub["cols"]) else ""
+                r_lbl_cur, c_lbl_cur = r_lbl, c_lbl
                 raw_cell = vals[col_idx] if 0 <= col_idx < len(vals) else "TBD"
                 for part in (expand_stat_readable(c_lbl), expand_stat_readable(r_lbl)):
                     if part and part not in ("Базовая цена", "Base value", "Цена", "Value", "Любые статы", "Any stats", "Базовый", "Rose Headband"):
@@ -4444,7 +4562,23 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
             stat_price_str = tr("pot_dep")
             stat_color_key = "MUTED"
         else:
-            stat_price_str = pretty_price(stat_raw, stat_lo, stat_hi)
+            sheet_stat_str = pretty_price(stat_raw, stat_lo, stat_hi) if stat_lo is not None else ""
+            w_adj = get_waxed_adjustment(item["key"], sub_title_cur, r_lbl_cur, c_lbl_cur, stat_lo, stat_hi)
+            if w_adj:
+                stat_lo = w_adj["low"]
+                stat_hi = w_adj["high"]
+                stat_price_str = fmt_signs(stat_lo, stat_hi)
+                waxed_live = True
+                if sheet_stat_str and sheet_stat_str != stat_price_str:
+                    waxed_live_sub = f"was {sheet_stat_str}" if CURRENT_LANG == "en" else f"было {sheet_stat_str}"
+                w_nt = w_adj.get("note") or ""
+                waxed_live_note = (
+                    f"Live market" + (f" ({w_nt})" if w_nt else "") + (f" • was {sheet_stat_str}" if (sheet_stat_str and sheet_stat_str != stat_price_str) else "")
+                    if CURRENT_LANG == "en"
+                    else f"Живой рынок" + (f" ({w_nt})" if w_nt else "") + (f" • было {sheet_stat_str}" if (sheet_stat_str and sheet_stat_str != stat_price_str) else "")
+                )
+            else:
+                stat_price_str = pretty_price(stat_raw, stat_lo, stat_hi)
             if wax_mode == "partial" and stat_lo is not None and stat_lo >= 3.0:
                 stat_price_str = f"{stat_price_str} ↑"
             stat_color_key = price_color_key(stat_lo, stat_hi)
@@ -4463,6 +4597,8 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     turp_color_key = "GREEN" if turp_better else "MUTED"
 
     extra_parts = []
+    if waxed_live_note:
+        extra_parts.append(waxed_live_note)
     if turp_formula:
         extra_parts.append(turp_formula)
     if wax_mode == "partial":
@@ -4503,7 +4639,8 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         mini_price = stat_price_str
 
     return {
-        "stat_title": tr("stats_title"),
+        "stat_title": (tr("stats_title") + (" • LIVE" if waxed_live else "")),
+        "stat_sub": waxed_live_sub,
         "stat_price_str": stat_price_str, "stat_lo": stat_lo, "stat_hi": stat_hi, "stat_color_key": stat_color_key,
         "show_turp": True, "turp_title": turp_title, "turp_price_str": turp_price_str,
         "turp_lo": turp_lo, "turp_hi": turp_hi, "turp_color_key": turp_color_key, "turp_better": turp_better,
@@ -10983,7 +11120,7 @@ class BSSPhoenixCTkApp:
         self.t1_lbl_var.set(ev["stat_title"])
         self.t1_val_var.set(ev["stat_price_str"])
         self.t1_val_lbl.configure(text_color=col_map.get(ev["stat_color_key"], P["GOLD"]))
-        self.t1_sub_var.set("")
+        self.t1_sub_var.set(ev.get("stat_sub", ""))
 
         self.t2_prog.pack_forget()
         if ev["show_turp"]:
@@ -11285,6 +11422,41 @@ class BSSPhoenixCTkApp:
                     nm_s = nm_s[:25] + "…"
                 ctk.CTkLabel(r, text=nm_s, text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w", width=10).pack(side="left", padx=(8, 4), pady=5, fill="x", expand=True)
 
+    def _open_market_watch_item(self, item, preset_state=None):
+        self.switch_tab("inspector")
+        if preset_state and item.get("type") == "beequip":
+            self.bq_pot = preset_state.get("pot", 5)
+            self.bq_wax_slots = list(preset_state.get("wax_slots") or ["hard"] * 5)[:5]
+            self._sync_wax_mode()
+            self.bq_sub_idx = preset_state.get("sub", 0)
+            self.bq_row_idx = preset_state.get("row", 0)
+            self.bq_col_idx = preset_state.get("col", 0)
+            self.bq_unw_stat_idx = preset_state.get("unw_stat", 0)
+            self.req_ab_var.set(bool(preset_state.get("req_ab", True)))
+            self.show_item(item, source="Market Watch", preserve_state=True)
+        else:
+            self.show_item(item, source="Market Watch")
+
+    def _find_waxed_rule_coords(self, item, rule):
+        rs = norm_compact(rule.get("sub", ""))
+        rr = norm_compact(rule.get("row", ""))
+        rc = norm_compact(rule.get("col", ""))
+        for si, sub in enumerate(item.get("subtables", [])):
+            if rs and rs not in norm_compact(sub.get("title", "")):
+                continue
+            cols = sub.get("cols", [])
+            for ri, (r_lbl, vals) in enumerate(sub.get("rows", [])):
+                if rr and rr != norm_compact(r_lbl):
+                    continue
+                for ci, cell in enumerate(vals):
+                    c_lbl = cols[ci] if ci < len(cols) else ""
+                    if rc and rc != norm_compact(c_lbl):
+                        continue
+                    _, lo, hi, _, _ = parse_price_info(cell)
+                    sp = pretty_price(cell, lo, hi) if lo is not None else ""
+                    return si, ri, ci, sp
+        return 0, 0, 0, ""
+
     def _render_market_watch(self):
         for w in self.mw_scroll.winfo_children():
             w.destroy()
@@ -11294,27 +11466,61 @@ class BSSPhoenixCTkApp:
         with LIVE_MARKET_LOCK:
             ovs = dict(LIVE_MARKET.get("overrides", {}))
             uovs = dict(LIVE_MARKET.get("unwaxed_overrides", {}))
+            wovs = {k: list(v) for k, v in LIVE_MARKET.get("waxed_overrides", {}).items()}
             covs = dict(LIVE_MARKET.get("caustic_overrides", {}))
             upd = LIVE_MARKET.get("updated_at", "")
         self.mw_sub_var.set(f"Turpentine: {fmt_num(get_turp_cost())} signs  •  " + (f"Updated: {upd[:16].replace('T',' ')} UTC" if upd else "Live prices"))
         rows = []
+        # 1) Waxed beequip highlights
+        for wk, rules in wovs.items():
+            it = self.db.items.get(wk)
+            if not it:
+                continue
+            for rule in rules:
+                if rule.get("low") is None or rule.get("show_in_watch") is False:
+                    continue
+                si, ri, ci, sp = self._find_waxed_rule_coords(it, rule)
+                rlbl = str(rule.get("label") or "").strip()
+                nt = str(rule.get("note") or "").strip()
+                sub_lbl = f"{rlbl} • {nt}" if (rlbl and nt) else (rlbl or nt or "Waxed")
+                pstate = {"pot": 5, "wax_slots": ["hard"] * 5, "sub": si, "row": ri, "col": ci, "unw_stat": 0, "req_ab": True}
+                rows.append((it, fmt_signs(float(rule["low"]), float(rule.get("high", rule["low"]))), sp, str(rule.get("trend") or "down"), sub_lbl, pstate))
+        # 2) Unwaxed beequips
         for uk, uov in uovs.items():
             parts = uk.split(":")
             it = self.db.items.get(parts[0])
-            pot_tag = f"{parts[1]}★ Unwaxed" if len(parts) > 1 else "Unwaxed"
-            if it and uov.get("low") is not None:
-                sheet_u = it.get("unwaxed_by_pot", {}).get(int(parts[1])) if (len(parts) > 1 and parts[1].isdigit()) else None
-                sp = sheet_u[0] if sheet_u else ""
-                sub_lbl = f"{pot_tag} • {uov.get('note')}" if uov.get("note") else pot_tag
-                rows.append((it, fmt_signs(float(uov["low"]), float(uov.get("high", uov["low"]))), sp, str(uov.get("trend") or "down"), sub_lbl))
+            if not it or uov.get("low") is None:
+                continue
+            pot_val = int(parts[1]) if (len(parts) > 1 and parts[1].isdigit()) else 5
+            stat_key = parts[2] if len(parts) > 2 else ""
+            unw_idx = 0
+            sp = ""
+            um = it.get("unwaxed_matrix")
+            if stat_key and um and um.get("stats"):
+                for idx_s, s_raw in enumerate(um["stats"]):
+                    if norm_compact(s_raw) == stat_key:
+                        unw_idx = idx_s
+                        ue = um["prices"].get((pot_val, idx_s))
+                        if ue and ue[1] is not None:
+                            sp = pretty_price(ue[0], ue[1], ue[2])
+                        break
+            if not sp:
+                sheet_u = it.get("unwaxed_by_pot", {}).get(pot_val)
+                sp = sheet_u[0] if (sheet_u and sheet_u[1] is not None) else ""
+            pot_tag = f"{pot_val}★ Unwaxed"
+            sub_lbl = f"{pot_tag} • {uov.get('note')}" if uov.get("note") else pot_tag
+            pstate = {"pot": pot_val, "wax_slots": ["", "", "", "", ""], "sub": 0, "row": 0, "col": 0, "unw_stat": unw_idx, "req_ab": True}
+            rows.append((it, fmt_signs(float(uov["low"]), float(uov.get("high", uov["low"]))), sp, str(uov.get("trend") or "down"), sub_lbl, pstate))
+        # 3) Cubs, vouchers, hive skins & stickers
         for k, ov in ovs.items():
             it = self.db.items.get(k)
             if it and ov.get("low") is not None:
-                rows.append((it, fmt_signs(float(ov["low"]), float(ov.get("high", ov["low"]))), it["price_pretty"], str(ov.get("trend") or ""), str(ov.get("note") or tr_cat(it["category"]))))
+                rows.append((it, fmt_signs(float(ov["low"]), float(ov.get("high", ov["low"]))), it["price_pretty"], str(ov.get("trend") or ""), str(ov.get("note") or tr_cat(it["category"])), None))
+        # 4) Caustic overrides
         for ck, cov in covs.items():
             it = self.db.items.get(ck.split(":")[0])
             if it and cov.get("low") is not None:
-                rows.append((it, fmt_signs(float(cov["low"]), float(cov.get("high", cov["low"]))), "", "up", f"1/5 Caustic • {cov.get('note') or 'Live'}"))
+                rows.append((it, fmt_signs(float(cov["low"]), float(cov.get("high", cov["low"]))), "", "up", f"1/5 Caustic • {cov.get('note') or 'Live'}", None))
         if not rows:
             ctk.CTkLabel(
                 self.mw_scroll,
@@ -11322,7 +11528,7 @@ class BSSPhoenixCTkApp:
                 text_color=P["MUTED"], font=(FONT, 12), wraplength=480,
             ).pack(padx=12, pady=16)
             return
-        for it, lp, sp, td, note in rows:
+        for it, lp, sp, td, note, pstate in rows:
             col = P["RED"] if td == "down" else (P["GREEN"] if td == "up" else P["GOLD"])
             arrow = "▼ " if td == "down" else ("▲ " if td == "up" else "")
             card = ctk.CTkFrame(self.mw_scroll, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=10)
@@ -11334,12 +11540,13 @@ class BSSPhoenixCTkApp:
             ctk.CTkLabel(right, text=f"{arrow}{lp}", text_color=col, font=(FONT, 12, "bold"), anchor="e").pack(anchor="e")
             if sp:
                 old_clean = sp.replace(" signs", "").strip()
-                ctk.CTkLabel(right, text=f"was {old_clean}" if en else f"было {old_clean}", text_color=P["MUTED"], font=(FONT, 10), anchor="e").pack(anchor="e")
+                if old_clean != lp.replace(" signs", "").strip():
+                    ctk.CTkLabel(right, text=f"was {old_clean}" if en else f"было {old_clean}", text_color=P["MUTED"], font=(FONT, 10), anchor="e").pack(anchor="e")
 
             # Left clickable name + subtext
             left = ctk.CTkFrame(card, fg_color="transparent")
             left.pack(side="left", fill="x", expand=True, padx=(10, 4), pady=5)
-            open_fn = lambda _e=None, item=it: (self.switch_tab("inspector"), self.show_item(item, source="Market Watch"))
+            open_fn = lambda _e=None, item=it, ps=pstate: self._open_market_watch_item(item, ps)
             btn_nm = ctk.CTkButton(
                 left, text=it["name"], anchor="w", height=22, corner_radius=6,
                 fg_color="transparent", hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 12, "bold"),

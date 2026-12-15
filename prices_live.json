@@ -1,7 +1,7 @@
 {
-  "schema_version": 2,
-  "updated_at": "2026-12-14T21:35:00Z",
-  "turp_cost": 2.0,
+  "schema_version": 3,
+  "updated_at": "2026-12-15T15:40:00Z",
+  "turp_cost": 1.5,
   "wax_ev_config": {
     "caustic_survive_chance": 0.25,
     "hard_success_chance": 0.60,
@@ -10,74 +10,80 @@
   },
   "overrides": {
     "offlinevoucher": {
-      "low": 25,
+      "low": 24,
       "high": 27,
       "trend": "down",
       "note": "Market update"
     },
     "bearbeevoucher": {
-      "low": 9,
-      "high": 9.5,
+      "low": 8,
+      "high": 9,
       "trend": "down",
       "note": "Market update"
     },
     "cubbuddyvoucher": {
       "low": 7,
-      "high": 7.25,
+      "high": 7,
       "trend": "up",
       "note": "Market rise"
     },
     "beegathervoucher": {
-      "low": 6,
-      "high": 6.5,
+      "low": 5,
+      "high": 6,
+      "trend": "down",
+      "note": "Market update"
+    },
+    "2xconvertspeedvoucher": {
+      "low": 3,
+      "high": 4,
       "trend": "down",
       "note": "Market update"
     },
     "beecub": {
-      "low": 215,
-      "high": 225,
+      "low": 220,
+      "high": 240,
       "trend": "down",
       "note": "Market drop"
     },
     "snowcub": {
       "low": 115,
-      "high": 125,
+      "high": 130,
       "trend": "down",
       "note": "Market drop"
     },
     "peppermintcub": {
-      "low": 105,
-      "high": 115,
+      "low": 100,
+      "high": 110,
       "trend": "down",
       "note": "Market drop"
     },
     "gloomycub": {
-      "low": 54,
-      "high": 58,
+      "low": 48,
+      "high": 55,
       "trend": "down",
       "note": "Market drop"
     },
     "noobcub": {
-      "low": 38,
-      "high": 42,
+      "low": 32,
+      "high": 36,
       "trend": "down",
       "note": "Market drop"
     },
     "gingerbreadcub": {
-      "low": 31,
-      "high": 33,
+      "low": 26,
+      "high": 30,
       "trend": "down",
       "note": "Market drop"
     },
     "petalcub": {
-      "low": 27,
-      "high": 29,
+      "low": 25,
+      "high": 30,
       "trend": "down",
       "note": "Market drop"
     },
     "doodlecub": {
-      "low": 17,
-      "high": 19,
+      "low": 15,
+      "high": 18,
       "trend": "down",
       "note": "Market drop"
     },
@@ -94,20 +100,20 @@
       "note": "Market drop"
     },
     "stickcub": {
-      "low": 11,
-      "high": 12,
+      "low": 8,
+      "high": 10,
       "trend": "down",
       "note": "Market drop"
     },
     "starcub": {
-      "low": 8.5,
+      "low": 8,
       "high": 9,
       "trend": "down",
       "note": "Market update"
     },
     "robocub": {
       "low": 7.5,
-      "high": 8.5,
+      "high": 8,
       "trend": "down",
       "note": "Market drop"
     },
@@ -118,16 +124,22 @@
       "note": "Market drop"
     },
     "icycrownedhiveskin": {
-      "low": 35,
-      "high": 38,
+      "low": 31,
+      "high": 35,
       "trend": "down",
       "note": "Market drop"
     },
     "wavypurplehiveskin": {
-      "low": 20,
-      "high": 22,
+      "low": 19,
+      "high": 21,
       "trend": "down",
       "note": "Market update"
+    },
+    "wavydoodlehiveskin": {
+      "low": 8,
+      "high": 8,
+      "trend": "down",
+      "note": "Market drop"
     },
     "wavycyanhiveskin": {
       "low": 1.5,
@@ -154,22 +166,34 @@
       "note": "Market drop"
     },
     "gloweringgummybear": {
-      "low": 12,
-      "high": 13,
+      "low": 11,
+      "high": 12,
       "trend": "down",
       "note": "Market update"
     },
     "roundbasicbee": {
-      "low": 5.5,
+      "low": 5,
       "high": 6,
       "trend": "down",
       "note": "Market drop"
     },
     "cyanhiltedsword": {
       "low": 4,
-      "high": 4.5,
+      "high": 4,
       "trend": "down",
       "note": "Market drop"
+    },
+    "pinetreeforeststamp": {
+      "low": 2,
+      "high": 2,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "leftmythicgemfleuron": {
+      "low": 1.5,
+      "high": 2,
+      "trend": "down",
+      "note": "Market update"
     },
     "leftgoldswirlfleuron": {
       "low": 1.5,
@@ -189,14 +213,330 @@
       "low": 19,
       "high": 21,
       "trend": "down",
-      "note": "Turp ~17-19s"
+      "note": "Turp ~17.5-19.5s"
     },
     "toydrum:4": {
-      "low": 7.5,
+      "low": 8,
       "high": 9,
       "trend": "down",
       "note": "Market update"
+    },
+    "pinkshades:5": {
+      "low": 25,
+      "high": 28,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "pinkshades:4": {
+      "low": 11,
+      "high": 13,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "reindeerantlers:5": {
+      "low": 12,
+      "high": 14,
+      "trend": "down",
+      "note": "Market update"
+    },
+    "reindeerantlers:4": {
+      "low": 5,
+      "high": 6,
+      "trend": "down",
+      "note": "Market update"
+    },
+    "toyhorn:5": {
+      "low": 4,
+      "high": 5,
+      "trend": "down",
+      "note": "Market update"
+    },
+    "toyhorn:4": {
+      "low": 2,
+      "high": 2,
+      "trend": "down",
+      "note": "Market update"
+    },
+    "smileysticker:5": {
+      "low": 1.5,
+      "high": 2,
+      "trend": "down",
+      "note": "Market update"
+    },
+    "smileysticker:4": {
+      "low": 0.75,
+      "high": 1,
+      "trend": "down",
+      "note": "Market update"
+    },
+    "smileysticker:3": {
+      "low": 0.4,
+      "high": 0.5,
+      "trend": "up",
+      "note": "Market update"
+    },
+    "snowtiara:5:49bfc": {
+      "low": 25,
+      "high": 27,
+      "trend": "up",
+      "note": "4.9% BFC base"
+    },
+    "snowtiara:5:4748bfc": {
+      "low": 17,
+      "high": 19,
+      "trend": "up",
+      "note": "4.7-4.8% BFC base"
+    },
+    "snowtiara:4:49bfc": {
+      "low": 16,
+      "high": 18,
+      "trend": "up",
+      "note": "4.9% BFC base"
     }
+  },
+  "waxed_overrides": {
+    "toydrum": [
+      {
+        "sub": "main",
+        "row": "4 bap",
+        "col": "",
+        "low": 35,
+        "high": 40,
+        "trend": "down",
+        "label": "4% BAP",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "5 bap",
+        "col": "",
+        "low": 110,
+        "high": 125,
+        "trend": "down",
+        "label": "5% BAP",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      }
+    ],
+    "snowtiara": [
+      {
+        "sub": "main",
+        "row": "",
+        "col": "6.7 bfc",
+        "low": 80,
+        "high": 95,
+        "trend": "down",
+        "label": "6.7% BFC",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      }
+    ],
+    "smileysticker": [
+      {
+        "sub": "withhm",
+        "row": "10 mark duration",
+        "col": "0 md hb with hm",
+        "low": 95,
+        "high": 105,
+        "trend": "down",
+        "label": "10% MD + HM",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      }
+    ],
+    "elfcap": [
+      {
+        "sub": "main",
+        "row": "6 hah",
+        "col": "2-3 crah",
+        "low": 60,
+        "high": 65,
+        "trend": "down",
+        "label": "6% HaH",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      }
+    ],
+    "paperangel": [
+      {
+        "sub": "main",
+        "row": "2 bap",
+        "col": "0 atl",
+        "low": 42,
+        "high": 45,
+        "trend": "down",
+        "label": "2% BAP",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "2 bap",
+        "col": "1 atl",
+        "low": 60,
+        "high": 70,
+        "trend": "down",
+        "label": "2% BAP + 1% ATL",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      }
+    ],
+    "reindeerantlers": [
+      {
+        "sub": "capacity",
+        "row": "",
+        "col": "4 cap",
+        "low": 36,
+        "high": 40,
+        "trend": "down",
+        "label": "4% Capacity",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      }
+    ],
+    "camphorlipbalm": [
+      {
+        "sub": "main",
+        "row": "2 gbp",
+        "col": "15 bp",
+        "low": 4,
+        "high": 6,
+        "trend": "down",
+        "label": "15% BP / 2% GBP",
+        "note": "Rolled market drop",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "2 gbp",
+        "col": "16 bp",
+        "low": 10,
+        "high": 14,
+        "trend": "down",
+        "label": "16% BP / 2% GBP",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      }
+    ],
+    "toyhorn": [
+      {
+        "sub": "main",
+        "row": "2 bap",
+        "col": "",
+        "low": 28,
+        "high": 32,
+        "trend": "down",
+        "label": "2% BAP",
+        "note": "Market update",
+        "show_in_watch": true
+      }
+    ],
+    "kazoo": [
+      {
+        "sub": "main",
+        "row": "0 scp",
+        "col": "4crp",
+        "low": 7,
+        "high": 9,
+        "trend": "up",
+        "label": "4% Crit Power HB",
+        "note": "Market rise",
+        "show_in_watch": true
+      }
+    ]
+  },
+  "waxed_scales": {
+    "toydrum": [
+      {
+        "sub": "main",
+        "min_price": 5.0,
+        "scale": 0.52,
+        "trend": "down",
+        "note": "Rolled market drop"
+      }
+    ],
+    "snowtiara": [
+      {
+        "sub": "main",
+        "min_price": 20.0,
+        "scale": 0.38,
+        "trend": "down",
+        "note": "Rolled market drop"
+      }
+    ],
+    "smileysticker": [
+      {
+        "sub": "withhm",
+        "min_price": 50.0,
+        "scale": 0.58,
+        "trend": "down",
+        "note": "Rolled market drop"
+      }
+    ],
+    "elfcap": [
+      {
+        "sub": "main",
+        "min_price": 20.0,
+        "scale": 0.50,
+        "trend": "down",
+        "note": "High HaH market drop"
+      }
+    ],
+    "paperangel": [
+      {
+        "sub": "main",
+        "min_price": 30.0,
+        "scale": 0.74,
+        "trend": "down",
+        "note": "Rolled market drop"
+      }
+    ],
+    "reindeerantlers": [
+      {
+        "sub": "capacity",
+        "min_price": 18.0,
+        "scale": 0.73,
+        "trend": "down",
+        "note": "Rolled market drop"
+      }
+    ],
+    "camphorlipbalm": [
+      {
+        "sub": "main",
+        "min_price": 6.0,
+        "scale": 0.70,
+        "trend": "down",
+        "note": "Rolled market drop"
+      }
+    ],
+    "pinkshades": [
+      {
+        "sub": "main",
+        "min_price": 10.0,
+        "scale": 0.65,
+        "trend": "down",
+        "note": "Rolled market drop"
+      }
+    ],
+    "pinecone": [
+      {
+        "sub": "pinecone",
+        "min_price": 25.0,
+        "scale": 0.88,
+        "trend": "down",
+        "note": "Market update"
+      }
+    ],
+    "toyhorn": [
+      {
+        "sub": "main",
+        "min_price": 25.0,
+        "scale": 0.88,
+        "trend": "down",
+        "note": "Market update"
+      }
+    ]
   },
   "caustic_overrides": {}
 }
