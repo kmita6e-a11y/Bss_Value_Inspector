@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.9"
+APP_VERSION = "1.10"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -849,7 +849,7 @@ ABBR_SHORT = {
 
 STAT_PATTERNS = [
     (r"honey\s*at\s*hive", "hah"),
-    (r"bee\s*ability\s*pollen|ability\s*pollen", "bap"),
+    (r"b[ec]e\s*ab[il1t]{2,4}ty\s*po[lt1]{2}en|ab[il1t]{2,4}ty\s*po[lt1]{2}en", "bap"),
     (r"bee\s*ability\s*rate", "bar"),
     (r"ability\s*rate", "ar"),
     (r"super[-\s]*crit\s*power", "scp"),
@@ -864,9 +864,9 @@ STAT_PATTERNS = [
     (r"gather\s*bubble\s*chance", "gbc"),
     (r"gather\s*flame\s*chance", "gfc"),
     (r"flame\s*pollen", "fp"),
-    (r"white\s*field\s*capacity", "wfc"),
-    (r"blue\s*field\s*capacity", "bfc"),
-    (r"red\s*field\s*capacity", "rfc"),
+    (r"white\s*(?:field\s*)?capacity", "wfc"),
+    (r"blue\s*(?:field\s*)?capacity", "bfc"),
+    (r"red\s*(?:field\s*)?capacity", "rfc"),
     (r"white\s*pollen", "wp"),
     (r"red\s*pollen", "rp"),
     (r"bee\s*gather\s*pollen", "bgp"),
@@ -876,7 +876,7 @@ STAT_PATTERNS = [
     (r"mark\s*duration", "md"),
     (r"ability\s*token\s*lifespan", "atl"),
     (r"bee\s*movespeed", "bms"),
-    (r"player\s*movespeed", "pms"),
+    (r"player\s*movespeed|movement\s*speed", "pms"),
     (r"monster\s*respawn", "mrt"),
     (r"red\s*bee\s*attack", "rba"),
     (r"bee\s*attack", "ba"),
@@ -908,6 +908,7 @@ ABILITY_PATTERNS = [
     (r"\binferno\b", "inferno"),
     (r"baby\s*love", "baby_love"),
     (r"ticket\s*chance", "ticket_chance"),
+    (r"\bhaste\b", "haste"),
 ]
 
 HB_ONLY_KEYS = {
@@ -2276,6 +2277,11 @@ def extract_query_thumbs_pil(img):
         if s_full:
             thumbs["full"] = s_full
     if w >= 55 and h >= 75:
+        # Верхний левый квадрат иконки на карточках Roblox (отделён от Level/Color/Limit/Potential справа)
+        tl_crop = img.crop((int(w * 0.03), int(h * 0.08), int(w * 0.46), int(h * 0.34)))
+        s_tl = extract_sig_from_pil(tl_crop)
+        if s_tl:
+            thumbs["top_left"] = s_tl
         top_crop = img.crop((int(w * 0.06), int(h * 0.02), int(w * 0.94), int(h * 0.42)))
         s_top = extract_sig_from_pil(top_crop)
         if s_top:
@@ -3612,7 +3618,7 @@ def infer_beequip_candidates_from_stats(db, ocr_lines, info, icon_color=None):
         add("roseheadband", 85)
     elif "ca" in all_keys:
         ca_v = hb.get("ca", base.get("ca", 0.0))
-        if ca_v >= 45.0 or (not (all_keys & {"rp", "bgp", "hah", "hpg", "cap"}) and "reindeer fetch" not in low_all):
+        if ca_v >= 45.0 or (not (all_keys & {"rp", "bgp", "hah", "hpg", "cap", "bfc", "wfc"}) and "reindeer fetch" not in low_all):
             add("roseheadband", 85)
     if "mrt" in all_keys:
         add("icicles", 85)
@@ -3662,10 +3668,10 @@ def infer_beequip_candidates_from_stats(db, ocr_lines, info, icon_color=None):
         add("charmbracelet", 75)
         add("whistle", 45)
     if "bfc" in all_keys and "wfc" in all_keys:
-        add("snowtiara", 90)
+        add("snowtiara", 125)
     elif "bfc" in all_keys:
+        add("snowtiara", 75)
         add("beret", 60)
-        add("snowtiara", 50)
     elif "wfc" in all_keys or "wp" in all_keys:
         add("autumnsunhat", 60)
         add("warmscarf", 35)
@@ -3676,7 +3682,19 @@ def infer_beequip_candidates_from_stats(db, ocr_lines, info, icon_color=None):
         else:
             add("singlemitten", 55)
             add("poinsettia", 50)
-    if "bap" in all_keys and "atl" not in all_keys and "gbc" not in all_keys:
+    if "haste" in abs_s:
+        if "bap" in all_keys:
+            add("toydrum", 95)
+        elif "scp" in all_keys or "bms" in all_keys or "pms" in all_keys:
+            add("whistle", 95)
+        else:
+            add("toydrum", 45)
+            add("whistle", 45)
+    if "melody" in abs_s and "bap" in all_keys:
+        add("toyhorn", 95)
+    if base.get("bap", 0) >= 10.0:
+        add("pinkshades", 110)
+    elif "bap" in all_keys and "atl" not in all_keys and "gbc" not in all_keys:
         # Как карточка Toy Drum в видео: только Bee Ability Pollen + Waxes Used + Potential
         add("toydrum", 65)
         add("toyhorn", 55)
@@ -3748,7 +3766,7 @@ def infer_beequip_candidates_from_stats(db, ocr_lines, info, icon_color=None):
             "brown": ["toydrum", "reindeerantlers", "pinecone", "beesmastreehat"],
             "orange": ["autumnsunhat", "candyring", "electriccandle", "toydrum"],
             "pink": ["pinkshades", "pinkeraser", "candyring", "roseheadband"],
-            "red": ["roseheadband", "poinsettia", "singlemitten", "demontalisman", "bandage", "toyhorn", "beesmastop"],
+            "red": ["toydrum", "roseheadband", "poinsettia", "singlemitten", "demontalisman", "bandage", "toyhorn", "beesmastop"],
             "blue": ["beret", "snowtiara", "bubblelight", "icicles", "thimble", "snowglobe"],
             "silver": ["charmbracelet", "paperclip", "thimble", "bottlecap", "paperangel", "thumbtack"],
         }
@@ -3903,7 +3921,10 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             raw_nxt = ocr_lines[i + 1].strip()
             nxt_yellow = raw_nxt.startswith("__HB__")
             nxt = raw_nxt[6:].strip() if nxt_yellow else raw_nxt
-            if nxt and not re.match(r"^[+\[\(0-9]", nxt) and len(nxt) <= 18 and re.search(r"(duration|pollen|power|chance|rate|capacity|amount|energy|lifespan|conversion|attack|mark|link|band)", nxt, re.I):
+            if nxt and (
+                (not re.match(r"^[+\[\(0-9]", nxt) and len(nxt) <= 18 and re.search(r"(duration|pollen|power|chance|rate|capacity|amount|energy|lifespan|conversion|attack|mark|link|band)", nxt, re.I))
+                or re.match(r"^\(\s*\d+(?:\.\d+)?\s*[+-]\s*\d+(?:\.\d+)?\s*\)$", nxt)
+            ):
                 merged_lines.append((cur + " " + nxt, cur_yellow or nxt_yellow))
                 i += 2
                 continue
@@ -3927,15 +3948,25 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                     if lbl not in tags:
                         tags.append(lbl)
 
-        # Полные названия статов (как в Roblox и на карточках BSSTRADES / Discord, включая 6+% и 5+%)
+        # Полные названия статов (как в Roblox и на карточках BSSTRADES / Discord, включая 6+% и 5+% и 4,9%)
         no_p = re.sub(r"\([^)]*\)", "", ll)
-        num_m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*\+?\s*(?:%|x)?", no_p)
-        val = float(num_m.group(1)) if num_m else None
+        num_m = re.search(r"([+-]?\d+(?:[.,]\d+)?)\s*\+?\s*(?:%|x)?", no_p)
+        raw_num_s = num_m.group(1) if num_m else ""
+        val = float(raw_num_s.replace(",", ".")) if raw_num_s else None
+        if val is None:
+            pm_sum = re.search(r"\(\s*(\d+(?:\.\d+)?)\s*[+•\-]\s*(\d+(?:\.\d+)?)\s*\)", ll)
+            if pm_sum:
+                a_v, b_v = float(pm_sum.group(1)), float(pm_sum.group(2))
+                val = round(a_v + b_v, 2)
+                raw_num_s = str(val)
 
         matched_full = False
         for spat, skey in STAT_PATTERNS:
             if re.search(spat, ll):
                 matched_full = True
+                # Авто-исправление потерянной точки Windows OCR на мелких карточках (напр. "49% Blue Field Capacity" -> 4.9%)
+                if val is not None and skey in ("bfc", "wfc", "rfc", "hft") and ("." not in raw_num_s and "," not in raw_num_s) and 10.0 <= abs(val) <= 99.0:
+                    val = round(val / 10.0, 2)
                 # Mark Duration >= 3% (напр. 10% MD) — всегда базовый стат, а не MD Hive Bonus (0–2%)
                 treat_as_hb = is_hb and not (skey == "md" and val is not None and val >= 3.0 and not line_has_hb)
                 if treat_as_hb:
@@ -4679,13 +4710,19 @@ def _count_stars_in_crop(crop_rgb):
 
     def _pix_fg_score(r, g, b):
         lum = 0.299 * r + 0.587 * g + 0.114 * b
-        lum_diff = abs(lum - bg_lum)
-        col_diff = (abs(r - bg_r) + abs(g - bg_g) + abs(b - bg_b)) / 3.0
         gold = max(0.0, min(r - b, g - b) * 0.9) if (r > 130 and g > 105 and r >= g - 25) else 0.0
-        return max(lum_diff, col_diff, gold)
+        # На светлых карточках Roblox звёзды всегда ТЕМНЕЕ фона — игнорируем белые рамки справа (lum > bg_lum + 15)
+        if bg_lum >= 120.0:
+            dark_diff = max(0.0, bg_lum - lum)
+            return max(dark_diff, gold)
+        # На тёмных карточках (Discord / bsstrades) звёзды СВЕТЛЕЕ / золотистее фона
+        bright_diff = max(0.0, lum - bg_lum)
+        col_diff = (abs(r - bg_r) + abs(g - bg_g) + abs(b - bg_b)) / 3.0
+        return max(bright_diff, col_diff, gold)
 
-    # Строим 1D-профиль активности по колонкам X (исключая вертикальные сплошные линии рамки карточки)
+    # Строим 1D-профиль активности по колонкам X (отсекая сплошные вертикальные рамки на всю высоту кропа)
     fg_thr = 22.0
+    wall_thr = max(ch - 2, int(ch * 0.85))
     col_hits = []
     col_ymin = []
     col_ymax = []
@@ -4700,6 +4737,9 @@ def _count_stars_in_crop(crop_rgb):
                     y0 = y
                 if y > y1:
                     y1 = y
+        if hits >= wall_thr:
+            hits = 0
+            y0, y1 = ch, -1
         col_hits.append(hits)
         col_ymin.append(y0)
         col_ymax.append(y1)
@@ -5034,11 +5074,18 @@ def _classify_wax_pixel(r, g, b):
     """Классифицирует пиксель воска по реальным цветам спрайтов BSS:
     Hard = красно-оранжевый (hue < 34 или >= 340),
     Caustic = кислотно-зелёный (hue 80..165),
-    Yellow (Soft / Swirled) = жёлтый (hue 34..80) — различаются по среднему hue & saturation.
+    Yellow (Soft / Swirled) = жёлтый / бледно-кремовый (hue 34..80) — различаются по среднему hue & saturation.
     """
     mx, mn = max(r, g, b), min(r, g, b)
     d = mx - mn
-    if mx <= 68 or d <= 26 or (d / float(mx)) <= 0.20:
+    if mx <= 68:
+        return None, 0.0, 0.0
+    sat = (d / float(mx)) if mx > 0 else 0.0
+    # Мягкий допуск для бледно-жёлтого Soft Wax после сжатия в Discord
+    soft_pale = (r >= 130 and g >= 122 and (r - b) >= 16 and (g - b) >= 14 and sat >= 0.13)
+    if (d <= 26 or sat <= 0.20) and not soft_pale:
+        return None, 0.0, 0.0
+    if d <= 0:
         return None, 0.0, 0.0
     if mx == r:
         hue = (60.0 * ((g - b) / float(d))) % 360.0
@@ -5046,7 +5093,6 @@ def _classify_wax_pixel(r, g, b):
         hue = 60.0 * ((b - r) / float(d) + 2.0)
     else:
         hue = 60.0 * ((r - g) / float(d) + 4.0)
-    sat = d / float(mx)
     if hue < 34.0 or hue >= 340.0:
         return "hard", hue, sat
     if 80.0 <= hue <= 165.0:
@@ -5069,10 +5115,14 @@ def count_waxes_from_pil(img, wax_bbox):
         x1, x2, y1, y2 = int(min(xs)), int(max(xs)), int(min(ys)), int(max(ys))
         h_word = max(8, y2 - y1)
         w_word = max(50, x2 - x1)
-        bx1 = max(0, x1 - int(h_word * 1.0))
-        bx2 = min(img.width, max(x1 + int(w_word * 3.5), x1 + int(h_word * 22)))
+        if img.width <= 560:
+            bx1 = 0
+            bx2 = img.width
+        else:
+            bx1 = max(0, x1 - int(h_word * 1.2))
+            bx2 = min(img.width, max(x1 + int(w_word * 4.2), x1 + int(h_word * 26)))
         by1 = min(img.height, y2 + 2)
-        by2 = min(img.height, y2 + int(h_word * 4.2))
+        by2 = min(img.height, y2 + int(h_word * 4.5))
         if bx2 - bx1 < 40 or by2 - by1 < 10:
             return None
         crop = img.crop((bx1, by1, bx2, by2)).convert("RGB")
@@ -5323,6 +5373,7 @@ Function CountStarsBox($bmp, $x1, $y1, $x2, $y2) {
     $colHits = New-Object int[] $cw
     $colY0 = New-Object int[] $cw
     $colY1 = New-Object int[] $cw
+    $wallThr = [Math]::Max($ch - 2, [int]($ch * 0.85))
     for ($ix = 0; $ix -lt $cw; $ix++) {
         $px = $x1 + $ix
         $hits = 0; $ym0 = $ch; $ym1 = -1
@@ -5330,7 +5381,11 @@ Function CountStarsBox($bmp, $x1, $y1, $x2, $y2) {
             $c = $bmp.GetPixel($px, $y1 + $iy)
             $r = [double]$c.R; $g = [double]$c.G; $b = [double]$c.B
             $lum = 0.299 * $r + 0.587 * $g + 0.114 * $b
-            $sc = [Math]::Max([Math]::Abs($lum - $bgLum), ([Math]::Abs($r - $bgR) + [Math]::Abs($g - $bgG) + [Math]::Abs($b - $bgB)) / 3.0)
+            if ($bgLum -ge 120.0) {
+                $sc = [Math]::Max(0.0, $bgLum - $lum)
+            } else {
+                $sc = [Math]::Max([Math]::Max(0.0, $lum - $bgLum), ([Math]::Abs($r - $bgR) + [Math]::Abs($g - $bgG) + [Math]::Abs($b - $bgB)) / 3.0)
+            }
             if ($r -gt 130 -and $g -gt 105 -and $r -ge ($g - 25)) {
                 $gd = [Math]::Min($r - $b, $g - $b) * 0.9
                 if ($gd -gt $sc) { $sc = $gd }
@@ -5341,6 +5396,7 @@ Function CountStarsBox($bmp, $x1, $y1, $x2, $y2) {
                 if ($iy -gt $ym1) { $ym1 = $iy }
             }
         }
+        if ($hits -ge $wallThr) { $hits = 0; $ym0 = $ch; $ym1 = -1 }
         $colHits[$ix] = $hits; $colY0[$ix] = $ym0; $colY1[$ix] = $ym1
     }
 
@@ -5356,7 +5412,7 @@ Function CountStarsBox($bmp, $x1, $y1, $x2, $y2) {
     foreach ($bl in $blobs) {
         $bw = $bl[1] - $bl[0]
         if ($bw -lt 2) { continue }
-        if ($clean.Count -eq 0 -and $bl[0] -le 4 -and $bw -le [Math]::Max(3, [int]($ch * 0.35))) { continue }
+        if ($clean.Count -eq 0 -and $bl[0] -le 3 -and $bw -le [Math]::Max(3, [int]($ch * 0.20))) { continue }
         if ($clean.Count -gt 0) {
             $prev = $clean[$clean.Count - 1]
             $pw = [Math]::Max(4, $prev[1] - $prev[0])
@@ -5418,7 +5474,11 @@ Function CountStarsBox($bmp, $x1, $y1, $x2, $y2) {
                 $c = $bmp.GetPixel($x1 + $ix, $y1 + $iy)
                 $r = [double]$c.R; $g = [double]$c.G; $b = [double]$c.B
                 $lum = 0.299 * $r + 0.587 * $g + 0.114 * $b
-                $sc = [Math]::Max([Math]::Abs($lum - $bgLum), ([Math]::Abs($r - $bgR) + [Math]::Abs($g - $bgG) + [Math]::Abs($b - $bgB)) / 3.0)
+                if ($bgLum -ge 120.0) {
+                    $sc = [Math]::Max(0.0, $bgLum - $lum)
+                } else {
+                    $sc = [Math]::Max([Math]::Max(0.0, $lum - $bgLum), ([Math]::Abs($r - $bgR) + [Math]::Abs($g - $bgG) + [Math]::Abs($b - $bgB)) / 3.0)
+                }
                 if ($r -gt 130 -and $g -gt 105 -and $r -ge ($g - 25)) {
                     $gd = [Math]::Min($r - $b, $g - $b) * 0.9
                     if ($gd -gt $sc) { $sc = $gd }
@@ -5463,7 +5523,9 @@ Function LineHasYellow($bmp, $x1, $y1, $x2, $y2) {
 Function MakeOcrBitmap($srcBmp) {
     $sw = $srcBmp.Width; $sh = $srcBmp.Height
     $scale = 1
-    if ($sw -le 950 -and $sh -le 950) { $scale = 2 }
+    if ($sw -le 260 -and $sh -le 420) { $scale = 4 }
+    elseif ($sw -le 460 -and $sh -le 760) { $scale = 3 }
+    elseif ($sw -le 950 -and $sh -le 1150) { $scale = 2 }
     $nw = $sw * $scale; $nh = $sh * $scale
     $dst = New-Object System.Drawing.Bitmap($nw, $nh, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
     $g = [System.Drawing.Graphics]::FromImage($dst)
@@ -5476,65 +5538,88 @@ Function MakeColorMaskBitmap($srcBmp, $mode) {
     $sw = $srcBmp.Width; $sh = $srcBmp.Height
     if ($sw -lt 30 -or $sh -lt 20) { return $null }
     $cw = $sw
-    if (($sw * $sh) -gt 650000 -and $sw -ge 850) {
+    $ch = $sh
+    if ($mode -eq "header") {
+        $ch = [Math]::Min($sh, [Math]::Max(24, [int]($sh * 0.24)))
+    } elseif (($sw * $sh) -gt 650000 -and $sw -ge 850) {
         $cw = [Math]::Min($sw, [Math]::Max(520, [int]($sw * 0.36)))
     }
-    $work = New-Object System.Drawing.Bitmap($cw, $sh, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $work = New-Object System.Drawing.Bitmap($cw, $ch, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
     $gw = [System.Drawing.Graphics]::FromImage($work)
-    $srcRect = New-Object System.Drawing.Rectangle(0, 0, $cw, $sh)
-    $dstRect = New-Object System.Drawing.Rectangle(0, 0, $cw, $sh)
+    $srcRect = New-Object System.Drawing.Rectangle(0, 0, $cw, $ch)
+    $dstRect = New-Object System.Drawing.Rectangle(0, 0, $cw, $ch)
     $gw.DrawImage($srcBmp, $dstRect, $srcRect, [System.Drawing.GraphicsUnit]::Pixel)
     $gw.Dispose()
     $bd = $work.LockBits($dstRect, [System.Drawing.Imaging.ImageLockMode]::ReadWrite, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
-    $bytes = [Math]::Abs($bd.Stride) * $sh
+    $bytes = [Math]::Abs($bd.Stride) * $ch
     $buf = New-Object byte[] $bytes
     [System.Runtime.InteropServices.Marshal]::Copy($bd.Scan0, $buf, 0, $bytes)
     $stride = [Math]::Abs($bd.Stride)
     $hits = 0
-    if ($mode -eq "yellow") {
-        for ($ry = 0; $ry -lt $sh; $ry++) {
+    if ($mode -eq "header") {
+        # Белые буквы заголовка с тёмной обводкой (Whistle, Toy Drum, Snow Tiara) -> чёрный текст на белом фоне
+        for ($ry = 0; $ry -lt $ch; $ry++) {
+            $off = $ry * $stride
+            for ($rx = 0; $rx -lt $cw; $rx++) {
+                $i = $off + $rx * 3
+                $b = [int]$buf[$i]; $gv = [int]$buf[$i + 1]; $r = [int]$buf[$i + 2]
+                $mx = [Math]::Max($r, [Math]::Max($gv, $b))
+                $mn = [Math]::Min($r, [Math]::Min($gv, $b))
+                $v = 255
+                if ($mn -ge 214 -and ($mx - $mn) -le 30) {
+                    $v = [Math]::Max(0, 255 - [int](($mn - 208) * 6.0))
+                    if ($mn -ge 228) { $hits++ }
+                }
+                $buf[$i] = [byte]$v; $buf[$i + 1] = [byte]$v; $buf[$i + 2] = [byte]$v
+            }
+        }
+        $minHits = 18
+    } elseif ($mode -eq "yellow") {
+        for ($ry = 0; $ry -lt $ch; $ry++) {
             $off = $ry * $stride
             for ($rx = 0; $rx -lt $cw; $rx++) {
                 $i = $off + $rx * 3
                 $b = [int]$buf[$i]; $gv = [int]$buf[$i + 1]; $r = [int]$buf[$i + 2]
                 $v = 255
-                if ($r -gt 142 -and $gv -gt 112 -and $r -ge ($gv - 26)) {
+                if ($r -gt 132 -and $gv -gt 105 -and $r -ge ($gv - 28)) {
                     $ys = [Math]::Min($r - $b, $gv - $b)
-                    if ($ys -ge 30) {
-                        $v = [Math]::Max(0, 255 - [int](($ys - 22) * 3.8))
-                        if ($ys -ge 42) { $hits++ }
+                    if ($ys -ge 20) {
+                        $v = [Math]::Max(0, 255 - [int](($ys - 16) * 4.4))
+                        if ($ys -ge 28) { $hits++ }
                     }
                 }
                 $buf[$i] = [byte]$v; $buf[$i + 1] = [byte]$v; $buf[$i + 2] = [byte]$v
             }
         }
-        $minHits = 22
+        $minHits = 14
     } else {
-        for ($ry = 0; $ry -lt $sh; $ry++) {
+        for ($ry = 0; $ry -lt $ch; $ry++) {
             $off = $ry * $stride
             for ($rx = 0; $rx -lt $cw; $rx++) {
                 $i = $off + $rx * 3
                 $b = [int]$buf[$i]; $gv = [int]$buf[$i + 1]; $r = [int]$buf[$i + 2]
                 $v = 255
-                if ($gv -gt 110) {
+                if ($gv -gt 108) {
                     $gs = [Math]::Min($gv - $r, $gv - $b)
-                    if ($gs -ge 14) {
-                        $v = [Math]::Max(0, 255 - [int](($gs - 10) * 6.5))
-                        if ($gs -ge 20) { $hits++ }
+                    if ($gs -ge 15) {
+                        $v = [Math]::Max(0, 255 - [int](($gs - 11) * 5.2))
+                        if ($gs -ge 22) { $hits++ }
                     }
                 }
                 $buf[$i] = [byte]$v; $buf[$i + 1] = [byte]$v; $buf[$i + 2] = [byte]$v
             }
         }
-        $minHits = 28
+        $minHits = 20
     }
     [System.Runtime.InteropServices.Marshal]::Copy($buf, 0, $bd.Scan0, $bytes)
     $work.UnlockBits($bd)
     if ($hits -lt $minHits) { $work.Dispose(); return $null }
     $scale = 1
-    if ($cw -le 950 -and $sh -le 1150) { $scale = 2 }
+    if ($cw -le 260 -and $ch -le 420) { $scale = 4 }
+    elseif ($cw -le 460 -and $ch -le 760) { $scale = 3 }
+    elseif ($cw -le 950 -and $ch -le 1150) { $scale = 2 }
     if ($scale -eq 1) { return $work }
-    $nw = $cw * $scale; $nh = $sh * $scale
+    $nw = $cw * $scale; $nh = $ch * $scale
     $dst = New-Object System.Drawing.Bitmap($nw, $nh, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
     $g = [System.Drawing.Graphics]::FromImage($dst)
     $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
@@ -5584,10 +5669,15 @@ Function DetectIconColor($bmp) {
 Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2) {
     $hw = [Math]::Max(8, $wy2 - $wy1)
     $ww = [Math]::Max(50, $wx2 - $wx1)
-    $bx1 = [Math]::Max(0, $wx1 - [int]($hw * 1.0))
-    $bx2 = [Math]::Min($bmp.Width, [Math]::Max($wx1 + [int]($ww * 3.5), $wx1 + [int]($hw * 22)))
+    if ($bmp.Width -le 560) {
+        $bx1 = 0
+        $bx2 = $bmp.Width
+    } else {
+        $bx1 = [Math]::Max(0, $wx1 - [int]($hw * 1.2))
+        $bx2 = [Math]::Min($bmp.Width, [Math]::Max($wx1 + [int]($ww * 4.2), $wx1 + [int]($hw * 26)))
+    }
     $by1 = [Math]::Min($bmp.Height, $wy2 + 2)
-    $by2 = [Math]::Min($bmp.Height, $wy2 + [int]($hw * 4.2))
+    $by2 = [Math]::Min($bmp.Height, $wy2 + [int]($hw * 4.5))
     $cw = $bx2 - $bx1; $ch = $by2 - $by1
     if ($cw -lt 40 -or $ch -lt 10) { return "" }
 
@@ -5601,7 +5691,9 @@ Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2) {
             $mx = [Math]::Max($r, [Math]::Max($g, $bl))
             $mn = [Math]::Min($r, [Math]::Min($g, $bl))
             $d = $mx - $mn
-            if ($mx -gt 68 -and $d -gt 26 -and ($d / [double]$mx) -gt 0.20) {
+            $sat = if ($mx -gt 0) { $d / [double]$mx } else { 0.0 }
+            $softPale = ($r -ge 130 -and $g -ge 122 -and ($r - $bl) -ge 16 -and ($g - $bl) -ge 14 -and $sat -ge 0.13)
+            if ($mx -gt 68 -and $d -gt 0 -and (($d -gt 26 -and $sat -gt 0.20) -or $softPale)) {
                 if ($mx -eq $r) { $hue = (60.0 * (($g - $bl) / [double]$d)) % 360.0; if ($hue -lt 0) { $hue += 360.0 } }
                 elseif ($mx -eq $g) { $hue = 60.0 * (($bl - $r) / [double]$d + 2.0) }
                 else { $hue = 60.0 * (($r - $g) / [double]$d + 4.0) }
@@ -5635,7 +5727,9 @@ Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2) {
             $mx = [Math]::Max($r, [Math]::Max($g, $bl))
             $mn = [Math]::Min($r, [Math]::Min($g, $bl))
             $d = $mx - $mn
-            if ($mx -gt 68 -and $d -gt 26 -and ($d / [double]$mx) -gt 0.20) {
+            $sat = if ($mx -gt 0) { $d / [double]$mx } else { 0.0 }
+            $softPale = ($r -ge 130 -and $g -ge 122 -and ($r - $bl) -ge 16 -and ($g - $bl) -ge 14 -and $sat -ge 0.13)
+            if ($mx -gt 68 -and $d -gt 0 -and (($d -gt 26 -and $sat -gt 0.20) -or $softPale)) {
                 if ($mx -eq $r) { $hue = (60.0 * (($g - $bl) / [double]$d)) % 360.0; if ($hue -lt 0) { $hue += 360.0 } }
                 elseif ($mx -eq $g) { $hue = 60.0 * (($bl - $r) / [double]$d + 2.0) }
                 else { $hue = 60.0 * (($r - $g) / [double]$d + 4.0) }
@@ -5688,11 +5782,12 @@ Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2) {
                 $mx = [Math]::Max($r, [Math]::Max($g, $bl))
                 $mn = [Math]::Min($r, [Math]::Min($g, $bl))
                 $d = $mx - $mn
-                if ($mx -gt 68 -and $d -gt 26 -and ($d / [double]$mx) -gt 0.20) {
+                $sat = if ($mx -gt 0) { $d / [double]$mx } else { 0.0 }
+                $softPale = ($r -ge 130 -and $g -ge 122 -and ($r - $bl) -ge 16 -and ($g - $bl) -ge 14 -and $sat -ge 0.13)
+                if ($mx -gt 68 -and $d -gt 0 -and (($d -gt 26 -and $sat -gt 0.20) -or $softPale)) {
                     if ($mx -eq $r) { $hue = (60.0 * (($g - $bl) / [double]$d)) % 360.0; if ($hue -lt 0) { $hue += 360.0 } }
                     elseif ($mx -eq $g) { $hue = 60.0 * (($bl - $r) / [double]$d + 2.0) }
                     else { $hue = 60.0 * (($r - $g) / [double]$d + 4.0) }
-                    $sat = $d / [double]$mx
                     if ($hue -lt 34.0 -or $hue -ge 340.0) { $vHard++ }
                     elseif ($hue -ge 80.0 -and $hue -le 165.0) { $vCaustic++ }
                     elseif ($hue -ge 34.0 -and $hue -lt 80.0) { $vYellow++; $hSum += $hue; $sSum += $sat }
@@ -5768,7 +5863,6 @@ PS_OCR_RECOGNIZE = r"""
 $pair = MakeOcrBitmap $bmp
 $ocrBmp = $pair[0]; $sc = [double]$pair[1]
 $ocrBmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
-$ocrBmp.Dispose()
 
 $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($tmp)) ([Windows.Storage.StorageFile])
 $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
@@ -5789,7 +5883,7 @@ if ($null -ne $engine) {
             if ($r.Y -lt $ly1) { $ly1 = $r.Y }
             if (($r.X + $r.Width) -gt $lx2) { $lx2 = $r.X + $r.Width }
             if (($r.Y + $r.Height) -gt $ly2) { $ly2 = $r.Y + $r.Height }
-            if ($wd.Text -match "Potential") { $potRect = $r }
+            if ($wd.Text -match "Potent|P[do]t[ae]n|Pdnt|Poten") { $potRect = $r }
         }
         if ($line.Text -match "Waxes\s*Used") { $waxBox = @([int]($lx1 / $sc), [int]($ly1 / $sc), [int]($lx2 / $sc), [int]($ly2 / $sc)) }
         $isY = LineHasYellow $bmp ([int]($lx1 / $sc)) ([int]($ly1 / $sc)) ([int]($lx2 / $sc)) ([int]($ly2 / $sc))
@@ -5799,6 +5893,7 @@ if ($null -ne $engine) {
     if ($ic -ne "") { Write-Output ("__ICON__:" + $ic) }
     EmitThumb $bmp "full" 0 0 $bmp.Width $bmp.Height
     if ($bmp.Width -ge 55 -and $bmp.Height -ge 75) {
+        EmitThumb $bmp "top_left" ([int]($bmp.Width * 0.03)) ([int]($bmp.Height * 0.08)) ([int]($bmp.Width * 0.46)) ([int]($bmp.Height * 0.34))
         EmitThumb $bmp "top" ([int]($bmp.Width * 0.06)) ([int]($bmp.Height * 0.02)) ([int]($bmp.Width * 0.94)) ([int]($bmp.Height * 0.42))
         EmitThumb $bmp "top_in" ([int]($bmp.Width * 0.14)) ([int]($bmp.Height * 0.11)) ([int]($bmp.Width * 0.86)) ([int]($bmp.Height * 0.55))
         EmitThumb $bmp "mid" ([int]($bmp.Width * 0.04)) ([int]($bmp.Height * 0.18)) ([int]($bmp.Width * 0.96)) ([int]($bmp.Height * 0.82))
@@ -5814,24 +5909,28 @@ if ($null -ne $engine) {
         }
     }
     if ($null -ne $potRect) {
-        $px1 = [int]($potRect.X / $sc); $py1 = [int]($potRect.Y / $sc)
-        $pw = [int]([Math]::Max(20, $potRect.Width / $sc)); $ph = [int]([Math]::Max(8, $potRect.Height / $sc))
+        # Для крошечных карточек (коллажи Discord < 230px) считаем звёзды на увеличенном $ocrBmp
+        $useHi = ($bmp.Width -lt 230 -and $sc -ge 2.0)
+        $sBmp = if ($useHi) { $ocrBmp } else { $bmp }
+        $divS = if ($useHi) { 1.0 } else { $sc }
+        $px1 = [int]($potRect.X / $divS); $py1 = [int]($potRect.Y / $divS)
+        $pw = [int]([Math]::Max(20, $potRect.Width / $divS)); $ph = [int]([Math]::Max(8, $potRect.Height / $divS))
         $rx1 = $px1 + $pw + 1
-        $rx2 = [Math]::Min($bmp.Width, $rx1 + [int]($pw * 2.15))
+        $rx2 = [Math]::Min($sBmp.Width, $rx1 + [int]($pw * 2.15))
         $ry1 = [Math]::Max(0, $py1 - [Math]::Max(3, [int]($ph * 0.25)))
-        $ry2 = [Math]::Min($bmp.Height, $py1 + $ph + [Math]::Max(3, [int]($ph * 0.25)))
-        $st = CountStarsBox $bmp $rx1 $ry1 $rx2 $ry2
+        $ry2 = [Math]::Min($sBmp.Height, $py1 + $ph + [Math]::Max(3, [int]($ph * 0.25)))
+        $st = CountStarsBox $sBmp $rx1 $ry1 $rx2 $ry2
         if ($st -lt 0) {
             $bx1 = [Math]::Max(0, $px1 - 4)
-            $bx2 = [Math]::Min($bmp.Width, $px1 + [int]($pw * 2.05))
-            $by1 = [Math]::Min($bmp.Height, $py1 + $ph + 1)
-            $by2 = [Math]::Min($bmp.Height, $py1 + [int]($ph * 2.9) + 5)
-            $st = CountStarsBox $bmp $bx1 $by1 $bx2 $by2
+            $bx2 = [Math]::Min($sBmp.Width, $px1 + [int]($pw * 2.05))
+            $by1 = [Math]::Min($sBmp.Height, $py1 + $ph + 1)
+            $by2 = [Math]::Min($sBmp.Height, $py1 + [int]($ph * 2.9) + 5)
+            $st = CountStarsBox $sBmp $bx1 $by1 $bx2 $by2
         }
         if ($st -ge 0) { Write-Output ("__STARS__:" + $st) }
     }
-    # Проход 2 (жёлтая маска [Hive Bonus]) и Проход 3 (зелёная маска: статы и способности Roblox!)
-    foreach ($cm in @(@("yellow", "__YPASS__:"), @("green", "__GPASS__:"))) {
+    # Проход 2 (шапка: белый заголовок с обводкой), Проход 3 (жёлтая маска [Hive Bonus]) и Проход 4 (зелёная маска)
+    foreach ($cm in @(@("header", "__HPASS__:"), @("yellow", "__YPASS__:"), @("green", "__GPASS__:"))) {
         $mBmp = MakeColorMaskBitmap $bmp $cm[0]
         if ($null -ne $mBmp) {
             $tmpM = $tmp + "." + $cm[0] + ".png"
@@ -5850,6 +5949,7 @@ if ($null -ne $engine) {
         }
     }
 }
+$ocrBmp.Dispose()
 $stream.Dispose()
 $bmp.Dispose()
 Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
@@ -5875,7 +5975,7 @@ def _exec_ps_ocr(ps_code):
             pass
     if proc.returncode != 0 and not proc.stdout.strip():
         raise RuntimeError(proc.stderr.strip()[:120] or "Windows OCR не ответил")
-    lines, ypass_lines, gpass_lines, stars, icon_color, waxes_vis, wax_types_vis, thumbs = [], [], [], None, None, None, [], {}
+    lines, hpass_lines, ypass_lines, gpass_lines, stars, icon_color, waxes_vis, wax_types_vis, thumbs = [], [], [], [], None, None, None, [], {}
     for raw in proc.stdout.splitlines():
         s = raw.strip()
         if not s:
@@ -5895,6 +5995,10 @@ def _exec_ps_ocr(ps_code):
         elif s.startswith("__WAX_TYPES__:"):
             raw_wt = s.split(":", 1)[1].strip()
             wax_types_vis = [x.strip().lower() for x in raw_wt.split(",") if x.strip()][:5]
+        elif s.startswith("__HPASS__:"):
+            hl = s.split(":", 1)[1].strip()
+            if hl:
+                hpass_lines.append(hl)
         elif s.startswith("__YPASS__:"):
             yl = s.split(":", 1)[1].strip()
             if yl:
@@ -5917,9 +6021,28 @@ def _exec_ps_ocr(ps_code):
             return None, None, None, None, {}
         else:
             lines.append(s)
+    if hpass_lines:
+        existing_c = {norm_compact(ln[6:] if ln.startswith("__HB__") else ln) for ln in lines}
+        prepend = [hl for hl in hpass_lines if norm_compact(hl) and norm_compact(hl) not in existing_c]
+        if prepend:
+            lines = prepend + lines
     lines = _merge_ocr_pass_lines(lines, ypass_lines, gpass_lines)
     waxes_out = {"count": waxes_vis, "types": wax_types_vis} if (waxes_vis is not None or wax_types_vis) else None
     return lines, stars, icon_color, waxes_out, thumbs
+
+
+def run_windows_ocr_file(image_path):
+    tmp_png = os.path.join(tempfile.gettempdir(), f"bss_ocrf_{os.getpid()}_{threading.get_ident()}.png")
+    tmp_esc = tmp_png.replace("'", "''")
+    src_esc = str(image_path).replace("'", "''")
+    ps = (
+        f"$src='{src_esc}';$tmp='{tmp_esc}';\n" + PS_OCR_COMMON +
+        "$imgTmp = [System.Drawing.Image]::FromFile($src)\n"
+        "$bmp = New-Object System.Drawing.Bitmap($imgTmp)\n"
+        "$imgTmp.Dispose()\n"
+        + PS_OCR_RECOGNIZE
+    )
+    return _exec_ps_ocr(ps)
 
 
 def run_windows_ocr_screen(x, y, w, h, app_rect=None):
@@ -6063,6 +6186,8 @@ class SnipOverlay:
     def _on_release(self, event):
         x1, y1 = min(self.start_x, event.x_root), min(self.start_y, event.y_root)
         x2, y2 = max(self.start_x, event.x_root), max(self.start_y, event.y_root)
+        self.win.withdraw()
+        self.win.update_idletasks()
         self.win.destroy()
         w, h = x2 - x1, y2 - y1
         self.on_done((x1, y1, w, h) if (w >= 25 and h >= 25) else None)
@@ -11853,10 +11978,24 @@ class BSSPhoenixCTkApp:
 
     def _on_snip_done(self, rect):
         self.snip_active = False
-        self.root.deiconify()
         if not rect:
+            self.root.deiconify()
             return
-        self._scan_rect(*rect, source="Scan")
+        # Ждём 95 мс, чтобы Windows DWM полностью убрал тёмную шторку SnipOverlay,
+        # снимаем чистый кадр ДО возврата главного окна (исчезает белая вспышка и синяя тень на кадре!)
+        self.root.update_idletasks()
+        self.root.after(95, lambda r=rect: self._capture_after_snip(r))
+
+    def _capture_after_snip(self, rect):
+        x, y, w, h = rect
+        pre_img = None
+        try:
+            from PIL import ImageGrab
+            pre_img = ImageGrab.grab(bbox=(int(x), int(y), int(x + w), int(y + h)), all_screens=True).convert("RGB")
+        except Exception:
+            pre_img = None
+        self.root.deiconify()
+        self._scan_rect(x, y, w, h, source="Scan", pre_img=pre_img)
 
     def _ensure_rapid_ocr(self):
         if self.rapid_init_done:
@@ -11873,16 +12012,19 @@ class BSSPhoenixCTkApp:
             self.ocr_mode_name = "Windows OCR"
         return self.rapid_ocr
 
-    def _ocr_box(self, x, y, w, h, app_rect=None):
+    def _ocr_box(self, x, y, w, h, app_rect=None, pre_img=None):
         if w < 25 or h < 25:
             return [], None, None, None, {}
         eng = self._ensure_rapid_ocr()
         if eng is not None:
-            import mss
             from PIL import Image, ImageDraw
-            with mss.mss() as sct:
-                shot = sct.grab({"left": int(x), "top": int(y), "width": int(w), "height": int(h)})
-                img = Image.frombytes("RGB", shot.size, shot.rgb)
+            if pre_img is not None:
+                img = pre_img.copy()
+            else:
+                import mss
+                with mss.mss() as sct:
+                    shot = sct.grab({"left": int(x), "top": int(y), "width": int(w), "height": int(h)})
+                    img = Image.frombytes("RGB", shot.size, shot.rgb)
             mx, my, mw, mh = calc_mask_in_region(x, y, w, h, app_rect)
             if mw > 0 and mh > 0:
                 ImageDraw.Draw(img).rectangle([mx, my, mx + mw, my + mh], fill=(0, 0, 0))
@@ -11900,6 +12042,16 @@ class BSSPhoenixCTkApp:
                 if "waxes" in t.lower() and waxes_vis is None:
                     waxes_vis = count_waxes_from_pil(img, ob)
             return lines, stars, detect_icon_color_pil(img), waxes_vis, extract_query_thumbs_pil(img)
+        if pre_img is not None:
+            cap_png = os.path.join(tempfile.gettempdir(), f"bss_cap_{os.getpid()}_{threading.get_ident()}.png")
+            try:
+                pre_img.save(cap_png, format="PNG")
+                return run_windows_ocr_file(cap_png)
+            finally:
+                try:
+                    os.remove(cap_png)
+                except OSError:
+                    pass
         return run_windows_ocr_screen(x, y, w, h, app_rect)
 
     def _ensure_icon_matcher_loaded(self):
@@ -11927,7 +12079,7 @@ class BSSPhoenixCTkApp:
             cands = infer_beequip_candidates_from_stats(self.db, lines, bq_info, icon_color=icon_color)
             if thumbs and self.icon_matcher.sigs:
                 bq_keys = {k for k, it in self.db.items.items() if it["type"] == "beequip"}
-                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=bq_keys, region_order=("top_in", "top", "full"), top_k=6)
+                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=bq_keys, region_order=("top_left", "top_in", "top", "full"), top_k=6)
                 if vis:
                     vm = {k: sc for sc, k in vis}
                     if cands:
@@ -11950,14 +12102,14 @@ class BSSPhoenixCTkApp:
             if vs:
                 return vs[0], None, True, vs[:6], None
         if thumbs and self.icon_matcher.sigs:
-            vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=set(self.db.items.keys()), region_order=("top_in", "top", "full", "mid"), top_k=6)
+            vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys=set(self.db.items.keys()), region_order=("top_left", "top_in", "top", "full", "mid"), top_k=6)
             if vis and vis[0][0] <= 46.0:
                 best = [self.db.items[k] for _, k in vis if k in self.db.items]
                 if best:
                     return best[0], (bq_info if best[0]["type"] == "beequip" else None), True, best[:5], None
         return None, None, False, [], "Nothing recognized — try dragging tightly around the card."
 
-    def _scan_rect(self, x, y, w, h, source="Snip"):
+    def _scan_rect(self, x, y, w, h, source="Snip", pre_img=None):
         if self.ocr_busy:
             return
         self.ocr_busy = True
@@ -11968,7 +12120,7 @@ class BSSPhoenixCTkApp:
 
         def worker():
             try:
-                lines, stars, ic, wv, thumbs = self._ocr_box(x, y, w, h, app_rect=None)
+                lines, stars, ic, wv, thumbs = self._ocr_box(x, y, w, h, app_rect=None, pre_img=pre_img)
                 it, bq, co, cands, err = self._resolve_ocr(lines, stars, ic, wv, thumbs, source)
                 if it:
                     self.ev_queue.put(("ocr_match", (it, source, bq, co, cands)))
