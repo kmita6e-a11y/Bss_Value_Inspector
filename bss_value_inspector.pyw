@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.6"
+APP_VERSION = "1.7"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -82,7 +82,26 @@ CACHE_PATH = os.path.join(DATA_DIR, "values_cache.json")
 LIVE_PRICES_PATH = os.path.join(DATA_DIR, "prices_live_cache.json")
 SETTINGS_PATH = os.path.join(DATA_DIR, "inspector_settings.json")
 ICON_URLS_PATH = os.path.join(DATA_DIR, "icon_urls_cache.json")
+ICONS_CACHE_DIR = os.path.join(DATA_DIR, "icons_cache")
 ICON_SIGS_PATH = os.path.join(DATA_DIR, "icon_signatures.json")
+
+BEEQUIP_ICON_KEYS = frozenset({
+    "autumnsunhat", "bandage", "bangsnap", "beadlizard", "beesmastop",
+    "beesmastreehat", "beret", "bottlecap", "bubblelight", "camobandana",
+    "camphorlipbalm", "candyring", "charmbracelet", "demontalisman",
+    "electriccandle", "elfcap", "festivewreath", "icicles", "kazoo", "lei",
+    "lumpofcoal", "paperangel", "paperclip", "peppermintantennas", "pinecone",
+    "pinkeraser", "pinkshades", "poinsettia", "reindeerantlers", "roseheadband",
+    "singlemitten", "smileysticker", "snowglobe", "snowtiara", "sweatband",
+    "thimble", "thumbtack", "toydrum", "toyhorn", "warmscarf", "whistle",
+})
+
+WAX_ICONS_B64 = {
+    "soft": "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",
+    "hard": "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",
+    "caustic": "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",
+    "swirled": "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",
+}
 UPDATE_META_PATH = os.path.join(DATA_DIR, "update_meta.json")
 CORE_PATH = globals().get("BSS_CORE_PATH") or os.path.join(DATA_DIR, "app_core.py")
 BACKUP_PATH = globals().get("BSS_BACKUP_PATH") or os.path.join(DATA_DIR, "app_core_backup.py")
@@ -3674,7 +3693,7 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
     if waxes is not None and len(wax_types) > waxes:
         wax_types = wax_types[:waxes]
     elif waxes is not None and 0 < len(wax_types) < waxes:
-        wax_types = wax_types + ["other"] * (waxes - len(wax_types))
+        wax_types = wax_types + ["hard"] * (waxes - len(wax_types))
 
     pot = detected_stars
     if pot is None:
@@ -4789,95 +4808,149 @@ def detect_icon_color_pil(img):
         return None
 
 
-def _classify_wax_hue(r, g, b):
+def _classify_wax_pixel(r, g, b):
+    """Классифицирует пиксель воска по реальным цветам спрайтов BSS:
+    Hard = красно-оранжевый (hue < 34 или >= 340),
+    Caustic = кислотно-зелёный (hue 80..165),
+    Yellow (Soft / Swirled) = жёлтый (hue 34..80) — различаются по среднему hue & saturation.
+    """
     mx, mn = max(r, g, b), min(r, g, b)
     d = mx - mn
-    if mx <= 68 or d <= 36 or (d / float(mx)) <= 0.28:
-        return None
+    if mx <= 68 or d <= 26 or (d / float(mx)) <= 0.20:
+        return None, 0.0, 0.0
     if mx == r:
         hue = (60.0 * ((g - b) / float(d))) % 360.0
     elif mx == g:
         hue = 60.0 * ((b - r) / float(d) + 2.0)
     else:
         hue = 60.0 * ((r - g) / float(d) + 4.0)
-    if 258.0 <= hue <= 338.0:
-        return "caustic"
-    if 170.0 <= hue < 258.0:
-        return "swirled"
-    if 35.0 <= hue < 78.0:
-        return "soft"
-    if hue < 35.0 or hue > 338.0:
-        return "hard"
-    return "other"
+    sat = d / float(mx)
+    if hue < 34.0 or hue >= 340.0:
+        return "hard", hue, sat
+    if 80.0 <= hue <= 165.0:
+        return "caustic", hue, sat
+    if 34.0 <= hue < 80.0:
+        return "yellow", hue, sat
+    return None, hue, sat
 
 
 def count_waxes_from_pil(img, wax_bbox):
     """
-    Определяет количество и ТИПЫ цветных иконок восков (Caustic / Hard / Soft / Swirled)
-    в полосе под надписью 'Waxes Used'. Возвращает dict {'count': n, 'types': [...]}.
+    Определяет количество и точные типы восков (Hard / Soft / Swirled / Caustic)
+    в полосе под надписью 'Waxes Used'.
+    Использует только верхние 62% и левые 78% каждого слота, чтобы зелёная галочка ✓
+    и красный крестик ✗ в правом нижнем углу никогда не искажали тип воска.
     """
     try:
         xs = [p[0] for p in wax_bbox]
         ys = [p[1] for p in wax_bbox]
         x1, x2, y1, y2 = int(min(xs)), int(max(xs)), int(min(ys)), int(max(ys))
         h_word = max(8, y2 - y1)
-        bx1 = max(0, x1 - int(h_word * 0.8))
-        bx2 = min(img.width, x1 + int((x2 - x1) * 2.3))
-        by1 = min(img.height, y2 + 3)
+        w_word = max(50, x2 - x1)
+        bx1 = max(0, x1 - int(h_word * 1.0))
+        bx2 = min(img.width, max(x1 + int(w_word * 3.5), x1 + int(h_word * 22)))
+        by1 = min(img.height, y2 + 2)
         by2 = min(img.height, y2 + int(h_word * 4.2))
-        if bx2 - bx1 < 45 or by2 - by1 < 12:
+        if bx2 - bx1 < 40 or by2 - by1 < 10:
             return None
         crop = img.crop((bx1, by1, bx2, by2)).convert("RGB")
         cw, ch = crop.size
         px = crop.load()
 
-        col_hits = []
-        col_votes = []
+        # 1. Находим вертикальный диапазон первого ряда иконок восков (отсекаем кнопки Unequip/Discard ниже)
+        wy_top, wy_bot, gap_y = None, None, 0
+        for y in range(0, ch, 2):
+            row_hits = 0
+            for x in range(0, cw, 2):
+                wt, _, _ = _classify_wax_pixel(*px[x, y])
+                if wt:
+                    row_hits += 1
+            if row_hits >= 4:
+                if wy_top is None:
+                    wy_top = y
+                wy_bot = y + 1
+                gap_y = 0
+            elif wy_top is not None:
+                gap_y += 1
+                if gap_y >= 3:
+                    break
+        if wy_top is None or wy_bot is None or (wy_bot - wy_top) < 8:
+            return {"count": 0, "types": []}
+
+        # 2. В верхних 56% полосы иконок нет ни галочек ✓, ни крестиков ✗ — чистая сегментация по X!
+        sh = wy_bot - wy_top
+        cy1 = wy_top
+        cy2 = min(ch, max(wy_top + 4, wy_top + int(sh * 0.56)))
+
+        spans = []
+        in_span, sx1, gap_x = False, 0, 0
         for x in range(0, cw, 2):
             hits = 0
-            votes = {}
-            for y in range(0, ch, 2):
-                r, g, b = px[x, y]
-                wt = _classify_wax_hue(r, g, b)
+            for y in range(cy1, cy2, 2):
+                wt, _, _ = _classify_wax_pixel(*px[x, y])
                 if wt:
                     hits += 1
-                    votes[wt] = votes.get(wt, 0) + 1
-            col_hits.append(hits >= 3)
-            col_votes.append(votes)
+            if hits >= 2:
+                if not in_span:
+                    in_span = True
+                    sx1 = x
+                gap_x = 0
+            elif in_span:
+                gap_x += 1
+                if gap_x >= 2:
+                    sx2 = max(sx1 + 2, x - gap_x * 2 + 2)
+                    if (sx2 - sx1) >= max(6, int(sh * 0.35)):
+                        spans.append((sx1, sx2))
+                    in_span = False
+                    gap_x = 0
+        if in_span:
+            sx2 = cw
+            if (sx2 - sx1) >= max(6, int(sh * 0.35)):
+                spans.append((sx1, sx2))
 
-        wax_types = []
-        run_votes = {}
-        run = 0
-        gap = 0
-        min_run = max(3, int(cw / 32))
-
-        def _flush_cluster():
-            if run >= min_run and len(wax_types) < 5:
-                # Swirled Wax часто имеет смесь голубого + фиолетового; Caustic — преимущественно фиолетовый/пурпурный
-                c_v = run_votes.get("caustic", 0)
-                sw_v = run_votes.get("swirled", 0)
-                tot_v = sum(run_votes.values()) or 1
-                if sw_v >= max(4, int(tot_v * 0.30)) and c_v >= max(3, int(tot_v * 0.22)):
-                    wax_types.append("swirled")
-                else:
-                    best_wt = max(run_votes.items(), key=lambda kv: kv[1])[0] if run_votes else "other"
-                    wax_types.append(best_wt)
-
-        for idx, active in enumerate(col_hits):
-            if active:
-                run += 1
-                gap = 0
-                for k, v in col_votes[idx].items():
-                    run_votes[k] = run_votes.get(k, 0) + v
+        # Разбиваем слипшиеся слоты (если два воска соприкоснулись)
+        slots = []
+        for s1, s2 in spans:
+            sw = s2 - s1
+            if sw > sh * 1.48:
+                n_sub = max(2, min(5 - len(slots), int(round(sw / float(sh)))))
+                step = sw / float(n_sub)
+                for k in range(n_sub):
+                    slots.append((int(s1 + k * step), int(s1 + (k + 1) * step)))
             else:
-                if run > 0:
-                    gap += 1
-                    if gap >= 2:
-                        _flush_cluster()
-                        run = 0
-                        gap = 0
-                        run_votes = {}
-        _flush_cluster()
+                slots.append((s1, s2))
+        slots = slots[:5]
+
+        # 3. Классифицируем каждый слот по его центральной-верхней области (исключая правый нижний угол ✓/✗ и хвостик галочки соседа)
+        wax_types = []
+        for s1, s2 in slots:
+            sw = max(4, s2 - s1)
+            lx1 = max(0, s1 + int(sw * 0.14))
+            lx2 = min(cw, max(lx1 + 3, s1 + int(sw * 0.74)))
+            hard = caustic = yellow = 0
+            h_sum = s_sum = 0.0
+            for y in range(cy1, cy2):
+                for x in range(lx1, lx2):
+                    wt, hue, sat = _classify_wax_pixel(*px[x, y])
+                    if wt == "hard":
+                        hard += 1
+                    elif wt == "caustic":
+                        caustic += 1
+                    elif wt == "yellow":
+                        yellow += 1
+                        h_sum += hue
+                        s_sum += sat
+            if hard + caustic + yellow < 4:
+                continue
+            if hard >= caustic and hard >= yellow:
+                wax_types.append("hard")
+            elif caustic >= hard and caustic >= yellow:
+                wax_types.append("caustic")
+            else:
+                avg_h = h_sum / float(max(1, yellow))
+                avg_s = s_sum / float(max(1, yellow))
+                is_swirled = (avg_h >= 54.5) or (avg_s >= 0.40 and avg_h >= 51.5)
+                wax_types.append("swirled" if is_swirled else "soft")
         return {"count": len(wax_types), "types": wax_types}
     except Exception:
         return None
@@ -5288,64 +5361,135 @@ Function DetectIconColor($bmp) {
 }
 Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2) {
     $hw = [Math]::Max(8, $wy2 - $wy1)
-    $bx1 = [Math]::Max(0, $wx1 - [int]($hw * 0.8))
-    $bx2 = [Math]::Min($bmp.Width, $wx1 + [int](($wx2 - $wx1) * 2.3))
-    $by1 = [Math]::Min($bmp.Height, $wy2 + 3)
+    $ww = [Math]::Max(50, $wx2 - $wx1)
+    $bx1 = [Math]::Max(0, $wx1 - [int]($hw * 1.0))
+    $bx2 = [Math]::Min($bmp.Width, [Math]::Max($wx1 + [int]($ww * 3.5), $wx1 + [int]($hw * 22)))
+    $by1 = [Math]::Min($bmp.Height, $wy2 + 2)
     $by2 = [Math]::Min($bmp.Height, $wy2 + [int]($hw * 4.2))
     $cw = $bx2 - $bx1; $ch = $by2 - $by1
-    if ($cw -lt 45 -or $ch -lt 12) { return "" }
-    $types = New-Object System.Collections.Generic.List[string]
-    $run = 0; $gap = 0
-    $votes = @{ caustic=0; swirled=0; soft=0; hard=0; other=0 }
-    $minRun = [Math]::Max(3, [int]($cw / 32))
-    for ($px = $bx1; $px -lt $bx2; $px += 2) {
-        $hits = 0
-        for ($py = $by1; $py -lt $by2; $py += 2) {
+    if ($cw -lt 40 -or $ch -lt 10) { return "" }
+
+    # 1. Находим вертикальную полосу первого ряда восков (не цепляем кнопки Unequip/Discard ниже)
+    $wyTop = -1; $wyBot = -1; $gapY = 0
+    for ($py = $by1; $py -lt $by2; $py += 2) {
+        $rh = 0
+        for ($px = $bx1; $px -lt $bx2; $px += 2) {
             $c = $bmp.GetPixel($px, $py)
             $r = [int]$c.R; $g = [int]$c.G; $bl = [int]$c.B
             $mx = [Math]::Max($r, [Math]::Max($g, $bl))
             $mn = [Math]::Min($r, [Math]::Min($g, $bl))
             $d = $mx - $mn
-            if ($mx -gt 68 -and $d -gt 36 -and ($d / [double]$mx) -gt 0.28) {
-                $hits++
+            if ($mx -gt 68 -and $d -gt 26 -and ($d / [double]$mx) -gt 0.20) {
                 if ($mx -eq $r) { $hue = (60.0 * (($g - $bl) / [double]$d)) % 360.0; if ($hue -lt 0) { $hue += 360.0 } }
                 elseif ($mx -eq $g) { $hue = 60.0 * (($bl - $r) / [double]$d + 2.0) }
                 else { $hue = 60.0 * (($r - $g) / [double]$d + 4.0) }
-                if ($hue -ge 258 -and $hue -le 338) { $votes["caustic"]++ }
-                elseif ($hue -ge 170 -and $hue -lt 258) { $votes["swirled"]++ }
-                elseif ($hue -ge 35 -and $hue -lt 78) { $votes["soft"]++ }
-                elseif ($hue -lt 35 -or $hue -gt 338) { $votes["hard"]++ }
-                else { $votes["other"]++ }
+                if ($hue -lt 166.0 -or $hue -ge 340.0) { $rh++ }
             }
         }
-        if ($hits -ge 3) { $run++; $gap = 0 }
-        elseif ($run -gt 0) {
-            $gap++
-            if ($gap -ge 2) {
-                if ($run -ge $minRun -and $types.Count -lt 5) {
-                    $totV = $votes["caustic"] + $votes["swirled"] + $votes["soft"] + $votes["hard"] + $votes["other"]
-                    if ($totV -lt 1) { $totV = 1 }
-                    if ($votes["swirled"] -ge [Math]::Max(4, [int]($totV * 0.30)) -and $votes["caustic"] -ge [Math]::Max(3, [int]($totV * 0.22))) {
-                        $types.Add("swirled")
-                    } else {
-                        $bk = "other"; $bv = -1
-                        foreach ($k in @("caustic","swirled","hard","soft","other")) { if ($votes[$k] -gt $bv) { $bv = $votes[$k]; $bk = $k } }
-                        $types.Add($bk)
-                    }
-                }
-                $run = 0; $gap = 0; $votes = @{ caustic=0; swirled=0; soft=0; hard=0; other=0 }
+        if ($rh -ge 4) {
+            if ($wyTop -lt 0) { $wyTop = $py }
+            $wyBot = $py + 1
+            $gapY = 0
+        } elseif ($wyTop -ge 0) {
+            $gapY++
+            if ($gapY -ge 3) { break }
+        }
+    }
+    if ($wyTop -lt 0 -or ($wyBot - $wyTop) -lt 8) { return "" }
+
+    # 2. В верхних 56% полосы иконок нет ни галочек, ни крестиков — чистая сегментация по X
+    $sh = $wyBot - $wyTop
+    $cy1 = $wyTop
+    $cy2 = [Math]::Min($bmp.Height, [Math]::Max($wyTop + 4, $wyTop + [int]($sh * 0.56)))
+    $minSpanW = [Math]::Max(6, [int]($sh * 0.35))
+
+    $spans = New-Object System.Collections.Generic.List[object]
+    $inSpan = $false; $sx1 = $bx1; $gapX = 0
+    for ($px = $bx1; $px -lt $bx2; $px += 2) {
+        $hits = 0
+        for ($py = $cy1; $py -lt $cy2; $py += 2) {
+            $c = $bmp.GetPixel($px, $py)
+            $r = [int]$c.R; $g = [int]$c.G; $bl = [int]$c.B
+            $mx = [Math]::Max($r, [Math]::Max($g, $bl))
+            $mn = [Math]::Min($r, [Math]::Min($g, $bl))
+            $d = $mx - $mn
+            if ($mx -gt 68 -and $d -gt 26 -and ($d / [double]$mx) -gt 0.20) {
+                if ($mx -eq $r) { $hue = (60.0 * (($g - $bl) / [double]$d)) % 360.0; if ($hue -lt 0) { $hue += 360.0 } }
+                elseif ($mx -eq $g) { $hue = 60.0 * (($bl - $r) / [double]$d + 2.0) }
+                else { $hue = 60.0 * (($r - $g) / [double]$d + 4.0) }
+                if ($hue -lt 166.0 -or $hue -ge 340.0) { $hits++ }
+            }
+        }
+        if ($hits -ge 2) {
+            if (-not $inSpan) { $inSpan = $true; $sx1 = $px }
+            $gapX = 0
+        } elseif ($inSpan) {
+            $gapX++
+            if ($gapX -ge 2) {
+                $sx2 = [Math]::Max($sx1 + 2, $px - $gapX * 2 + 2)
+                if (($sx2 - $sx1) -ge $minSpanW) { $spans.Add(@($sx1, $sx2)) }
+                $inSpan = $false; $gapX = 0
             }
         }
     }
-    if ($run -ge $minRun -and $types.Count -lt 5) {
-        $totV = $votes["caustic"] + $votes["swirled"] + $votes["soft"] + $votes["hard"] + $votes["other"]
-        if ($totV -lt 1) { $totV = 1 }
-        if ($votes["swirled"] -ge [Math]::Max(4, [int]($totV * 0.30)) -and $votes["caustic"] -ge [Math]::Max(3, [int]($totV * 0.22))) {
-            $types.Add("swirled")
+    if ($inSpan -and (($bx2 - $sx1) -ge $minSpanW)) { $spans.Add(@($sx1, $bx2)) }
+
+    # Разбиваем слипшиеся слоты
+    $slots = New-Object System.Collections.Generic.List[object]
+    foreach ($sp in $spans) {
+        $s1 = [int]$sp[0]; $s2 = [int]$sp[1]; $sw = $s2 - $s1
+        if ($sw -gt ($sh * 1.48)) {
+            $nSub = [Math]::Max(2, [Math]::Min(5 - $slots.Count, [int][Math]::Round($sw / [double]$sh)))
+            $step = $sw / [double]$nSub
+            for ($k = 0; $k -lt $nSub; $k++) {
+                $slots.Add(@([int]($s1 + $k * $step), [int]($s1 + ($k + 1) * $step)))
+            }
         } else {
-            $bk = "other"; $bv = -1
-            foreach ($k in @("caustic","swirled","hard","soft","other")) { if ($votes[$k] -gt $bv) { $bv = $votes[$k]; $bk = $k } }
-            $types.Add($bk)
+            $slots.Add(@($s1, $s2))
+        }
+        if ($slots.Count -ge 5) { break }
+    }
+
+    # 3. Классифицируем каждый слот по его центральной-верхней области (Hard / Caustic / Swirled / Soft)
+    $types = New-Object System.Collections.Generic.List[string]
+    foreach ($sl in $slots) {
+        if ($types.Count -ge 5) { break }
+        $s1 = [int]$sl[0]; $s2 = [int]$sl[1]; $sw = [Math]::Max(4, $s2 - $s1)
+        $lx1 = [Math]::Max(0, $s1 + [int]($sw * 0.14))
+        $lx2 = [Math]::Min($bmp.Width, [Math]::Max($lx1 + 3, $s1 + [int]($sw * 0.74)))
+        $vHard = 0; $vCaustic = 0; $vYellow = 0
+        $hSum = 0.0; $sSum = 0.0
+        for ($py = $cy1; $py -lt $cy2; $py++) {
+            for ($px = $lx1; $px -lt $lx2; $px++) {
+                $c = $bmp.GetPixel($px, $py)
+                $r = [int]$c.R; $g = [int]$c.G; $bl = [int]$c.B
+                $mx = [Math]::Max($r, [Math]::Max($g, $bl))
+                $mn = [Math]::Min($r, [Math]::Min($g, $bl))
+                $d = $mx - $mn
+                if ($mx -gt 68 -and $d -gt 26 -and ($d / [double]$mx) -gt 0.20) {
+                    if ($mx -eq $r) { $hue = (60.0 * (($g - $bl) / [double]$d)) % 360.0; if ($hue -lt 0) { $hue += 360.0 } }
+                    elseif ($mx -eq $g) { $hue = 60.0 * (($bl - $r) / [double]$d + 2.0) }
+                    else { $hue = 60.0 * (($r - $g) / [double]$d + 4.0) }
+                    $sat = $d / [double]$mx
+                    if ($hue -lt 34.0 -or $hue -ge 340.0) { $vHard++ }
+                    elseif ($hue -ge 80.0 -and $hue -le 165.0) { $vCaustic++ }
+                    elseif ($hue -ge 34.0 -and $hue -lt 80.0) { $vYellow++; $hSum += $hue; $sSum += $sat }
+                }
+            }
+        }
+        if (($vHard + $vCaustic + $vYellow) -lt 4) { continue }
+        if ($vHard -ge $vCaustic -and $vHard -ge $vYellow) {
+            $types.Add("hard")
+        } elseif ($vCaustic -ge $vHard -and $vCaustic -ge $vYellow) {
+            $types.Add("caustic")
+        } else {
+            $avgH = $hSum / [double][Math]::Max(1, $vYellow)
+            $avgS = $sSum / [double][Math]::Max(1, $vYellow)
+            if (($avgH -ge 54.5) -or ($avgS -ge 0.40 -and $avgH -ge 51.5)) {
+                $types.Add("swirled")
+            } else {
+                $types.Add("soft")
+            }
         }
     }
     return ($types -join ",")
@@ -9160,6 +9304,9 @@ class BSSPhoenixCTkApp:
         self._img_cache = {}
         self._img_cache_order = deque(maxlen=40)
         self._logo_img = self._load_logo_ctk(42)
+        self._wax_ctk_imgs = {}
+        self._wax_preset_img = None
+        self._load_wax_ctk_imgs()
 
         self._running = True
         self.rapid_ocr = None
@@ -9322,8 +9469,41 @@ class BSSPhoenixCTkApp:
             pass
         os._exit(0)
 
+    def _load_wax_ctk_imgs(self):
+        try:
+            from PIL import Image
+            for wk, b64 in WAX_ICONS_B64.items():
+                try:
+                    im = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
+                    self._wax_ctk_imgs[wk] = self.ctk.CTkImage(light_image=im, dark_image=im, size=(16, 16))
+                    if wk == "caustic":
+                        self._wax_preset_img = self.ctk.CTkImage(light_image=im, dark_image=im, size=(14, 14))
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
     def _icon_for_key(self, key):
         nk = re.sub(r"[^a-z0-9_]+", "", str(key or "").lower())
+        if not nk:
+            return ""
+        # 1. Локальные встроенные / закэшированные иконки (мгновенно, без сети!)
+        for d in (
+            os.path.join(getattr(sys, "_MEIPASS", ""), "assets", "icons"),
+            os.path.join(APP_DIR, "assets", "icons"),
+            ICONS_CACHE_DIR,
+        ):
+            if d:
+                p = os.path.join(d, f"{nk}.png")
+                if os.path.isfile(p):
+                    return f"local:{p}"
+        # 2. Иконка биквипа из репозитория (скачается 1 раз ~3 КБ и сохранится в кэш)
+        if nk in BEEQUIP_ICON_KEYS:
+            repo = (self.update_cfg.get("github_repo") or GITHUB_REPO or "").strip()
+            br = (self.update_cfg.get("github_branch") or GITHUB_BRANCH or "main").strip()
+            if repo:
+                return f"https://raw.githubusercontent.com/{repo}/{br}/assets/icons/{nk}.png"
+        # 3. Стикеры, кубы, ваучеры и скины ульев
         return self.icon_url_map.get(nk, "")
 
     def _request_item_icon_async(self, item_key, url):
@@ -9333,12 +9513,35 @@ class BSSPhoenixCTkApp:
             self._apply_hero_img(self._img_cache[item_key])
             return
 
+        if url.startswith("local:"):
+            lpath = url[6:]
+            try:
+                from PIL import Image
+                im = Image.open(lpath).convert("RGBA")
+                cimg = self.ctk.CTkImage(light_image=im, dark_image=im, size=(46, 46))
+                if len(self._img_cache_order) >= 25:
+                    old_k = self._img_cache_order.popleft()
+                    self._img_cache.pop(old_k, None)
+                self._img_cache[item_key] = cimg
+                self._img_cache_order.append(item_key)
+                self._apply_hero_img(cimg)
+                return
+            except Exception:
+                return
+
         def worker():
             try:
                 from PIL import Image
                 raw = _http_get_bytes(url, APP_VERSION, max_bytes=1024 * 1024, timeout=8)
                 if not raw:
                     return
+                if item_key in BEEQUIP_ICON_KEYS:
+                    try:
+                        os.makedirs(ICONS_CACHE_DIR, exist_ok=True)
+                        with open(os.path.join(ICONS_CACHE_DIR, f"{item_key}.png"), "wb") as f:
+                            f.write(raw)
+                    except Exception:
+                        pass
                 im = Image.open(io.BytesIO(raw)).convert("RGBA")
                 self.ev_queue.put(("icon_img_ready", (item_key, im)))
             except Exception:
@@ -9791,13 +9994,17 @@ class BSSPhoenixCTkApp:
         self.preset_btns = {}
         for pk, plbl, pcmd in [
             ("unwaxed", tr("wax_unw"), lambda: self._set_wax_preset("unwaxed")),
-            ("partial", f"🟣 {tr('wax_1c')}", lambda: self._set_wax_preset("1caustic")),
+            ("partial", tr("wax_1c"), lambda: self._set_wax_preset("1caustic")),
             ("waxed", tr("wax_5"), lambda: self._set_wax_preset("waxed")),
         ]:
+            kw = {}
+            if pk == "partial" and self._wax_preset_img:
+                kw["image"] = self._wax_preset_img
+                kw["compound"] = "left"
             pb = ctk.CTkButton(
-                r_pre, text=plbl, height=26, width=96, corner_radius=13,
+                r_pre, text=plbl, height=26, width=102 if pk == "partial" else 96, corner_radius=13,
                 fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 11, "bold"),
-                command=pcmd,
+                command=pcmd, **kw,
             )
             pb.pack(side="left", padx=(0, 5))
             self.preset_btns[pk] = pb
@@ -9819,6 +10026,10 @@ class BSSPhoenixCTkApp:
             )
             wb.grid(row=0, column=idx, sticky="ew", padx=(0 if idx == 0 else 4, 0))
             wb.bind("<Button-3>", lambda _e, i=idx: self._clear_wax_slot(i))
+            self._add_tooltip(
+                wb,
+                "Left-click: change wax • Right-click: clear" if en else "ЛКМ: сменить воск • ПКМ: очистить слот",
+            )
             self.wax_slot_btns.append(wb)
 
         # Stat OptionMenus
@@ -10561,16 +10772,21 @@ class BSSPhoenixCTkApp:
 
         styles = {
             "": ("+ Empty", P["SIDEBAR"], P["BORDER"], P["MUTED"]),
-            "caustic": ("🟣 Caustic", P["PURPLE_BG"], P["PURPLE"], "#f3e8ff"),
-            "hard": ("🟠 Hard", "#3a2514", "#f97316", "#ffedd5"),
-            "soft": ("🟡 Soft", "#353115", "#facc15", "#fef9c3"),
-            "swirled": ("🔵 Swirl", "#142a3a", P["CYAN"], "#e0f2fe"),
-            "other": ("🟢 Wax", P["GREEN_BG"], P["GREEN"], "#dcfce7"),
+            "caustic": ("Caustic", "#132e1e", "#22c55e", "#dcfce7"),
+            "hard": ("Hard", "#3a2114", "#f97316", "#ffedd5"),
+            "soft": ("Soft", "#2d2b20", "#d6c88a", "#fefce8"),
+            "swirled": ("Swirl", "#333114", "#eab308", "#fef9c3"),
         }
         for i, wb in enumerate(self.wax_slot_btns):
             wt = self.bq_wax_slots[i] if i < len(self.bq_wax_slots) else ""
-            lbl, bg, brd, fg = styles.get(wt, styles["other"])
-            wb.configure(text=lbl, fg_color=bg, border_color=brd, text_color=fg)
+            if wt not in styles:
+                wt = "hard" if wt else ""
+            lbl, bg, brd, fg = styles[wt]
+            wimg = self._wax_ctk_imgs.get(wt) if wt else None
+            wb.configure(
+                text=lbl, image=wimg, compound="left",
+                fg_color=bg, border_color=brd, text_color=fg,
+            )
 
         is_unw = (self.bq_wax_mode == "unwaxed")
         for k, show in [
@@ -11254,7 +11470,7 @@ class BSSPhoenixCTkApp:
         self.root.deiconify()
         if not rect:
             return
-        self._scan_rect(*rect, source="Snip")
+        self._scan_rect(*rect, source="Scan")
 
     def _ensure_rapid_ocr(self):
         if self.rapid_init_done:

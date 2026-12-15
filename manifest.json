@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.6",
+  "app_version": "1.7",
   "launcher_version": "4.1",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-14T21:02:18Z",
+  "released_at": "2026-12-15T10:18:38Z",
   "changelog": [
-    "Added hover tooltips to all toolbar, sidebar, and mini-mode buttons (EN & RU)|Dynamic tooltip on the pin button showing whether Always on top is ON or OFF|Cleaned up download page and docs with clearer descriptions"
+    "Fixed wax detection for all 4 real wax types (Hard, Soft, Swirled, Caustic) and ignored checkmarks/crosses so the 5th slot is never misread|Added real in-game icons for all 41 beequips (Toy Drum, Paperclip, Smiley Sticker, etc.)|Added real wax icons directly inside the 5 wax slot buttons and 1/5 Caustic preset|Replaced remaining Snip label with Scan"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "2dad4c79d7ab7fa694bd59cad86486547b1a4ae64bd1ef14a7d95126a3f5a4cb",
-    "size": 553194,
+    "sha256": "3b3b6cc61acaf98e33498e475061ec4d6a33d3987013ab7d084a279dd5674a8c",
+    "size": 571668,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "c0e0579e40eb53cc41ef6c2878cea623f618a42b7d4f62c0b9184dec49f9ef51",
-    "size": 21234182,
+    "sha256": "91e4d506f4f367eb80713f45cf0c55e11e3c3b24b5700b3172eb947b19173adb",
+    "size": 21521345,
     "url": ""
   }
 }
