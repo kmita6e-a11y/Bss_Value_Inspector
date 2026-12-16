@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.17"
+APP_VERSION = "1.18"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -182,6 +182,7 @@ UI_STRINGS = {
         "lbl_cond": "Condition:",
         "lbl_stat": "Stat / %:",
         "lbl_unw_stat": "0/5 Stat:",
+        "lbl_hb2": "2nd Bonus:",
         "recent_hdr": "RECENT ITEMS",
         "clear": "Clear",
         "fast_ocr": "Fast OCR",
@@ -291,6 +292,7 @@ UI_STRINGS = {
         "lbl_cond": "Условие:",
         "lbl_stat": "Стат / %:",
         "lbl_unw_stat": "Стат 0/5:",
+        "lbl_hb2": "2-й бонус:",
         "recent_hdr": "НЕДАВНИЕ ПРЕДМЕТЫ",
         "clear": "Очистить",
         "fast_ocr": "Ускорить OCR",
@@ -710,6 +712,7 @@ def req_ability_label(rule):
 
 ABBR_RU = {
     "bap": "Bee Ability Pollen (пыльца способностей)",
+    "ap": "Ability Pollen (баз. пыльца способностей)",
     "hah": "Honey At Hive (мёд в улье)",
     "hft": "Honey From Tokens (мёд с токенов)",
     "hpg": "Honey Per Goo (мёд за липкость)",
@@ -776,6 +779,7 @@ ABBR_RU = {
 
 ABBR_SHORT = {
     "bap": "Bee Ability Pollen [HB]",
+    "ap": "Ability Pollen",
     "hah": "Honey At Hive [HB]",
     "hft": "Honey From Tokens [HB]",
     "hpg": "Honey Per Goo [HB]",
@@ -841,24 +845,25 @@ ABBR_SHORT = {
 
 STAT_PATTERNS = [
     (r"honey\s*at\s*hive", "hah"),
-    (r"b[ec]e\s*ab[il1t]{2,4}ty\s*po[lt1]{2}en|ab[il1t]{2,4}ty\s*po[lt1]{2}en", "bap"),
+    (r"b[ec]e\s*ab[il1t]{2,4}ty\s*po[lt1]{2}en", "bap"),
+    (r"ab[il1t]{2,4}ty\s*po[lt1]{2}en", "ap"),
     (r"bee\s*ability\s*rate", "bar"),
     (r"ability\s*rate", "ar"),
     (r"super[-\s]*crit\s*power", "scp"),
     (r"super[-\s]*crit\s*chance", "scc"),
     (r"critical\s*power|crit\s*power", "crp"),
     (r"critical\s*chance|crit\s*chance", "crc"),
-    (r"convert\s*rate\s*at\s*hive", "crah"),
+    (r"convert\s*rate\s*at(?:\s*hive)?", "crah"),
     (r"convert\s*rate", "cr"),
-    (r"convert\s*amount", "ca"),
+    (r"convert\s*a[mrnt]{1,3}[o0]unt", "ca"),
     (r"gold\s*bubble\s*pollen", "gbp"),
     (r"bubble\s*pollen", "bp"),
-    (r"gather\s*bubble\s*chance", "gbc"),
-    (r"gather\s*flame\s*chance", "gfc"),
+    (r"gather(?:ing|mg|ng)?\s*[b8]ubbles?(?:\s*chance)?", "gbc"),
+    (r"gather(?:ing|mg|ng)?\s*flames?(?:\s*chance)?", "gfc"),
     (r"flame\s*pollen", "fp"),
-    (r"white\s*(?:[fh][il1e]{1,3}ld\s*)?capacity", "wfc"),
-    (r"blue\s*(?:[fh][il1e]{1,3}ld\s*)?capacity", "bfc"),
-    (r"red\s*(?:[fh][il1e]{1,3}ld\s*)?capacity", "rfc"),
+    (r"white\s*(?:[fh][il1e]{1,3}ld(?:\s*capacity)?|capacity)", "wfc"),
+    (r"blue\s*(?:[fh][il1e]{1,3}ld(?:\s*capacity)?|capacity)", "bfc"),
+    (r"red\s*(?:[fh][il1e]{1,3}ld(?:\s*capacity)?|capacity)", "rfc"),
     (r"white\s*pollen", "wp"),
     (r"red\s*pollen", "rp"),
     (r"blue\s*pollen", "blp"),
@@ -870,21 +875,21 @@ STAT_PATTERNS = [
     (r"bee\s*gather\s*pollen", "bgp"),
     (r"gather\s*pollen", "gp"),
     (r"gather\s*pollinate", "gpol"),
-    (r"white\s*gather\s*amount", "wga"),
-    (r"red\s*gather\s*amount", "rga"),
-    (r"blue\s*gather\s*amount", "bga"),
+    (r"white\s*gather\s*a[mrnt]{1,3}[o0]unt", "wga"),
+    (r"red\s*gather\s*a[mrnt]{1,3}[o0]unt", "rga"),
+    (r"blue\s*gather\s*a[mrnt]{1,3}[o0]unt", "bga"),
     (r"mark\s*duration", "md"),
-    (r"ability\s*token\s*lifespan", "atl"),
+    (r"ability\s*token(?:\s*lifespan)?", "atl"),
     (r"bee\s*movespeed", "bms"),
     (r"player\s*movespeed|movement\s*speed", "pms"),
-    (r"monster\s*respawn", "mrt"),
+    (r"monster\s*respawn(?:\s*time)?", "mrt"),
     (r"red\s*bee\s*attack", "rba"),
     (r"bee\s*attack", "ba"),
-    (r"instant\s*red\s*bomb\s*conversion", "irbc"),
-    (r"instant\s*red\s*conversion", "irc"),
-    (r"honey\s*from\s*instant\s*conversion", "hfic"),
+    (r"instant\s*red\s*bomb(?:\s*conversion)?", "irbc"),
+    (r"instant\s*red(?:\s*conversion)?(?!\s*bomb)", "irc"),
+    (r"honey\s*from\s*instant(?:\s*conversion)?", "hfic"),
     (r"instant\s*conversion", "ic"),
-    (r"honey\s*from\s*tokens", "hft"),
+    (r"honey\s*from(?:\s*tokens)?(?!\s*instant)", "hft"),
     (r"honey\s*per\s*goo", "hpg"),
     (r"pepper\s*patch\s*pollen", "ppp"),
     (r"pollen\s*from\s*planters", "pfp"),
@@ -899,7 +904,7 @@ STAT_PATTERNS = [
     (r"rose\s*field\s*capacity", "rfc"),
     (r"\bcapacity\b", "cap"),
     (r"\bpollen\b", "pol"),
-    (r"\bgather\s*amount\b", "ga"),
+    (r"\bgather\s*a[mrnt]{1,3}[o0]unt\b", "ga"),
     (r"\benergy\b", "en"),
     (r"\bmovespeed\b", "ms"),
     (r"\battack\b", "atk"),
@@ -936,7 +941,7 @@ HB_ONLY_KEYS = {
 }
 
 # Статы, которые в таблицах (если нет слова HB) берутся из базовых статов
-BASE_FIRST_KEYS = {"md", "cap", "pol", "ca", "wga", "rga", "bga", "gbc", "gfc", "irbc", "ar", "en", "ms", "atk", "ga", "gpol"}
+BASE_FIRST_KEYS = {"md", "cap", "pol", "ca", "wga", "rga", "bga", "gbc", "gfc", "irbc", "ar", "ap", "en", "ms", "atk", "ga", "gpol"}
 
 CLASSIC_FIELDS = [
     ("sticker_name", "Sticker", "Стикер"),
@@ -4144,7 +4149,7 @@ def check_required_ability(req_key, abilities):
 
 # Физические потолки статов биквипов BSS (для защиты от OCR-искажения '%' -> '00'/'06'/'30'/'90'/'96'/'0')
 STAT_MAX_SANE = {
-    "bap": 15.0, "hah": 20.0, "hft": 20.0, "hpg": 20.0, "ar": 15.0, "bar": 10.0,
+    "bap": 15.0, "ap": 40.0, "hah": 20.0, "hft": 20.0, "hpg": 20.0, "ar": 15.0, "bar": 10.0,
     "scp": 25.0, "scc": 25.0, "crp": 120.0, "crc": 35.0, "crah": 15.0, "cr": 25.0,
     "ca": 120.0, "bp": 25.0, "gbp": 10.0, "gbc": 30.0, "gfc": 30.0, "fp": 15.0,
     "wfc": 18.0, "bfc": 18.0, "rfc": 18.0, "wp": 25.0, "rp": 25.0, "blp": 25.0, "bgp": 25.0,
@@ -4157,7 +4162,7 @@ STAT_MAX_SANE = {
     "cap": 35.0, "pol": 25.0,
 }
 
-_PCT_TAIL2 = ("00", "06", "96", "90", "30", "80", "60", "98", "36", "08", "86", "50", "20")
+_PCT_TAIL2 = ("00", "06", "04", "96", "90", "30", "80", "60", "98", "36", "08", "86", "50", "20", "40")
 _PCT_TAIL1 = ("0", "6", "9", "8")
 
 
@@ -4166,7 +4171,10 @@ def _sanitize_ocr_stat_val(skey, val, raw_num_s="", has_pct=False):
     if val is None:
         return None
     if val < 0:
-        return None
+        if skey == "mrt":
+            val = abs(val)
+        else:
+            return None
     mx = STAT_MAX_SANE.get(skey, 100.0)
     # Особый случай множителей Pepper Patch Pollen / Pollen From Planters (x1.04 / x1.05 / x1.06): OCR иногда читает '11.04' или '104'
     if skey in ("ppp", "pfp"):
@@ -4177,8 +4185,9 @@ def _sanitize_ocr_stat_val(skey, val, raw_num_s="", has_pct=False):
         if 100.0 <= val <= 125.0:
             return round(val / 100.0, 2)
         return None
-    # Авто-исправление потерянной точки на мелких карточках (напр. "49% Blue Field Capacity" -> 4.9%)
-    if skey in ("bfc", "wfc", "rfc", "hft") and ("." not in raw_num_s and "," not in raw_num_s) and 10.0 <= val <= 99.0:
+    # Авто-исправление потерянной точки на мелких карточках (напр. "49% Blue Field Capacity" -> 4.9%, "67% BFC" -> 6.7%),
+    # но НЕ ломаем реальные 10–18% White Field Capacity на Autumn Sunhat!
+    if skey in ("bfc", "wfc", "rfc", "hft") and ("." not in raw_num_s and "," not in raw_num_s) and mx < val <= 99.0:
         return round(val / 10.0, 2)
     if val <= mx:
         return round(val, 2)
@@ -4261,6 +4270,8 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             waxes = vis_wax_count
         elif vis_wax_count == 5 and waxes < 5:
             waxes = 5
+        elif vis_wax_count == 0 and not has_wax_parens and not text_wax_types:
+            waxes = 0
     if waxes is None and text_wax_types:
         waxes = len(text_wax_types)
     if waxes is not None and len(wax_types) > waxes:
@@ -4325,18 +4336,21 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             raw_nxt = ocr_lines[i].strip()
             nxt_yellow = raw_nxt.startswith("__HB__")
             nxt = raw_nxt[6:].strip() if nxt_yellow else raw_nxt
-            is_parens_nxt = bool(nxt and re.match(r"^\(\s*\d+(?:\.\d+)?\s*[+•.\-]\s*\d+(?:\.\d+)?\s*[\)\]]$", nxt))
-            nxt_words = re.sub(r"\([^)]*\)", "", nxt).split() if nxt else []
+            is_parens_nxt = bool(nxt and re.match(r"^[\(\{\[]\s*\d+(?:\.\d+)?\s*[+•.\-]\s*\d+(?:\.\d+)?\s*[\)\}\]]$", nxt))
+            nxt_clean_lead = re.sub(r"^[\(\[\'\"\\`.,:;]+", "", nxt).strip() if nxt else ""
+            nxt_words = re.sub(r"\([^)]*\)", "", nxt_clean_lead).split() if nxt_clean_lead else []
+            cur_is_cr_prefix = bool(re.search(r"convert\s*rate(?:\s*at)?\s*$", cur, re.I))
+            is_at_hive_tail = bool(cur_is_cr_prefix and re.match(r"^(?:at\s+)?hive\b", nxt_clean_lead, re.I))
             is_wrap_tail = bool(
-                nxt
-                and not _has_complete_stat(cur)
-                and not (len(nxt_words) >= 2 and _has_complete_stat(nxt))
-                and not re.match(r"^[+\[\(0-9]", nxt)
-                and len(nxt) <= 22
-                and re.search(r"(duration|pollen|power|chance|rate|capacity|amount|energy|lifespan|conversion|attack|mark|link|band)", nxt, re.I)
+                nxt_clean_lead
+                and (is_at_hive_tail or not _has_complete_stat(cur))
+                and not (len(nxt_words) >= 2 and _has_complete_stat(nxt_clean_lead) and not is_at_hive_tail)
+                and not re.match(r"^[+\d]", nxt_clean_lead)
+                and len(nxt_clean_lead) <= 26
+                and re.search(r"(duration|pollen|power|chance|rate|capacity|amount|energy|lifespan|conversion|attack|mark|link|band|hive|tokens|time|wax)", nxt_clean_lead, re.I)
             )
             if is_parens_nxt or is_wrap_tail:
-                cur = cur + " " + nxt
+                cur = cur + " " + nxt_clean_lead if is_wrap_tail else cur + " " + nxt
                 cur_yellow = cur_yellow or nxt_yellow
                 i += 1
             else:
@@ -4371,19 +4385,21 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                     if lbl not in tags:
                         tags.append(lbl)
 
-        # Полные названия статов (как в Roblox и на карточках BSSTRADES / Discord, включая 6+% и 5+% и 4,9%)
-        no_p = re.sub(r"\([^)]*\)", "", ll)
-        # Типичная OCR-замена "10" -> "IO" / "I0" / "l0" / "1O" в начале строки на мелких карточках
+        # Полные названия статов (как в Roblox и на карточках BSSTRADES / Discord, включая 6+% и 5+% и 4,9% и x1.01)
+        no_p = re.sub(r"[\(\{\[]\s*\d+(?:\.\d+)?\s*[+•.\-]\s*\d+(?:\.\d+)?\s*[\)\}\]]", "", ll)
+        no_p = re.sub(r"\([^)]*\)", "", no_p)
+        # Типичные OCR-замены цифр в начале чисел: "IO" -> "10", "i6%" -> "16%", "l5%" -> "15%"
         no_p = re.sub(r"^\s*[il1][o0](?=\s*[\.+%,'`\u2022]|\s+[a-z])", "10", no_p)
-        num_m = re.search(r"([+-]?\d+(?:[.,]\d+)?)\s*\+?\s*(%|x)?", no_p)
-        raw_num_s = num_m.group(1) if num_m else ""
-        has_pct = bool(num_m and num_m.group(2))
+        no_p = re.sub(r"(?:^|(?<=[\s+\-\]]))[il|](\d)(?=\s*(?:%|x|[.,]\d|\s+[a-z]))", r"1\1", no_p)
+        num_m = re.search(r"(?:^|[\s\[:'\"•*.,])(x)?\s*([+-]?\d+(?:[.,]\d+)?)\s*\+?\s*(%|x)?", no_p)
+        raw_num_s = num_m.group(2) if num_m else ""
+        has_pct = bool(num_m and (num_m.group(1) or num_m.group(3)))
         raw_val = float(raw_num_s.replace(",", ".")) if raw_num_s else None
 
-        # Скобочная сумма строго внутри скобок (8+2) / (0•3) / (0-5) / (14+4) / (61+16) — не путаем с "12+06" ("12+%")!
+        # Скобочная сумма строго внутри скобок (8+2) / {18+6) / (0•3) / (0-5) / (14+4) — не путаем с "12+06" ("12+%")!
         parens_sum = None
         parens_ab = None
-        pm_sum = re.search(r"\(\s*(\d+(?:\.\d+)?)\s*([+•.\-])\s*(\d+(?:\.\d+)?)\s*[\)\]]", ll)
+        pm_sum = re.search(r"[\(\{\[]\s*(\d+(?:\.\d+)?)\s*([+•.\-])\s*(\d+(?:\.\d+)?)\s*[\)\}\]]", ll)
         if pm_sum:
             try:
                 a_v, sep_ch, b_v = float(pm_sum.group(1)), pm_sum.group(2), float(pm_sum.group(3))
@@ -4419,15 +4435,30 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                     conf = 2 if (san_val is not None and has_pct) else (1 if san_val is not None else 0)
                 # Mark Duration >= 3% (напр. 10% MD) — всегда базовый стат, а не MD Hive Bonus (0–2%)
                 treat_as_hb = is_hb and not (skey == "md" and val is not None and val >= 3.0 and not line_has_hb)
-                dst_is_hb = treat_as_hb or (val is not None and skey in base_stats and skey not in hb_stats and (skey != "md" or val < 3.0))
+                # Никогда не повышаем точный дубль из 2-го OCR-прохода (напр. +28% CRC или +13% SCC) в Hive Bonus!
+                _is_distinct_second_hb = (
+                    val is not None
+                    and skey in base_stats
+                    and skey not in hb_stats
+                    and abs(val - base_stats[skey]) > 0.25
+                    and val < base_stats[skey]
+                    and skey not in ("ap", "crc", "en", "ms", "atk", "ga", "ca", "wga", "rga", "bga", "gbc", "gfc")
+                    and (skey != "md" or val < 3.0)
+                    and (skey != "scc" or val <= 4.0)
+                )
+                dst_is_hb = treat_as_hb or _is_distinct_second_hb
                 if treat_as_hb:
-                    _put_stat(hb_stats, hb_conf, skey, val, conf)
-                elif val is not None and skey in base_stats and skey not in hb_stats and (skey != "md" or val < 3.0):
-                    # Страховка для BSSTRADES.COM: если стат встретился дважды (напр. +10% MD и +1% MD),
+                    if val is not None or skey in ("ar", "bar", "bft", "tc", "ba", "scc", "rp", "wp", "blp"):
+                        _put_stat(hb_stats, hb_conf, skey, val, conf)
+                elif _is_distinct_second_hb:
+                    # Страховка для BSSTRADES.COM: если стат встретился дважды с РАЗНЫМ меньшим значением (напр. +10% MD и +1% MD),
                     # второй — это жёлтый [Hive Bonus]!
                     _put_stat(hb_stats, hb_conf, skey, val, conf)
                 elif val is not None:
                     _put_stat(base_stats, base_conf, skey, val, conf)
+                elif skey in ("ar", "bar"):
+                    # Напр. "+1% Ability Rate" на Festive Wreath / Pinecone когда OCR потерял "+1%"
+                    _put_stat(base_stats, base_conf, skey, None, 0)
                 # Извлекаем исходную базу (до вощения) и прирост воска из скобок (base+wax)
                 if val is not None:
                     pw_dst = prewax_hb if dst_is_hb else prewax_base
@@ -5390,9 +5421,286 @@ def estimate_tbd_cell(item, sub_idx, row_idx, col_idx):
     return (lo, max(lo, hi))
 
 
+# ───────────── Универсальная система 2-го / дополнительного Hive Bonus (все мульти-HB биквипы BSS) ─────────────
+def _ehb_opt(oid, en, ru, m_lo=1.0, m_hi=1.0, a_lo=0.0, a_hi=0.0, note_en="", note_ru="", match_fn=None):
+    return {
+        "id": oid, "label_en": en, "label_ru": ru,
+        "mult_lo": float(m_lo), "mult_hi": float(m_hi),
+        "add_lo": float(a_lo), "add_hi": float(a_hi),
+        "note_en": note_en, "note_ru": note_ru,
+        "match_fn": match_fn,
+    }
+
+
+def get_extra_hb_options(item_key, sub_title=""):
+    """Возвращает список возможных 2-х / дополнительных Hive Bonus для данного биквипа и ветки."""
+    st = (sub_title or "").lower()
+    none_opt = _ehb_opt("none", "None (single / standard)", "Нет (один / стандарт)")
+
+    if item_key == "sweatband":
+        if "white gather" in st or "wga" in st:
+            return [
+                none_opt,
+                _ehb_opt("rp1", "+1% Red Pollen [HB]", "+1% Red Pollen [HB]", 1.0, 1.05, 0.0, 0.5,
+                         "2nd HB: +1% Red Pollen (mixed color — small flex add)",
+                         "2-й HB: +1% Red Pollen (другой цвет — малая доплата)",
+                         lambda hb, bs, ab: hb.get("rp", 0) >= 1 and hb.get("blp", 0) < 1 and hb.get("pol", 0) < 1),
+                _ehb_opt("blp1", "+1% Blue Pollen [HB]", "+1% Blue Pollen [HB]", 1.0, 1.05, 0.0, 0.5,
+                         "2nd HB: +1% Blue Pollen (mixed color — small flex add)",
+                         "2-й HB: +1% Blue Pollen (другой цвет — малая доплата)",
+                         lambda hb, bs, ab: hb.get("blp", 0) >= 1 and hb.get("rp", 0) < 1 and hb.get("pol", 0) < 1),
+                _ehb_opt("rp_blp", "+1% Red + 1% Blue Pollen [HB]", "+1% Red + 1% Blue Pollen [HB]", 1.05, 1.15, 0.5, 1.0,
+                         "Triple Pollen HB (+1% Red & +1% Blue — rare collector bonus)",
+                         "Тройной Pollen HB (+1% Red и +1% Blue — редкий бонус)",
+                         lambda hb, bs, ab: hb.get("rp", 0) >= 1 and hb.get("blp", 0) >= 1),
+                _ehb_opt("pol1", "+1% Pollen [HB] (universal)", "+1% Pollen [HB] (общая пыльца)", 1.25, 1.35, 1.5, 3.0,
+                         "Rare universal +1% Pollen [HB] — boosts all colors!",
+                         "Редкий общий +1% Pollen [HB] — бустит все цвета!",
+                         lambda hb, bs, ab: hb.get("pol", 0) >= 1),
+            ]
+        if "red gather" in st or "rga" in st:
+            return [
+                none_opt,
+                _ehb_opt("wp1", "+1% White Pollen [HB]", "+1% White Pollen [HB]", 1.05, 1.12, 0.25, 1.0,
+                         "2nd HB: +1% White Pollen (Red/White flex bonus)",
+                         "2-й HB: +1% White Pollen (бонус для Red/White)",
+                         lambda hb, bs, ab: hb.get("wp", 0) >= 1 and hb.get("blp", 0) < 1 and hb.get("pol", 0) < 1),
+                _ehb_opt("blp1", "+1% Blue Pollen [HB]", "+1% Blue Pollen [HB]", 1.0, 1.05, 0.0, 0.5,
+                         "2nd HB: +1% Blue Pollen (off-color for Red — minimal add)",
+                         "2-й HB: +1% Blue Pollen (не в цвет Red — минимальная доплата)",
+                         lambda hb, bs, ab: hb.get("blp", 0) >= 1 and hb.get("wp", 0) < 1 and hb.get("pol", 0) < 1),
+                _ehb_opt("wp_blp", "+1% White + 1% Blue Pollen [HB]", "+1% White + 1% Blue Pollen [HB]", 1.08, 1.15, 0.5, 1.5,
+                         "Triple Pollen HB (+1% White & +1% Blue — rare collector bonus)",
+                         "Тройной Pollen HB (+1% White и +1% Blue — редкий бонус)",
+                         lambda hb, bs, ab: hb.get("wp", 0) >= 1 and hb.get("blp", 0) >= 1),
+                _ehb_opt("pol1", "+1% Pollen [HB] (universal)", "+1% Pollen [HB] (общая пыльца)", 1.25, 1.35, 1.5, 3.0,
+                         "Rare universal +1% Pollen [HB] — boosts all colors!",
+                         "Редкий общий +1% Pollen [HB] — бустит все цвета!",
+                         lambda hb, bs, ab: hb.get("pol", 0) >= 1),
+            ]
+        if "blue gather" in st or "bga" in st:
+            return [
+                none_opt,
+                _ehb_opt("wp1", "+1% White Pollen [HB]", "+1% White Pollen [HB]", 1.05, 1.10, 0.25, 1.0,
+                         "2nd HB: +1% White Pollen (Blue/White flex bonus)",
+                         "2-й HB: +1% White Pollen (бонус для Blue/White)",
+                         lambda hb, bs, ab: hb.get("wp", 0) >= 1 and hb.get("rp", 0) < 1 and hb.get("pol", 0) < 1),
+                _ehb_opt("rp1", "+1% Red Pollen [HB]", "+1% Red Pollen [HB]", 1.0, 1.05, 0.0, 0.5,
+                         "2nd HB: +1% Red Pollen (off-color for Blue — minimal add)",
+                         "2-й HB: +1% Red Pollen (не в цвет Blue — минимальная доплата)",
+                         lambda hb, bs, ab: hb.get("rp", 0) >= 1 and hb.get("wp", 0) < 1 and hb.get("pol", 0) < 1),
+                _ehb_opt("rp_wp", "+1% Red + 1% White Pollen [HB]", "+1% Red + 1% White Pollen [HB]", 1.08, 1.15, 0.5, 1.5,
+                         "Triple Pollen HB (+1% Red & +1% White — rare collector bonus)",
+                         "Тройной Pollen HB (+1% Red и +1% White — редкий бонус)",
+                         lambda hb, bs, ab: hb.get("rp", 0) >= 1 and hb.get("wp", 0) >= 1),
+                _ehb_opt("pol1", "+1% Pollen [HB] (universal)", "+1% Pollen [HB] (общая пыльца)", 1.25, 1.35, 1.5, 3.0,
+                         "Rare universal +1% Pollen [HB] — boosts all colors!",
+                         "Редкий общий +1% Pollen [HB] — бустит все цвета!",
+                         lambda hb, bs, ab: hb.get("pol", 0) >= 1),
+            ]
+
+    if item_key == "autumnsunhat":
+        if "capacity" in st or "wfc" in st:
+            return [
+                none_opt,
+                _ehb_opt("wp1", "+1% White Pollen [HB]", "+1% White Pollen [HB]", 1.10, 1.15, 0.5, 1.0,
+                         "2nd HB: +1% White Pollen (White hive synergy)",
+                         "2-й HB: +1% White Pollen (синергия для White-улья)",
+                         lambda hb, bs, ab: 0.8 <= hb.get("wp", 0) < 1.8),
+                _ehb_opt("wp2", "+2% White Pollen [HB]", "+2% White Pollen [HB]", 1.20, 1.30, 1.5, 3.0,
+                         "2nd HB: +2% White Pollen (strong White synergy)",
+                         "2-й HB: +2% White Pollen (сильная синергия для White)",
+                         lambda hb, bs, ab: 1.8 <= hb.get("wp", 0) < 2.8),
+                _ehb_opt("wp3", "+3%+ White Pollen [HB]", "+3%+ White Pollen [HB]", 1.35, 1.50, 4.0, 8.0,
+                         "2nd HB: +3%+ White Pollen (top dual-HB White Sunhat)",
+                         "2-й HB: +3%+ White Pollen (топ двойной HB для White)",
+                         lambda hb, bs, ab: hb.get("wp", 0) >= 2.8),
+            ]
+        return [
+            none_opt,
+            _ehb_opt("wfc11", "+11–12% White Field Capacity [HB]", "+11–12% White Field Capacity [HB]", 1.12, 1.20, 1.0, 2.0,
+                     "2nd HB: +11–12% WFC (White hive synergy)",
+                     "2-й HB: +11–12% WFC (синергия для White-улья)",
+                     lambda hb, bs, ab: 10.5 <= hb.get("wfc", 0) < 12.8),
+            _ehb_opt("wfc13", "+13%+ White Field Capacity [HB]", "+13%+ White Field Capacity [HB]", 1.30, 1.45, 5.0, 10.0,
+                     "2nd HB: +13%+ WFC (high dual-HB Sunhat)",
+                     "2-й HB: +13%+ WFC (дорогой двойной HB)",
+                     lambda hb, bs, ab: hb.get("wfc", 0) >= 12.8),
+        ]
+
+    if item_key == "snowtiara":
+        return [
+            none_opt,
+            _ehb_opt("hft3", "+3–4.4% Honey From Tokens [HB]", "+3–4.4% Honey From Tokens [HB]", 1.04, 1.08, 0.5, 1.5,
+                     "3rd HB: +3–4.4% HFT (nice Blue/White extra)",
+                     "3-й HB: +3–4.4% HFT (приятный доп. бонус)",
+                     lambda hb, bs, ab: 2.8 <= hb.get("hft", 0) < 4.5),
+            _ehb_opt("hft5", "+4.5%+ Honey From Tokens [HB]", "+4.5%+ Honey From Tokens [HB]", 1.10, 1.18, 2.0, 5.0,
+                     "3rd HB: +4.5%+ HFT (strong triple-HB Snow Tiara)",
+                     "3-й HB: +4.5%+ HFT (сильная тройная Snow Tiara)",
+                     lambda hb, bs, ab: hb.get("hft", 0) >= 4.5),
+        ]
+
+    if item_key == "roseheadband":
+        if "convert" in st or "(ca)" in st:
+            return [
+                none_opt,
+                _ehb_opt("ba2", "+2% Bee Attack [HB]", "+2% Bee Attack [HB]", 1.08, 1.15, 1.0, 2.0,
+                         "2nd HB: +2% Bee Attack", "2-й HB: +2% Bee Attack",
+                         lambda hb, bs, ab: 1.5 <= hb.get("ba", 0) < 2.8 and hb.get("irc", 0) < 1.5),
+                _ehb_opt("ba3", "+3%+ Bee Attack [HB]", "+3%+ Bee Attack [HB]", 1.20, 1.35, 3.0, 6.0,
+                         "2nd HB: +3%+ Bee Attack (high Red attack add)", "2-й HB: +3%+ Bee Attack (сильная доплата)",
+                         lambda hb, bs, ab: hb.get("ba", 0) >= 2.8 and hb.get("irc", 0) < 1.5),
+                _ehb_opt("irc2", "+2% Instant Red Conversion [HB]", "+2% Instant Red Conversion [HB]", 1.08, 1.15, 1.0, 2.0,
+                         "2nd HB: +2% IRC", "2-й HB: +2% IRC",
+                         lambda hb, bs, ab: 1.5 <= hb.get("irc", 0) < 2.8 and hb.get("ba", 0) < 1.5),
+                _ehb_opt("irc3", "+3%+ Instant Red Conversion [HB]", "+3%+ Instant Red Conversion [HB]", 1.20, 1.35, 3.0, 6.0,
+                         "2nd HB: +3%+ IRC (high Red conversion add)", "2-й HB: +3%+ IRC (сильная доплата)",
+                         lambda hb, bs, ab: hb.get("irc", 0) >= 2.8 and hb.get("ba", 0) < 1.5),
+                _ehb_opt("ba_irc", "Bee Attack + IRC [HB]", "Bee Attack + IRC [HB]", 1.25, 1.45, 4.0, 8.0,
+                         "Dual Red HB (Bee Attack + IRC) + high CA!", "Двойной Red HB (Bee Attack + IRC) + высокий CA!",
+                         lambda hb, bs, ab: hb.get("ba", 0) >= 1.5 and hb.get("irc", 0) >= 1.5),
+            ]
+        if "attack" in st:
+            return [
+                none_opt,
+                _ehb_opt("irc2", "+2% Instant Red Conversion [HB]", "+2% Instant Red Conversion [HB]", 1.12, 1.20, 1.0, 2.0,
+                         "2nd HB: +2% IRC (dual Red HB)", "2-й HB: +2% IRC (двойной Red HB)",
+                         lambda hb, bs, ab: 1.5 <= hb.get("irc", 0) < 2.8),
+                _ehb_opt("irc3", "+3%+ Instant Red Conversion [HB]", "+3%+ Instant Red Conversion [HB]", 1.25, 1.40, 3.0, 6.0,
+                         "2nd HB: +3%+ IRC (strong dual Red HB)", "2-й HB: +3%+ IRC (сильный двойной Red HB)",
+                         lambda hb, bs, ab: hb.get("irc", 0) >= 2.8),
+            ]
+        return [
+            none_opt,
+            _ehb_opt("ba2", "+2% Bee Attack [HB]", "+2% Bee Attack [HB]", 1.12, 1.20, 1.0, 2.0,
+                     "2nd HB: +2% Bee Attack (dual Red HB)", "2-й HB: +2% Bee Attack (двойной Red HB)",
+                     lambda hb, bs, ab: 1.5 <= hb.get("ba", 0) < 2.8),
+            _ehb_opt("ba3", "+3%+ Bee Attack [HB]", "+3%+ Bee Attack [HB]", 1.25, 1.40, 3.0, 6.0,
+                     "2nd HB: +3%+ Bee Attack (strong dual Red HB)", "2-й HB: +3%+ Bee Attack (сильный двойной Red HB)",
+                     lambda hb, bs, ab: hb.get("ba", 0) >= 2.8),
+        ]
+
+    if item_key == "candyring" and ("hah" in st or "honey at hive" in st):
+        return [
+            none_opt,
+            _ehb_opt("hft2", "+2–3% Honey From Tokens [HB]", "+2–3% Honey From Tokens [HB]", 1.08, 1.15, 0.5, 1.5,
+                     "2nd HB: +2–3% HFT (Blue/White synergy)", "2-й HB: +2–3% HFT (синергия для Blue/White)",
+                     lambda hb, bs, ab: 1.8 <= hb.get("hft", 0) < 3.8),
+            _ehb_opt("hft4", "+4%+ Honey From Tokens [HB]", "+4%+ Honey From Tokens [HB]", 1.15, 1.25, 1.5, 3.5,
+                     "2nd HB: +4%+ HFT (strong dual-HB Candy Ring)", "2-й HB: +4%+ HFT (сильный двойной HB)",
+                     lambda hb, bs, ab: hb.get("hft", 0) >= 3.8),
+        ]
+
+    if item_key == "beesmastreehat":
+        return [
+            none_opt,
+            _ehb_opt("cap1", "+1% Capacity [HB]", "+1% Capacity [HB]", 1.15, 1.25, 1.0, 2.5,
+                     "2nd HB: +1% Capacity (wax roll bonus)", "2-й HB: +1% Capacity (восковой бонус)",
+                     lambda hb, bs, ab: 0.8 <= hb.get("cap", 0) < 1.8),
+            _ehb_opt("cap2", "+2%+ Capacity [HB]", "+2%+ Capacity [HB]", 1.30, 1.45, 3.0, 7.0,
+                     "2nd HB: +2%+ Capacity (rare high dual-HB)", "2-й HB: +2%+ Capacity (редкий двойной HB)",
+                     lambda hb, bs, ab: hb.get("cap", 0) >= 1.8),
+        ]
+
+    if item_key == "camphorlipbalm" and "main" in st:
+        return [
+            none_opt,
+            _ehb_opt("ppp6", "1.06x Pepper Patch Pollen [HB]", "1.06x Pepper Patch Pollen [HB]", 1.05, 1.12, 1.0, 2.0,
+                     "2nd HB: 1.06x PPP", "2-й HB: 1.06x PPP",
+                     lambda hb, bs, ab: 1.055 <= hb.get("ppp", 0) < 1.065),
+            _ehb_opt("ppp7", "1.07x+ Pepper Patch Pollen [HB]", "1.07x+ Pepper Patch Pollen [HB]", 1.15, 1.25, 5.0, 12.0,
+                     "2nd HB: 1.07x+ PPP (dual Blue/Red rare roll)", "2-й HB: 1.07x+ PPP (редкий двойной ролл)",
+                     lambda hb, bs, ab: hb.get("ppp", 0) >= 1.065),
+            _ehb_opt("hfic", "+Honey From Instant Conv. [HB]", "+Honey From Instant Conv. [HB]", 1.05, 1.12, 0.5, 1.5,
+                     "2nd HB: +HFIC", "2-й HB: +HFIC",
+                     lambda hb, bs, ab: hb.get("hfic", 0) > 0),
+        ]
+
+    if item_key == "singlemitten":
+        return [
+            none_opt,
+            _ehb_opt("wp1", "+1% White Pollen [HB]", "+1% White Pollen [HB]", 1.05, 1.10, 0.25, 0.5,
+                     "2nd HB: +1% White Pollen (Red/White flex)", "2-й HB: +1% White Pollen (бонус Red/White)",
+                     lambda hb, bs, ab: hb.get("wp", 0) >= 1),
+            _ehb_opt("blp1", "+1% Blue Pollen [HB]", "+1% Blue Pollen [HB]", 1.0, 1.05, 0.0, 0.25,
+                     "2nd HB: +1% Blue Pollen (off-color — minimal add)", "2-й HB: +1% Blue Pollen (не в цвет — мин. доплата)",
+                     lambda hb, bs, ab: hb.get("blp", 0) >= 1),
+        ]
+
+    if item_key == "festivewreath":
+        return [
+            none_opt,
+            _ehb_opt("tc", "+Ticket Chance [HB]", "+Ticket Chance [HB]", 1.15, 1.25, 2.0, 5.0,
+                     "2nd HB: +Ticket Chance (rare wax roll)", "2-й HB: +Ticket Chance (редкий восковой ролл)",
+                     lambda hb, bs, ab: hb.get("tc", 0) > 0 or "ticket_chance" in ab),
+        ]
+
+    if item_key == "paperangel":
+        return [
+            none_opt,
+            _ehb_opt("ic1", "+Instant Conversion [HB]", "+Instant Conversion [HB]", 1.08, 1.15, 1.0, 2.5,
+                     "2nd HB: +Instant Conversion", "2-й HB: +Instant Conversion",
+                     lambda hb, bs, ab: hb.get("ic", 0) > 0),
+            _ehb_opt("bar1", "+Bee Ability Rate [HB]", "+Bee Ability Rate [HB]", 1.15, 1.25, 3.0, 6.0,
+                     "2nd HB: +Bee Ability Rate (rare wax roll)", "2-й HB: +Bee Ability Rate (редкий восковой ролл)",
+                     lambda hb, bs, ab: hb.get("bar", 0) > 0),
+        ]
+
+    if item_key == "demontalisman" and "main" in st:
+        return [
+            none_opt,
+            _ehb_opt("irbc15", "15% Instant Red Bomb Conv.", "15% Instant Red Bomb Conv.", 1.08, 1.15, 0.5, 1.5,
+                     "Extra: 15% IRBC + Inferno", "Доп.: 15% IRBC + Inferno",
+                     lambda hb, bs, ab: 14.5 <= bs.get("irbc", hb.get("irbc", 0)) < 15.8),
+            _ehb_opt("irbc16", "16%+ Instant Red Bomb Conv.", "16%+ Instant Red Bomb Conv.", 1.15, 1.25, 1.5, 3.5,
+                     "Extra: 16%+ IRBC + Inferno", "Доп.: 16%+ IRBC + Inferno",
+                     lambda hb, bs, ab: bs.get("irbc", hb.get("irbc", 0)) >= 15.8),
+        ]
+
+    if item_key == "beadlizard" and "with token link" in st:
+        return [
+            none_opt,
+            _ehb_opt("fp1", "+1% Flame Pollen [HB]", "+1% Flame Pollen [HB]", 1.0, 1.05, 0.0, 0.5,
+                     "2nd HB: +1% Flame Pollen (mixed color — small flex add)",
+                     "2-й HB: +1% Flame Pollen (другой цвет — малая доплата)",
+                     lambda hb, bs, ab: 0.8 <= hb.get("fp", 0) < 1.8),
+            _ehb_opt("fp2", "+2%+ Flame Pollen [HB]", "+2%+ Flame Pollen [HB]", 1.05, 1.12, 0.5, 2.0,
+                     "2nd HB: +2%+ Flame Pollen (mixed Red/Blue roll)",
+                     "2-й HB: +2%+ Flame Pollen (смешанный Red/Blue ролл)",
+                     lambda hb, bs, ab: hb.get("fp", 0) >= 1.8),
+        ]
+
+    return []
+
+
+def find_best_extra_hb_for_ocr(item, sub_idx, info):
+    """Автоматически выбирает индекс 2-го Hive Bonus из get_extra_hb_options по данным OCR."""
+    if not item or not info:
+        return 0
+    subs = item.get("subtables", [])
+    sub_title = subs[sub_idx].get("title", "") if (subs and 0 <= sub_idx < len(subs)) else ""
+    opts = get_extra_hb_options(item["key"], sub_title)
+    if len(opts) <= 1:
+        return 0
+    hb = info.get("hb_stats") or {}
+    bs = info.get("base_stats") or {}
+    ab = info.get("abilities") or set()
+    # Проверяем специфичные варианты с конца (более редкие/составные сначала)
+    for idx in range(len(opts) - 1, 0, -1):
+        fn = opts[idx].get("match_fn")
+        if fn:
+            try:
+                if fn(hb, bs, ab):
+                    return idx
+            except Exception:
+                pass
+    return 0
+
+
 def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count=None,
                      has_req_ability=True, unw_stat_idx=0, wax_slots=None, below_min=None,
-                     prewax_unw_idx=None, wax_deltas=None):
+                     prewax_unw_idx=None, wax_deltas=None, extra_hb_idx=0, extra_hb_detected=None):
     turp_cost = get_turp_cost()
     unw_map = item.get("unwaxed_by_pot", {})
     unw_matrix = item.get("unwaxed_matrix")
@@ -5659,6 +5967,37 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                     stat_price_str = pretty_price(stat_raw, stat_lo, stat_hi)
             else:
                 stat_price_str = pretty_price(stat_raw, stat_lo, stat_hi)
+            # Применяем 2-й / дополнительный Hive Bonus (если выбран вручную или распознан OCR)
+            extra_hb_note = ""
+            ehb_opts = get_extra_hb_options(item["key"], sub_title_cur)
+            if ehb_opts and 0 < extra_hb_idx < len(ehb_opts):
+                ehb = ehb_opts[extra_hb_idx]
+                ehb_lbl = ehb["label_en"] if CURRENT_LANG == "en" else ehb["label_ru"]
+                ehb_nt = ehb["note_en"] if CURRENT_LANG == "en" else ehb["note_ru"]
+                combo_str = f"{combo_str} + {ehb_lbl}"
+                why_txt = f"{combo_str}  •  {wax_txt}, {pot}★"
+                if stat_lo is not None and (ehb["mult_lo"] > 1.0 or ehb["mult_hi"] > 1.0 or ehb["add_hi"] > 0.0):
+                    new_lo = max(stat_lo * ehb["mult_lo"], stat_lo + ehb["add_lo"])
+                    new_hi = max(stat_hi * ehb["mult_hi"], stat_hi + ehb["add_hi"])
+                    # Мягкое округление для аккуратного отображения диапазона
+                    if new_hi >= 10:
+                        new_lo, new_hi = round(new_lo), round(new_hi)
+                    else:
+                        new_lo, new_hi = round(new_lo * 4) / 4.0, round(new_hi * 4) / 4.0
+                    if new_hi > stat_hi or new_lo > stat_lo:
+                        base_before_ehb = stat_price_str
+                        stat_lo, stat_hi = new_lo, max(new_lo, new_hi)
+                        stat_price_str = (f"~{fmt_signs(stat_lo, stat_hi)}" if waxed_est else fmt_signs(stat_lo, stat_hi))
+                        extra_hb_note = ehb_nt or (f"2nd HB adjusted ({base_before_ehb} → {stat_price_str})" if CURRENT_LANG == "en" else f"С учётом 2-го HB ({base_before_ehb} → {stat_price_str})")
+                    else:
+                        extra_hb_note = ehb_nt
+                elif ehb_nt:
+                    extra_hb_note = ehb_nt
+            elif extra_hb_detected:
+                extra_hb_note = (
+                    f"Extra HB: {', '.join(extra_hb_detected)}" if CURRENT_LANG == "en"
+                    else f"Доп. HB: {', '.join(extra_hb_detected)}"
+                )
             if wax_mode == "partial" and stat_lo is not None and stat_lo >= 3.0:
                 stat_price_str = f"{stat_price_str} ↑"
             stat_color_key = price_color_key(stat_lo, stat_hi)
@@ -5677,6 +6016,8 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     turp_color_key = "GREEN" if turp_better else "MUTED"
 
     extra_parts = []
+    if locals().get("extra_hb_note"):
+        extra_parts.append(extra_hb_note)
     if waxed_live_note:
         extra_parts.append(waxed_live_note)
     if turp_formula:
@@ -8035,6 +8376,7 @@ class BSSPhoenixCTkApp:
         self.bq_row_idx = 0
         self.bq_col_idx = 0
         self.bq_unw_stat_idx = 0
+        self.bq_extra_hb_idx = 0
         self.bq_prewax_unw_idx = None
         self.bq_wax_deltas = {}
         self.bq_req_ab = False
@@ -8797,6 +9139,7 @@ class BSSPhoenixCTkApp:
             ("sub", "lbl_variant", self._on_sub_opt),
             ("row", "lbl_cond", self._on_row_opt),
             ("col", "lbl_stat", self._on_col_opt),
+            ("hb2", "lbl_hb2", self._on_hb2_opt),
             ("unw", "lbl_unw_stat", self._on_unw_opt),
         ]:
             rf = ctk.CTkFrame(self.stat_box, fg_color="transparent")
@@ -9356,6 +9699,7 @@ class BSSPhoenixCTkApp:
                     self.bq_pot = bq_info["pot"] if bq_info.get("pot") is not None else 3
                     si, ri, ci = find_best_cell_for_ocr(item, bq_info)
                     self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx = si, ri, ci
+                    self.bq_extra_hb_idx = find_best_extra_hb_for_ocr(item, si, bq_info)
                     self.bq_below_min = check_below_min_tier_for_ocr(item, si, ri, ci, bq_info)
                     self.bq_unw_stat_idx = find_best_unwaxed_stat_for_ocr(item, bq_info)
                     self.bq_prewax_unw_idx = find_prewax_unwaxed_stat_for_ocr(item, bq_info)
@@ -9365,7 +9709,7 @@ class BSSPhoenixCTkApp:
                     self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
                     self._sync_wax_mode()
                     self.bq_pot = 3
-                    self.bq_sub_idx = self.bq_row_idx = self.bq_col_idx = self.bq_unw_stat_idx = 0
+                    self.bq_sub_idx = self.bq_row_idx = self.bq_col_idx = self.bq_unw_stat_idx = self.bq_extra_hb_idx = 0
                     self.bq_prewax_unw_idx = None
                     self.bq_wax_deltas = {}
                     self.bq_below_min = None
@@ -9386,6 +9730,7 @@ class BSSPhoenixCTkApp:
                 st = {
                     "pot": self.bq_pot, "wax_slots": list(self.bq_wax_slots),
                     "sub": self.bq_sub_idx, "row": self.bq_row_idx, "col": self.bq_col_idx,
+                    "hb2": self.bq_extra_hb_idx,
                     "unw_stat": self.bq_unw_stat_idx, "req_ab": self.req_ab_var.get(),
                     "prewax_unw": self.bq_prewax_unw_idx, "wax_deltas": dict(self.bq_wax_deltas),
                 }
@@ -9560,14 +9905,28 @@ class BSSPhoenixCTkApp:
                 self.opt_rows["col"][1].set(self._col_vals[self.bq_col_idx])
             else:
                 self.bq_col_idx = 0
+            ehb_opts = get_extra_hb_options(ik, sub.get("title", ""))
+            self._hb2_vals = [o["label_en"] if CURRENT_LANG == "en" else o["label_ru"] for o in ehb_opts]
+            if len(self._hb2_vals) > 1:
+                self.bq_extra_hb_idx = min(getattr(self, "bq_extra_hb_idx", 0), len(self._hb2_vals) - 1)
+                self.opt_rows["hb2"][1].configure(values=self._hb2_vals)
+                self.opt_rows["hb2"][1].set(self._hb2_vals[self.bq_extra_hb_idx])
+            else:
+                self.bq_extra_hb_idx = 0
+                self._hb2_vals = []
 
     def _on_sub_opt(self, val):
         if val in self._sub_vals:
             self.bq_sub_idx = self._sub_vals.index(val)
-            self.bq_row_idx = self.bq_col_idx = 0
+            self.bq_row_idx = self.bq_col_idx = self.bq_extra_hb_idx = 0
             self.bq_below_min = None
             self.bq_wax_deltas = {}
             self._populate_row_col_opts(self.current_item)
+            self._recalc_beequip()
+
+    def _on_hb2_opt(self, val):
+        if val in getattr(self, "_hb2_vals", []):
+            self.bq_extra_hb_idx = self._hb2_vals.index(val)
             self._recalc_beequip()
 
     def _on_row_opt(self, val):
@@ -9629,6 +9988,7 @@ class BSSPhoenixCTkApp:
             ("sub", (not is_unw) and len(getattr(self, "_sub_vals", [])) > 1),
             ("row", (not is_unw) and len(getattr(self, "_row_vals", [])) > 1),
             ("col", (not is_unw) and len(getattr(self, "_col_vals", [])) > 1),
+            ("hb2", (not is_unw) and len(getattr(self, "_hb2_vals", [])) > 1),
             ("unw", is_unw and len(getattr(self, "_unw_vals", [])) > 0),
         ]:
             rf = self.opt_rows[k][0]
@@ -9649,6 +10009,7 @@ class BSSPhoenixCTkApp:
             unw_stat_idx=self.bq_unw_stat_idx, wax_slots=self.bq_wax_slots,
             below_min=self.bq_below_min,
             prewax_unw_idx=self.bq_prewax_unw_idx, wax_deltas=self.bq_wax_deltas,
+            extra_hb_idx=getattr(self, "bq_extra_hb_idx", 0),
         )
         self.current_eval = ev
         col_map = {"GOLD": P["GOLD"], "GREEN": P["GREEN"], "PURPLE": P["PURPLE"], "RED": P["RED"], "TEXT": P["TEXT"], "MUTED": P["MUTED"]}
@@ -9790,6 +10151,7 @@ class BSSPhoenixCTkApp:
             self._sync_wax_mode()
             self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx = st.get("sub", 0), st.get("row", 0), st.get("col", 0)
             self.bq_unw_stat_idx = st.get("unw_stat", 0)
+            self.bq_extra_hb_idx = st.get("hb2", 0)
             self.bq_prewax_unw_idx = st.get("prewax_unw", None)
             self.bq_wax_deltas = dict(st.get("wax_deltas") or {})
             self.bq_below_min = None
@@ -9981,6 +10343,7 @@ class BSSPhoenixCTkApp:
             self.bq_row_idx = preset_state.get("row", 0)
             self.bq_col_idx = preset_state.get("col", 0)
             self.bq_unw_stat_idx = preset_state.get("unw_stat", 0)
+            self.bq_extra_hb_idx = preset_state.get("hb2", 0)
             self.bq_below_min = None
             self.req_ab_var.set(bool(preset_state.get("req_ab", True)))
             self.show_item(item, source="Market Watch", preserve_state=True)

@@ -1,23 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.17",
+  "app_version": "1.18",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-16T16:15:45Z",
+  "released_at": "2026-12-16T16:46:48Z",
   "changelog": [
-    "Full market price calibration across all 41 beequips and 1,044 rolled stat cells: updated live market prices and scales for Pinecone, Sweatband, Poinsettia, Whistle, Bead Lizard, Charm Bracelet, Kazoo, Pink Shades, Smiley Sticker, Camphor Lipbalm, Rose Headband, Elf Cap, Toy Drum, Toy Horn, Paper Angel, Reindeer Antlers, Snow Tiara, Autumn Sunhat, Peppermint Antennas, and Thumbtack",
-    "added smart tier estimation so every high-tier and previously TBD stat cell now displays a realistic price range."
+    "Added 2nd Hive Bonus selector and auto-detection for multi-HB beequips (Sweatband, Snow Tiara, Autumn Sunhat, Rose Headband, Candy Ring, Beesmas Tree Hat, Camphor, etc.), fixed 14 OCR edge cases across all 41 beequips (Gathering Bubbles/Flames Chance, wrapped Convert Rate At Hive, Autumn Sunhat WFC, Icicles negative MRT, Ability Pollen vs BAP, Pink Shades duplicate-pass HB guard), and refreshed live prices for top stickers, cubs, hive skins, and vouchers."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "4400f910818061a295f6b30d911f145d2a12b4d6a84889c9ce4e6df370aa157a",
-    "size": 532924,
+    "sha256": "6fed6e732bb34e40b611a2a6b34ae5025371ba278de1604ade590ede50ebf10f",
+    "size": 557272,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "f6d111e31988abb669efe270a2d966b5450d13d36049731546cc1b139eb84c67",
-    "size": 21514551,
+    "sha256": "aef071d4796a9acd6a117251dd4501f366b1361e03d9cbac6f81d458128e4cfb",
+    "size": 21518173,
     "url": ""
   }
 }

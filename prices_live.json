@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "updated_at": "2026-12-16T16:30:00Z",
+  "updated_at": "2026-12-16",
   "turp_cost": 1.5,
   "wax_ev_config": {
     "caustic_survive_chance": 0.25,
@@ -22,10 +22,11 @@
       "note": "Market update"
     },
     "cubbuddyvoucher": {
-      "low": 7,
+      "low": 6,
       "high": 7,
-      "trend": "up",
-      "note": "Market rise"
+      "trend": "stable",
+      "note": "Active trade range",
+      "demand": "7/10"
     },
     "beegathervoucher": {
       "low": 5,
@@ -40,16 +41,18 @@
       "note": "Market update"
     },
     "beecub": {
-      "low": 220,
-      "high": 240,
+      "low": 225,
+      "high": 242,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "snowcub": {
       "low": 115,
-      "high": 130,
+      "high": 132,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "peppermintcub": {
       "low": 100,
@@ -71,39 +74,45 @@
     },
     "gingerbreadcub": {
       "low": 26,
-      "high": 30,
+      "high": 32,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "petalcub": {
-      "low": 25,
-      "high": 30,
+      "low": 24,
+      "high": 29,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "doodlecub": {
-      "low": 15,
-      "high": 18,
-      "trend": "down",
-      "note": "Market drop"
+      "low": 17,
+      "high": 21,
+      "trend": "up",
+      "note": "Market bounce",
+      "demand": "7/10"
     },
     "browncub": {
       "low": 16,
-      "high": 18,
+      "high": 19,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "brownbearcub": {
       "low": 16,
-      "high": 18,
+      "high": 19,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "stickcub": {
       "low": 8,
-      "high": 10,
+      "high": 11,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "starcub": {
       "low": 8,
@@ -112,82 +121,95 @@
       "note": "Market update"
     },
     "robocub": {
-      "low": 7.5,
+      "low": 7,
       "high": 8,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "nessie": {
-      "low": 35,
-      "high": 40,
+      "low": 28,
+      "high": 33,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "icycrownedhiveskin": {
-      "low": 31,
+      "low": 32,
       "high": 35,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "wavypurplehiveskin": {
       "low": 19,
-      "high": 21,
+      "high": 22,
       "trend": "down",
-      "note": "Market update"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "wavydoodlehiveskin": {
       "low": 8,
-      "high": 8,
+      "high": 9,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "wavycyanhiveskin": {
-      "low": 1.5,
+      "low": 2,
       "high": 2,
       "trend": "down",
-      "note": "Market update"
+      "note": "Market update",
+      "demand": "7/10"
     },
     "ioniccolumntop": {
-      "low": 20,
+      "low": 16,
       "high": 22,
       "trend": "down",
-      "note": "Market update"
+      "note": "Market drop",
+      "demand": "6/10"
     },
     "ioniccolumnbase": {
-      "low": 20,
+      "low": 16,
       "high": 22,
       "trend": "down",
-      "note": "Market update"
+      "note": "Market drop",
+      "demand": "6/10"
     },
     "strandedsunbear": {
-      "low": 14,
+      "low": 12,
       "high": 15,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "6/10"
     },
     "gloweringgummybear": {
       "low": 11,
       "high": 12,
       "trend": "down",
-      "note": "Market update"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "roundbasicbee": {
       "low": 5,
       "high": 6,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "cyanhiltedsword": {
       "low": 4,
       "high": 4,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "6/10"
     },
     "pinetreeforeststamp": {
       "low": 2,
-      "high": 2,
+      "high": 3,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Market drop",
+      "demand": "7/10"
     },
     "leftmythicgemfleuron": {
       "low": 1.5,
@@ -206,6 +228,76 @@
       "high": 2,
       "trend": "down",
       "note": "Market update"
+    },
+    "bbmfrombelow": {
+      "low": 60,
+      "high": 70,
+      "trend": "up",
+      "note": "High-tier collector range",
+      "demand": "8/10"
+    },
+    "ioniccolumnmiddle": {
+      "low": 5,
+      "high": 5,
+      "trend": "down",
+      "note": "Market update",
+      "demand": "6/10"
+    },
+    "pepperpatchstamp": {
+      "low": 2,
+      "high": 3,
+      "trend": "down",
+      "note": "Market drop",
+      "demand": "7/10"
+    },
+    "eviction": {
+      "low": 2,
+      "high": 2,
+      "trend": "up",
+      "note": "Market rise",
+      "demand": "7/10"
+    },
+    "bearbeeoffer": {
+      "low": 2,
+      "high": 2,
+      "trend": "down",
+      "note": "Market update",
+      "demand": "6/10"
+    },
+    "tabbyfrombehind": {
+      "low": 2,
+      "high": 2,
+      "trend": "down",
+      "note": "Market update",
+      "demand": "6/10"
+    },
+    "ticketvoucher": {
+      "low": 0.9,
+      "high": 1,
+      "trend": "up",
+      "note": "High demand",
+      "demand": "10/10"
+    },
+    "rightmythicgemfleuron": {
+      "low": 1.5,
+      "high": 2,
+      "trend": "down",
+      "note": "Market update",
+      "demand": "5/10"
+    },
+    "leftshiningdiamondfleuron": {
+      "low": 1.5,
+      "high": 2,
+      "trend": "down",
+      "note": "Market update",
+      "demand": "5/10"
+    },
+    "rightshiningdiamondfleuron": {
+      "low": 1.5,
+      "high": 2,
+      "trend": "down",
+      "note": "Market update",
+      "demand": "5/10"
     }
   },
   "unwaxed_overrides": {
@@ -222,7 +314,7 @@
       "note": "Market drop"
     },
     "pinkshades:5": {
-      "low": 25,
+      "low": 24,
       "high": 27,
       "trend": "down",
       "note": "Market drop"
