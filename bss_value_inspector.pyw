@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.14"
+APP_VERSION = "1.15"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -1082,6 +1082,7 @@ def expand_stat_readable(lbl):
             "ticket chance": "+Ticket Chance",
             "0 md hb with hm": "0% Mark Duration [HB] + Honey Mark",
             "1 md hb with hm": "+1% Mark Duration [HB] + Honey Mark",
+            ">12 bp": "≤12% Bubble Pollen",
         }
     else:
         exact_map = {
@@ -1107,6 +1108,7 @@ def expand_stat_readable(lbl):
             "ticket chance": "+Ticket Chance",
             "0 md hb with hm": "0% Mark Duration [HB] + Honey Mark",
             "1 md hb with hm": "+1% Mark Duration [HB] + Honey Mark",
+            ">12 bp": "≤12% Bubble Pollen",
         }
     if low in exact_map:
         return exact_map[low]
@@ -1447,6 +1449,27 @@ def find_prewax_unwaxed_stat_for_ocr(item, info):
         if best_sc < 10:
             return "below"
         return best_i
+
+    if ik == "snowtiara":
+        # На Snow Tiara Roblox округляет десятичные в скобках до целых (напр. 4.9 + 1.8 = +6.7% (5+2)).
+        # Если точной базы нет, но в скобках округл. база >= 4.5 (напр. 5), она точно НЕ 1–4.4% (3s)!
+        if "bfc" in exact_keys and "bfc" in pw_hb:
+            pw_info = {"hb_stats": pw_hb, "base_stats": pw_base, "abilities": info.get("abilities") or set()}
+            best_sc, best_i = -999, 0
+            for idx, slbl in enumerate(um["stats"]):
+                sc = _score_axis(slbl, pw_info, ik)
+                if sc > best_sc:
+                    best_sc, best_i = sc, idx
+            if best_sc >= 15:
+                return best_i
+        rounded_pw = info.get("rounded_prewax") or {}
+        rb = rounded_pw.get("bfc")
+        if rb is not None:
+            if rb >= 4.5:
+                return "snowtiara_hi_base"
+            if rb <= 4.0:
+                return 0
+        return None
 
     if not has_parens:
         return None
@@ -4021,7 +4044,7 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
 
     hb_stats, base_stats, abilities, tags = {}, {}, set(), []
     hb_conf, base_conf = {}, {}
-    prewax_hb, prewax_base, wax_deltas = {}, {}, {}
+    prewax_hb, prewax_base, wax_deltas, rounded_prewax = {}, {}, {}, {}
     exact_prewax_keys = set()
     has_parens_breakdown = False
     if waxes is not None:
@@ -4185,8 +4208,9 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                             wax_deltas[skey] = -b_v
                             exact_prewax_keys.add(skey)
                         elif abs((a_v + b_v) - val) <= 0.65:
-                            # Округлённые десятичные в Roblox вроде '+6.7% BFC (5+2)': фиксируем дельту, базу не завышаем
+                            # Округлённые десятичные в Roblox вроде '+6.7% BFC (5+2)': фиксируем дельту и округлённую базу
                             wax_deltas[skey] = b_v
+                            rounded_prewax[skey] = a_v
                     elif conf >= 2 and skey not in exact_prewax_keys and skey not in pw_dst:
                         pw_dst[skey] = val
                 pending_hb = False
@@ -4242,7 +4266,8 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         "waxes": waxes, "wax_types": wax_types, "pot": pot,
         "hb_stats": hb_stats, "base_stats": base_stats,
         "prewax_hb": prewax_hb, "prewax_base": prewax_base,
-        "wax_deltas": wax_deltas, "exact_prewax_keys": exact_prewax_keys,
+        "wax_deltas": wax_deltas, "rounded_prewax": rounded_prewax,
+        "exact_prewax_keys": exact_prewax_keys,
         "has_parens_breakdown": has_parens_breakdown,
         "abilities": abilities, "tags": uniq[:6],
     }
@@ -4375,6 +4400,11 @@ def _score_axis(label, info, item_key=""):
                 score += 15 if ar_val >= 0.5 else -12
         return score
 
+    # Camphor Lipbalm: опечатка в листе '>12 bp' означает '≤12 bp' (до 12 включительно, перед 13bp/14bp/15bp!)
+    if item_key == "camphorlipbalm" and s == ">12 bp":
+        act = gval("bp")
+        return 26 if (0.0 < act <= 12.15) else -10
+
     if "bp" in s and "bap" in s and "+" in s:
         p1, p2 = s.split("+", 1)
         score += 22 if _match_num_cond(p1, gval("bp")) else -14
@@ -4405,8 +4435,8 @@ def _score_axis(label, info, item_key=""):
                 act = gval(skey, force_hb=force_hb)
                 score += (26 if act > 0 else 14) if _match_num_cond(s, act) else -10
                 break
-    # Elf Cap: колонки '3.1-4', '4.1-5.5', '5.6-6.5' в таблице не имеют суффикса 'crah'
-    if not matched_stat and item_key == "elfcap" and re.match(r"^[<>]?\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?$", s):
+    # Elf Cap и Beesmas Tree Hat: колонки '3.1-4', '4.1-5.5', '5.6-6.5', '4.5-5' в таблице не имеют суффикса 'crah'
+    if not matched_stat and item_key in ("elfcap", "beesmastreehat") and re.match(r"^[<>]?\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?$", s):
         act = gval("crah", force_hb=False)
         score += (26 if act > 0 else 14) if _match_num_cond(s, act) else -10
     return score
@@ -4793,6 +4823,60 @@ def check_below_min_tier_for_ocr(item, sub_idx, row_idx, col_idx, bq_info):
     return None
 
 
+def _wax_roll_rarity_note(item_key, wax_deltas):
+    """Возвращает короткую пометку о редкости воскового ролла и ориентировочных затратах Turpentine/восков."""
+    if not wax_deltas:
+        return ""
+    is_en = (CURRENT_LANG == "en")
+    if item_key == "pinecone":
+        d = float(wax_deltas.get("cap") or 0.0)
+        if d >= 5.0:
+            return f"Wax roll: +{fmt_num(d)}% Cap (80+ Turps avg • ultra rare)" if is_en else f"Ролл восков: +{fmt_num(d)}% Cap (80+ Turp в среднем • ультра-редкий)"
+        if d >= 4.0:
+            return f"Wax roll: +{fmt_num(d)}% Cap (~25–45 Turps avg • rare)" if is_en else f"Ролл восков: +{fmt_num(d)}% Cap (~25–45 Turp в среднем • редкий)"
+        if d >= 3.0:
+            return f"Wax roll: +{fmt_num(d)}% Cap (~8–15 Turps avg)" if is_en else f"Ролл восков: +{fmt_num(d)}% Cap (~8–15 Turp в среднем)"
+    elif item_key == "toydrum":
+        d = float(wax_deltas.get("bap") or 0.0)
+        if d >= 6.0:
+            return f"Wax roll: +{fmt_num(d)}% BAP (ultra rare Caustic/Hard roll)" if is_en else f"Ролл восков: +{fmt_num(d)}% BAP (ультра-редкий ролл)"
+        if d >= 5.0:
+            return f"Wax roll: +{fmt_num(d)}% BAP (very rare • high Turp/Caustic cost)" if is_en else f"Ролл восков: +{fmt_num(d)}% BAP (очень редкий • много Turp/Caustic)"
+        if d >= 4.0:
+            return f"Wax roll: +{fmt_num(d)}% BAP (rare wax roll)" if is_en else f"Ролл восков: +{fmt_num(d)}% BAP (редкий ролл восков)"
+    elif item_key == "snowtiara":
+        d = float(wax_deltas.get("bfc") or 0.0)
+        if d >= 2.0:
+            return f"Wax roll: ~+{fmt_num(d)}% BFC (~20–40 Turps avg • rare)" if is_en else f"Ролл восков: ~+{fmt_num(d)}% BFC (~20–40 Turp в среднем • редкий)"
+        if d >= 1.5:
+            return f"Wax roll: ~+{fmt_num(d)}% BFC (~8–15 Turps avg)" if is_en else f"Ролл восков: ~+{fmt_num(d)}% BFC (~8–15 Turp в среднем)"
+    elif item_key == "reindeerantlers":
+        d = float(wax_deltas.get("cap") or 0.0)
+        if d >= 4.0:
+            return f"Wax roll: +{fmt_num(d)}% Cap (~25–40 Turps avg • rare)" if is_en else f"Ролл восков: +{fmt_num(d)}% Cap (~25–40 Turp в среднем • редкий)"
+        if d >= 3.0:
+            return f"Wax roll: +{fmt_num(d)}% Cap (~8–15 Turps avg)" if is_en else f"Ролл восков: +{fmt_num(d)}% Cap (~8–15 Turp в среднем)"
+    elif item_key == "elfcap":
+        d = float(wax_deltas.get("hah") or 0.0)
+        if d >= 6.0:
+            return f"Wax roll: +{fmt_num(d)}% HaH (very rare Caustic/Hard roll)" if is_en else f"Ролл восков: +{fmt_num(d)}% HaH (очень редкий ролл)"
+        if d >= 5.0:
+            return f"Wax roll: +{fmt_num(d)}% HaH (rare wax roll)" if is_en else f"Ролл восков: +{fmt_num(d)}% HaH (редкий ролл восков)"
+    elif item_key == "camphorlipbalm":
+        d = float(wax_deltas.get("bp") or 0.0)
+        if d >= 4.0:
+            return f"Wax roll: +{fmt_num(d)}% BP (~20–35 Turps avg • rare)" if is_en else f"Ролл восков: +{fmt_num(d)}% BP (~20–35 Turp в среднем • редкий)"
+        if d >= 3.0:
+            return f"Wax roll: +{fmt_num(d)}% BP (~8–15 Turps avg)" if is_en else f"Ролл восков: +{fmt_num(d)}% BP (~8–15 Turp в среднем)"
+    elif item_key == "smileysticker":
+        d = float(wax_deltas.get("md") or 0.0)
+        if d >= 4.0:
+            return f"Wax roll: +{fmt_num(d)}% MD (~20–35 Turps avg • rare)" if is_en else f"Ролл восков: +{fmt_num(d)}% MD (~20–35 Turp в среднем • редкий)"
+        if d >= 3.0:
+            return f"Wax roll: +{fmt_num(d)}% MD (~8–15 Turps avg)" if is_en else f"Ролл восков: +{fmt_num(d)}% MD (~8–15 Turp в среднем)"
+    return ""
+
+
 def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count=None,
                      has_req_ability=True, unw_stat_idx=0, wax_slots=None, below_min=None,
                      prewax_unw_idx=None, wax_deltas=None):
@@ -4814,6 +4898,8 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
             # Для waxed/partial используем реальную исходную (до вощения) базу из (base+wax), если OCR её определил!
             if prewax_unw_idx == "below":
                 turp_reason = "low_base"
+            elif prewax_unw_idx == "snowtiara_hi_base":
+                turp_reason = "snowtiara_hi_base"
             elif isinstance(prewax_unw_idx, int) and 0 <= prewax_unw_idx < len(unw_matrix["stats"]):
                 unw_stat_raw = unw_matrix["stats"][prewax_unw_idx]
                 unw_stat_lbl = expand_stat_readable(unw_stat_raw)
@@ -4829,7 +4915,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                 base_e = unw_matrix["prices"].get((pot, 0))
                 if base_e and base_e[1] is not None:
                     unw_entry = base_e
-    if unw_entry is None and turp_reason not in ("low_base", "base_dep"):
+    if unw_entry is None and turp_reason not in ("low_base", "base_dep", "snowtiara_hi_base"):
         unw_entry = unw_map.get(pot)
 
     unw_lo = unw_hi = turp_lo = turp_hi = None
@@ -4912,6 +4998,10 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         turp_formula = ""
         turp_price_str = tr("turp_unprof")
         turp_sub = "Base <13% Cap" if CURRENT_LANG == "en" else "База <13% Cap"
+    elif turp_reason == "snowtiara_hi_base":
+        turp_formula = ""
+        turp_price_str = "Depends on base" if CURRENT_LANG == "en" else "Зависит от базы"
+        turp_sub = "Base ~4.5–5% BFC (check 0/5)" if CURRENT_LANG == "en" else "База ~4.5–5% BFC (см. 0/5)"
     elif turp_reason == "base_dep":
         turp_formula = ""
         turp_price_str = "Depends on base" if CURRENT_LANG == "en" else "Зависит от базы"
@@ -5025,23 +5115,10 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
             f"Open wax slots: {rem} (overpay upside ↑)" if CURRENT_LANG == "en"
             else f"Осталось восков: {rem} (аукцион ↑)"
         )
-    if item["key"] == "pinecone" and wax_deltas:
-        cap_d = float(wax_deltas.get("cap") or 0.0)
-        if cap_d >= 5.0:
-            extra_parts.append(
-                f"Wax roll: +{fmt_num(cap_d)}% Cap (80+ Turps avg • ultra rare)" if CURRENT_LANG == "en"
-                else f"Ролл восков: +{fmt_num(cap_d)}% Cap (80+ Turp в среднем • ультра-редкий)"
-            )
-        elif cap_d >= 4.0:
-            extra_parts.append(
-                f"Wax roll: +{fmt_num(cap_d)}% Cap (~25–45 Turps avg • rare)" if CURRENT_LANG == "en"
-                else f"Ролл восков: +{fmt_num(cap_d)}% Cap (~25–45 Turp в среднем • редкий)"
-            )
-        elif cap_d >= 3.0:
-            extra_parts.append(
-                f"Wax roll: +{fmt_num(cap_d)}% Cap (~8–15 Turps avg)" if CURRENT_LANG == "en"
-                else f"Ролл восков: +{fmt_num(cap_d)}% Cap (~8–15 Turp в среднем)"
-            )
+    if wax_deltas and not below_min and not missing_req:
+        wr_note = _wax_roll_rarity_note(item["key"], wax_deltas)
+        if wr_note:
+            extra_parts.append(wr_note)
     if missing_req:
         extra_parts.append(
             f"Enable the checkbox below if it has {req_rule[2]}." if CURRENT_LANG == "en"

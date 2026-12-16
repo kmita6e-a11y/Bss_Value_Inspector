@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.14",
+  "app_version": "1.15",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-16T11:53:40Z",
+  "released_at": "2026-12-16T12:18:36Z",
   "changelog": [
-    "Fixed Pinecone Hive Bonus Pollen matching (10%/11% Pollen no longer falls back to 8%), added pre-wax base stat detection from (base+wax) for accurate Turpentine valuation on Pinecone and multi-base beequips, added Pinecone wax-roll rarity / average Turpentine notes (+3% to +5% Capacity), improved 3-line wrapped stat OCR, and restored full Pinecone rolled pricing."
+    "Fixed Camphor Lipbalm unwaxed/Turpentine base matching (13%–15% BP no longer overridden by <=12% BP), added Snow Tiara rounded (5+X) base handling (Base ~4.5-5% BFC instead of misleading 1.5s Turp), fixed Beesmas Tree Hat 4.5-5% CRAH matching, and expanded wax-roll rarity / Turpentine cost hints to Toy Drum, Snow Tiara, Reindeer Antlers, Elf Cap, Camphor Lipbalm, and Smiley Sticker."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "5d69cc747648dafc8aa11c8d4e0d003266cddbe5c3dcd31cbb1ad7526d4d6ea3",
-    "size": 497491,
+    "sha256": "4cb9dcb52925f540e9d5a73fefa349ae2cbd5ac2538b1857db8573e1d1855427",
+    "size": 502777,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "c0ebbb3025abd139e6809a7c59515dd8ebf5eba17553636705dac4dfeca9f9a0",
-    "size": 21503364,
+    "sha256": "525018e3eb135cdff2559a5d8e3e5d388adc0abff5bace361fbb4482ca9545b9",
+    "size": 21505959,
     "url": ""
   }
 }
