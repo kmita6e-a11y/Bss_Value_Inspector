@@ -3,20 +3,20 @@
   "app_version": "1.16",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-16T15:13:00Z",
+  "released_at": "2026-12-16T15:16:52Z",
   "changelog": [
     "Full 41-beequip stat & OCR expansion: fixed missing unwaxed prices across all 41 beequips with clear estimated ranges and top wax-roll hints, added full Blue Pollen & 23 additional Hive Bonus/stat/ability OCR detectors, expanded all stat dropdown labels to readable English/Russian names, fixed parser alignment for Smiley Sticker, Thumbtack, Camphor Lipbalm, Bottle Cap, Warm Scarf, Reindeer Antlers (Baby Love & Bond From Treats), and Festive Wreath (+AR bonus)."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "f35bfb8572fa5d827052f12e3a5da52a5ea1492a0db612d64b037c3d33ef4efc",
-    "size": 512002,
+    "sha256": "b7920a97d04416574b666c7e7a64eb9d29a9a8c8f726a652e2242465b417967c",
+    "size": 522203,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "37ed0a1dd54dc9979d8efc8869110dd0a601dff0f7ab6cab148d275e79bfdc41",
-    "size": 21509295,
+    "sha256": "7988caf4c0b742e499479a33eea55d1392fed38c484bae1a5e364a07e46226a7",
+    "size": 21510591,
     "url": ""
   }
 }

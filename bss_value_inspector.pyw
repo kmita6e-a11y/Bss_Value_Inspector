@@ -10690,4 +10690,221 @@ class BSSPhoenixCTkApp:
     def _on_upd_ready(self, info):
         self.pending_update_info = info
         self.update_dismissed = False
-... [truncated for diff preview]
+        ver = info.get("version") or ""
+        self.btn_ver_pill.configure(text=f"⬆ v{ver}", fg_color=self.P["GREEN_BG"], text_color="#4ade80")
+        en = (CURRENT_LANG == "en")
+        self.update_msg_var.set(
+            f"Update available: v{APP_VERSION} → v{ver}" if en
+            else f"Доступно обновление: v{APP_VERSION} → v{ver}"
+        )
+        # Показываем плашку и ЖДЁМ клика пользователя — никакого авто-рестарта!
+        self._show_update_banner()
+
+    def _show_update_banner(self):
+        if self.update_banner.winfo_manager() != "pack":
+            self.update_banner.pack(side="top", fill="x", before=self.status_bar)
+
+    def _pause_upd_open_details(self):
+        self.open_settings_modal("updates")
+
+    def _defer_update(self):
+        self.update_dismissed = True
+        self.update_banner.pack_forget()
+
+    def _start_download_and_install_update(self):
+        """Вызывается ТОЛЬКО когда пользователь сам нажал кнопку «Update»."""
+        if getattr(self, "_update_downloading", False):
+            return
+        info = self.pending_update_info or {}
+        if info.get("update_type") == "exe_manual" or info.get("kind") == "exe_manual":
+            if info.get("release_url"):
+                webbrowser.open(info["release_url"])
+            return
+        self._update_downloading = True
+        ver = info.get("version") or ""
+        en = (CURRENT_LANG == "en")
+        self.update_msg_var.set(f"Downloading v{ver}…" if en else f"Скачиваю v{ver}…")
+        try:
+            self.btn_upd_now.configure(state="disabled", text="…" if en else "…")
+        except Exception:
+            pass
+        if self.settings_win and self.settings_win.winfo_exists():
+            try:
+                self.btn_m_inst.configure(state="disabled", text="Downloading…" if en else "Скачиваю…")
+            except Exception:
+                pass
+
+        cfg = dict(self.update_cfg)
+        bad = list(load_update_meta().get("bad_versions", []))
+
+        def worker():
+            try:
+                res = check_and_stage_update(cfg, APP_VERSION, LAUNCHER_VERSION, CORE_PATH, BACKUP_PATH, STAGING_DIR, bad_versions=bad)
+            except Exception as err:
+                res = {"kind": "error", "source": str(err)}
+            self.ev_queue.put(("upd_apply_done", res))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_upd_apply_done(self, res):
+        self._update_downloading = False
+        en = (CURRENT_LANG == "en")
+        if res and res.get("kind") in ("core", "exe"):
+            self.pending_update_info = res
+            self._restart_now_for_update()
+            return
+        if res and res.get("kind") == "exe_manual" and res.get("release_url"):
+            webbrowser.open(res["release_url"])
+        # Если не удалось — возвращаем кнопку Update в рабочее состояние
+        ver = (self.pending_update_info or {}).get("version", "")
+        self.update_msg_var.set(
+            f"Update available: v{APP_VERSION} → v{ver}" if en
+            else f"Доступно обновление: v{APP_VERSION} → v{ver}"
+        )
+        try:
+            self.btn_upd_now.configure(state="normal", text="Update" if en else "Обновить")
+        except Exception:
+            pass
+        if self.settings_win and self.settings_win.winfo_exists():
+            try:
+                self.btn_m_inst.configure(state="normal", text="Update" if en else "Обновить")
+            except Exception:
+                pass
+        self._set_status("Update download failed — try again" if en else "Не удалось скачать обновление")
+
+    def _restart_now_for_update(self):
+        info = self.pending_update_info or {}
+        if info.get("kind") == "exe_manual":
+            if info.get("release_url"):
+                webbrowser.open(info["release_url"])
+            return
+        try:
+            if info.get("kind") == "exe" and info.get("staged_path"):
+                apply_staged_exe_update_and_restart(info["staged_path"], target_version=info.get("version", ""))
+            else:
+                restart_current_process()
+        except Exception as err:
+            self._set_status(f"Restart manually ({err})")
+            return
+        self._on_close()
+
+    def _set_status(self, extra=""):
+        en = (CURRENT_LANG == "en")
+        parts = [f"{len(self.db.items)} items" if en else f"{len(self.db.items)} предметов"]
+        lv = get_live_override_count()
+        if lv:
+            parts.append(f"Live: {lv}")
+        hk = self.settings["snip_hotkey"]["label"]
+        parts.append(f"Hotkey: {hk}" if en else f"Клавиша: {hk}")
+        if extra:
+            parts.append(extra)
+        self.status_var.set("  •  ".join(parts))
+
+    def _poll_events(self):
+        had_ev = False
+        try:
+            while True:
+                try:
+                    kind, payload = self.ev_queue.get_nowait()
+                except queue.Empty:
+                    break
+                had_ev = True
+                try:
+                    if kind == "status":
+                        self.status_var.set(payload)
+                        if self.is_mini and payload:
+                            self._set_mini_info(sub=payload)
+                    elif kind == "hotkey":
+                        if payload == "SNIP":
+                            self.start_snip_scan()
+                        else:
+                            self.trigger_scan("Hotkey")
+                    elif kind == "icon_img_ready":
+                        ikey, pil_im = payload
+                        cimg = self.ctk.CTkImage(light_image=pil_im, dark_image=pil_im, size=(46, 46))
+                        if len(self._img_cache_order) >= 25:
+                            old_k = self._img_cache_order.popleft()
+                            self._img_cache.pop(old_k, None)
+                        self._img_cache[ikey] = cimg
+                        self._img_cache_order.append(ikey)
+                        if self.current_item and self.current_item["key"] == ikey:
+                            self._apply_hero_img(cimg)
+                    elif kind == "db_loaded":
+                        data, auto = payload
+                        self.db.load_from_dict(data)
+                        self._render_quick_items()
+                        self._market_dirty = True
+                        if self.active_tab == "market":
+                            self._render_market_watch()
+                        if self.current_item and self.current_item["key"] in self.db.items:
+                            self.show_item(
+                                self.db.items[self.current_item["key"]],
+                                source=self.current_source or "Updated",
+                                log_meta=self.current_log_meta,
+                                bq_info=self.last_ocr_bq_info,
+                                add_recent=False, preserve_state=True,
+                                candidates=self.inferred_candidates,
+                            )
+                        self._set_status("Values updated!" if not auto else "Values auto-updated")
+                    elif kind == "live_synced":
+                        ok, changed, is_manual = payload
+                        if ok and changed:
+                            self._market_dirty = True
+                            if self.active_tab == "market":
+                                self._render_market_watch()
+                            if self.current_item:
+                                self.show_item(
+                                    self.current_item,
+                                    source=self.current_source or "Live",
+                                    log_meta=self.current_log_meta,
+                                    bq_info=self.last_ocr_bq_info,
+                                    add_recent=False, preserve_state=True,
+                                    candidates=self.inferred_candidates,
+                                )
+                        if is_manual:
+                            self._set_status("Live market synced!" if ok else "Live sync failed")
+                        else:
+                            self._set_status()
+                    elif kind == "refresh_done":
+                        self._set_status()
+                    elif kind == "upd_ready":
+                        self._on_upd_ready(payload)
+                    elif kind == "upd_manual":
+                        self._refresh_upd_modal(payload)
+                    elif kind == "upd_apply_done":
+                        self._on_upd_apply_done(payload)
+                    elif kind == "ocr_match":
+                        it, src, bq, co, cands = payload
+                        self.switch_tab("inspector")
+                        self.show_item(it, source=src, bq_info=bq, card_open=co, candidates=cands)
+                        self._set_status(f"{src}: {it['name']}")
+                    elif kind == "log_sticker":
+                        self.classic_history.insert(0, payload)
+                        self.classic_history = self.classic_history[:250]
+                        self._render_log_table()
+                        it = self.db.find_exact_or_fuzzy(payload["sticker_name"], min_score=0.68)
+                        if it:
+                            self.show_item(it, source="Roblox Log", log_meta=payload)
+                except Exception as e:
+                    try:
+                        self._set_status(f"Error: {e}")
+                    except Exception:
+                        pass
+        finally:
+            if self._running:
+                self.root.after(100 if (had_ev or self.ocr_busy) else 300, self._poll_events)
+
+
+class BSSValueInspectorApp(BSSPhoenixCTkApp):
+    """Compatibility alias for v4.x launchers checking class BSSValueInspectorApp."""
+
+
+def run_best_ui():
+    import customtkinter as ctk
+    root = ctk.CTk()
+    BSSPhoenixCTkApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    run_best_ui()
