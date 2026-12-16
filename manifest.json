@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.19",
+  "app_version": "1.20",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-16T17:32:52Z",
+  "released_at": "2026-12-16T18:33:53Z",
   "changelog": [
-    "Added a full 41-beequip wax physics engine preventing impossible partial-wax valuations (e.g. 20-21% Cap Pinecone or 5-8% BAP Toy Drum with 1/5 Caustic), automatic clamp to the highest achievable roll when switching to 1-4 waxes, ⛔ markers on unreachable dropdown stats, and non-blocking Caustic requirement notes on 5/5 Waxed rolls."
+    "New gradient-aware icon recognition engine covering all 346 items (41 beequips, stickers, cubs, hive skins, and vouchers) with cropped-card support, exact Roblox icon box anchoring, improved unwaxed tray detection when labels are covered, and fixed Turpentine recalculation when changing stats manually."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "40d074e1b87f7247d4629598f0ffb0c4500cbecfee7a2edf9ee0bb69be77480b",
-    "size": 583337,
+    "sha256": "25fdc67bb8098839fb1e3cfe93ece17d5da5305081474de7669c7f4d18202b65",
+    "size": 620933,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "353878db3f69c985819dd5b1c1f833d71ae3dca6fa6175bcec08dec5c0dece7c",
-    "size": 21525088,
+    "sha256": "2a47d1962ab7cc405ff25a86e7de1e7f4d6d3aacec5d118940dbd3249bb2788e",
+    "size": 21793006,
     "url": ""
   }
 }

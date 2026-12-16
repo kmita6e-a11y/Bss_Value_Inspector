@@ -278,6 +278,9 @@ def cmd_build(args):
         icons_dir = os.path.join(ROOT, "assets", "icons")
         if os.path.isdir(icons_dir):
             cmd += ["--add-data", f"{icons_dir};assets/icons"]
+        icon_bank = os.path.join(ROOT, "assets", "icon_bank_v2.zlib")
+        if os.path.isfile(icon_bank):
+            cmd += ["--add-data", f"{icon_bank};assets"]
         cmd.append(LAUNCHER_FILE)
         subprocess.check_call(cmd, cwd=ROOT)
         built = os.path.join(ROOT, "dist", "BSS_Value_Inspector.exe")

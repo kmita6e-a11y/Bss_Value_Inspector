@@ -15,6 +15,7 @@ import os
 import queue
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 import winreg
+import zlib
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from tkinter import filedialog, messagebox, ttk
@@ -33,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.19"
+APP_VERSION = "1.20"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -84,6 +86,7 @@ SETTINGS_PATH = os.path.join(DATA_DIR, "inspector_settings.json")
 ICON_URLS_PATH = os.path.join(DATA_DIR, "icon_urls_cache.json")
 ICONS_CACHE_DIR = os.path.join(DATA_DIR, "icons_cache")
 ICON_SIGS_PATH = os.path.join(DATA_DIR, "icon_signatures.json")
+ICON_BANK_V2_PATH = os.path.join(DATA_DIR, "icon_bank_v2.zlib")
 
 BEEQUIP_ICON_KEYS = frozenset({
     "autumnsunhat", "bandage", "bangsnap", "beadlizard", "beesmastop",
@@ -846,11 +849,11 @@ ABBR_SHORT = {
 STAT_PATTERNS = [
     (r"honey\s*at\s*hive", "hah"),
     (r"b[ec]e\s*ab[il1t]{2,4}ty\s*po[lt1]{2}en", "bap"),
-    (r"ab[il1t]{2,4}ty\s*po[lt1]{2}en", "ap"),
+    (r"ab[il1t]{2,4}ty\s*[po0][o0][lt1]{2}[aeo]n", "ap"),
     (r"bee\s*ability\s*rate", "bar"),
     (r"ability\s*rate", "ar"),
     (r"super[-\s]*crit\s*power", "scp"),
-    (r"super[-\s]*crit\s*chance", "scc"),
+    (r"super[-\s]*c[rl1i]{1,3}t\s*chance|super[l1i]{2,4}t\s*chance", "scc"),
     (r"critical\s*power|crit\s*power", "crp"),
     (r"critical\s*chance|crit\s*chance", "crc"),
     (r"convert\s*rate\s*at(?:\s*hive)?", "crah"),
@@ -2418,59 +2421,169 @@ def smart_sync_tabs(local_sig="", last_full_sync=0.0, force=False, progress_cb=N
 
 # ───────────── Визуальное сравнение иконок (альфа-маска + BFS без фона, 16×16) ─────────────
 _W16 = [1.35 if (4 <= (i % 16) < 12 and 4 <= (i // 16) < 12) else 1.0 for i in range(256)]
+_SIG_N = 16
 
 
-def extract_sig_from_rgba_buffer(raw_rgba, w, h):
-    """
-    Чистый Python (работает и с Pillow, и без Pillow через Windows System.Drawing!):
-    Вырезает фон по альфа-каналу ИЛИ BFS-заливкой от краёв, обрезает строго по силуэту
-    и строит 16×16 RGBA-сигнатуру с сохранением пропорций (ar).
-    """
-    if not raw_rgba or w < 6 or h < 6 or len(raw_rgba) < w * h * 4:
+def _is_roblox_gray_px(r, g, b):
+    """Холодный серый фон Roblox-карточки (#6A737E..#D6DCE2) или светло-голубой фон карточки bsstrades (#D4E6F8)."""
+    mx = r if r >= g and r >= b else (g if g >= b else b)
+    mn = r if r <= g and r <= b else (g if g <= b else b)
+    luma = (r + g + b) // 3
+    if (mx - mn) <= 28 and 96 <= luma <= 218 and (b >= r - 12):
+        return True
+    # Светло-голубой фон карточки bsstrades.com (отличается от чисто-белой бумаги Paper Angel / Smiley Sticker тем, что B ощутимо > R)
+    if (b - r) >= 14 and (mx - mn) <= 44 and 195 <= luma <= 246:
+        return True
+    return False
+
+
+def _hydrate_sig_v2(rgb_bytes, mask_bytes, ar):
+    """Досчитывает быстрые градиенты (gx, gy) и 8-биновую цветовую гистограмму (hh) из 16x16 rgb+mask."""
+    n = _SIG_N
+    nn = n * n
+    if not rgb_bytes or not mask_bytes or len(rgb_bytes) != nn * 3 or len(mask_bytes) != nn:
         return None
-    mv = memoryview(raw_rgba)
+    luma = [128.0] * nn
+    hue_bins = [0.0] * 8  # 0..5: 60° hue sectors, 6: dark/black outline, 7: neutral gray/white
+    fg_n = 0
+    for i in range(nn):
+        a = mask_bytes[i]
+        r, g, b = rgb_bytes[i * 3], rgb_bytes[i * 3 + 1], rgb_bytes[i * 3 + 2]
+        if a >= 96:
+            luma[i] = 0.299 * r + 0.587 * g + 0.114 * b
+        if a >= 110:
+            fg_n += 1
+            mx = r if r >= g and r >= b else (g if g >= b else b)
+            mn = r if r <= g and r <= b else (g if g <= b else b)
+            d = mx - mn
+            if mx < 65:
+                hue_bins[6] += 1.0
+            elif d < 24 or (mx > 0 and d / float(mx) < 0.18):
+                hue_bins[7] += 1.0
+            else:
+                if mx == r:
+                    h_deg = (60.0 * ((g - b) / float(d))) % 360.0
+                elif mx == g:
+                    h_deg = 60.0 * ((b - r) / float(d) + 2.0)
+                else:
+                    h_deg = 60.0 * ((r - g) / float(d) + 4.0)
+                hue_bins[int(h_deg // 60.0) % 6] += 1.0
+    if fg_n < 8:
+        return None
+    hh = [x / float(fg_n) for x in hue_bins]
+    gx = [0.0] * nn
+    gy = [0.0] * nn
+    gmag = 0.0
+    for y in range(1, n - 1):
+        ro = y * n
+        for x in range(1, n - 1):
+            idx = ro + x
+            dx = luma[idx + 1] - luma[idx - 1]
+            dy = luma[idx + n] - luma[idx - n]
+            gx[idx] = dx
+            gy[idx] = dy
+            gmag += math.hypot(dx, dy)
+    gnorm = max(1.0, gmag / float((n - 2) * (n - 2)))
+    gx_b = [max(-127, min(127, int(round(v / gnorm * 32.0)))) for v in gx]
+    gy_b = [max(-127, min(127, int(round(v / gnorm * 32.0)))) for v in gy]
+    return {
+        "rgb": bytes(rgb_bytes),
+        "mask": bytes(mask_bytes),
+        "gx": gx_b,
+        "gy": gy_b,
+        "hh": hh,
+        "ar": round(float(ar), 3),
+    }
 
-    # 1. Проверяем наличие реальной прозрачности (PNG иконки)
-    step = max(1, (w * h) // 350)
+
+def _extract_fg_bbox_v2(mv, w, h, is_template=False):
+    """
+    Изолирует чистый силуэт иконки от:
+      - прозрачного фона (PNG-эталоны)
+      - двойного светло-серого/тёмно-серого вертикально-градиентного бокса Roblox-карточек
+      - синих градиентов bsstrades.com, жёлтых карточек стикеров и тёмного фона Discord
+    Дополнительно отбрасывает тонкие 1-2px рамки скруглённых боксов и обрезки соседних окон/букв.
+    """
+    step = max(1, (w * h) // 380)
     trans_cnt = tot = 0
     for idx in range(0, w * h, step):
         tot += 1
         if mv[idx * 4 + 3] < 128:
             trans_cnt += 1
-    has_alpha = (trans_cnt >= max(4, int(tot * 0.08)))
+    has_alpha = (trans_cnt >= max(4, int(tot * 0.05)))
 
-    fg = bytearray(w * h)
     if has_alpha:
-        for i in range(w * h):
-            if mv[i * 4 + 3] >= 128:
-                fg[i] = 1
+        fg = bytearray(1 if mv[i * 4 + 3] >= 128 else 0 for i in range(w * h))
     else:
-        # Медианный цвет рамки + BFS-заливка фона от всех 4 сторон (не съедает тёмные/белые детали внутри!)
-        br, bg, bb = [], [], []
-        for x in range(w):
+        bg = bytearray(w * h)
+        q = deque()
+
+        def grad_at(x, y):
+            o = (y * w + x) * 4
+            r, g, b = mv[o], mv[o + 1], mv[o + 2]
+            gmax = 0
+            if x > 0:
+                no = o - 4
+                d = abs(r - mv[no]) + abs(g - mv[no + 1]) + abs(b - mv[no + 2])
+                if d > gmax:
+                    gmax = d
+            if x + 1 < w:
+                no = o + 4
+                d = abs(r - mv[no]) + abs(g - mv[no + 1]) + abs(b - mv[no + 2])
+                if d > gmax:
+                    gmax = d
+            if y > 0:
+                no = o - w * 4
+                d = abs(r - mv[no]) + abs(g - mv[no + 1]) + abs(b - mv[no + 2])
+                if d > gmax:
+                    gmax = d
+            if y + 1 < h:
+                no = o + w * 4
+                d = abs(r - mv[no]) + abs(g - mv[no + 1]) + abs(b - mv[no + 2])
+                if d > gmax:
+                    gmax = d
+            return gmax
+
+        # Определяем доминирующий цвет фона по периметру (левый/правый/нижний/верхний края),
+        # чтобы при обрезанном верхнем крае иконки НЕ сеять заливку внутрь самой иконки!
+        br_l, bg_l, bb_l, b_luma = [], [], [], []
+        for x in range(0, w, max(1, w // 20)):
             for y in (0, h - 1):
                 o = (y * w + x) * 4
-                br.append(mv[o]); bg.append(mv[o + 1]); bb.append(mv[o + 2])
-        for y in range(h):
+                br_l.append(mv[o]); bg_l.append(mv[o + 1]); bb_l.append(mv[o + 2])
+                b_luma.append((mv[o] + mv[o + 1] + mv[o + 2]) // 3)
+        for y in range(0, h, max(1, h // 20)):
             for x in (0, w - 1):
                 o = (y * w + x) * 4
-                br.append(mv[o]); bg.append(mv[o + 1]); bb.append(mv[o + 2])
-        br.sort(); bg.sort(); bb.sort()
-        m = len(br) // 2
-        bg_r, bg_g, bg_b = br[m], bg[m], bb[m]
-
-        thr = 32
-        bg_vis = bytearray(w * h)
-        q = deque()
+                br_l.append(mv[o]); bg_l.append(mv[o + 1]); bb_l.append(mv[o + 2])
+                b_luma.append((mv[o] + mv[o + 1] + mv[o + 2]) // 3)
+        br_l.sort(); bg_l.sort(); bb_l.sort(); b_luma.sort()
+        bm = len(b_luma) // 2
+        dom_r, dom_g, dom_b = (br_l[bm], bg_l[bm], bb_l[bm]) if b_luma else (140, 145, 152)
+        dark_bg = (b_luma[bm] < 78) if b_luma else False
+        dom_gray = (not dark_bg) and _is_roblox_gray_px(dom_r, dom_g, dom_b)
 
         def try_seed(x, y):
             p = y * w + x
-            if bg_vis[p]:
+            if bg[p]:
                 return
             o = p * 4
-            if abs(mv[o] - bg_r) + abs(mv[o + 1] - bg_g) + abs(mv[o + 2] - bg_b) <= thr:
-                bg_vis[p] = 1
-                q.append(p)
+            r, g, b = mv[o], mv[o + 1], mv[o + 2]
+            if not dark_bg and max(r, g, b) < 72:
+                return
+            if grad_at(x, y) > 48:
+                return
+            # Не сеем заливку в чужой цвет (напр. в обрезанную сверху цветную/белую иконку у y=0!)
+            if dom_gray:
+                if not _is_roblox_gray_px(r, g, b):
+                    return
+                if y == 0 and abs(((r + g + b) // 3) - b_luma[bm]) > 35:
+                    return
+            else:
+                if (abs(r - dom_r) + abs(g - dom_g) + abs(b - dom_b)) > 95:
+                    return
+            bg[p] = 1
+            q.append((p, r, g, b))
 
         for x in range(w):
             try_seed(x, 0)
@@ -2479,39 +2592,120 @@ def extract_sig_from_rgba_buffer(raw_rgba, w, h):
             try_seed(0, y)
             try_seed(w - 1, y)
 
+        # 4 внутренние точки в углах бокса (перепрыгивают внешнюю светло-серую рамку внутрь тёмно-серого бокса Roblox!)
+        if not is_template:
+            ix = max(3, int(w * 0.12))
+            iy = max(3, int(h * 0.12))
+            for sx, sy in ((ix, iy), (w - 1 - ix, iy), (ix, h - 1 - iy), (w - 1 - ix, h - 1 - iy)):
+                if 0 <= sx < w and 0 <= sy < h:
+                    p = sy * w + sx
+                    if not bg[p]:
+                        o = p * 4
+                        r, g, b = mv[o], mv[o + 1], mv[o + 2]
+                        if _is_roblox_gray_px(r, g, b) and grad_at(sx, sy) <= 26:
+                            bg[p] = 1
+                            q.append((p, r, g, b))
+
         while q:
-            p = q.popleft()
+            p, sr, sg, sb = q.popleft()
             cx, cy = p % w, p // w
-            if cx > 0:
-                np = p - 1
-                if not bg_vis[np]:
-                    o = np * 4
-                    if abs(mv[o] - bg_r) + abs(mv[o + 1] - bg_g) + abs(mv[o + 2] - bg_b) <= thr:
-                        bg_vis[np] = 1; q.append(np)
-            if cx + 1 < w:
-                np = p + 1
-                if not bg_vis[np]:
-                    o = np * 4
-                    if abs(mv[o] - bg_r) + abs(mv[o + 1] - bg_g) + abs(mv[o + 2] - bg_b) <= thr:
-                        bg_vis[np] = 1; q.append(np)
-            if cy > 0:
-                np = p - w
-                if not bg_vis[np]:
-                    o = np * 4
-                    if abs(mv[o] - bg_r) + abs(mv[o + 1] - bg_g) + abs(mv[o + 2] - bg_b) <= thr:
-                        bg_vis[np] = 1; q.append(np)
-            if cy + 1 < h:
-                np = p + w
-                if not bg_vis[np]:
-                    o = np * 4
-                    if abs(mv[o] - bg_r) + abs(mv[o + 1] - bg_g) + abs(mv[o + 2] - bg_b) <= thr:
-                        bg_vis[np] = 1; q.append(np)
+            o0 = p * 4
+            r, g, b = mv[o0], mv[o0 + 1], mv[o0 + 2]
+            s_gray = _is_roblox_gray_px(sr, sg, sb)
+            s_luma = (sr + sg + sb) // 3
+            for np in (p - 1 if cx > 0 else -1, p + 1 if cx + 1 < w else -1,
+                       p - w if cy > 0 else -1, p + w if cy + 1 < h else -1):
+                if np < 0 or bg[np]:
+                    continue
+                no = np * 4
+                nr, ng, nb = mv[no], mv[no + 1], mv[no + 2]
+                if not dark_bg and max(nr, ng, nb) < 76:
+                    continue
+                if dark_bg and max(nr, ng, nb) < 42 and (abs(nr - sr) + abs(ng - sg) + abs(nb - sb)) > 32:
+                    continue
+                step_d = abs(nr - r) + abs(ng - g) + abs(nb - b)
+                seed_d = abs(nr - sr) + abs(ng - sg) + abs(nb - sb)
+                if s_gray:
+                    if _is_roblox_gray_px(nr, ng, nb) and (step_d <= 24 or seed_d <= 38):
+                        if s_luma < 175 and ((nr + ng + nb) // 3) > 210:
+                            continue
+                        bg[np] = 1
+                        q.append((np, sr, sg, sb))
+                else:
+                    if step_d <= 20 and seed_d <= 120:
+                        bg[np] = 1
+                        q.append((np, sr, sg, sb))
 
-        for i in range(w * h):
-            if not bg_vis[i]:
-                fg[i] = 1
+        fg = bytearray(0 if bg[i] else 1 for i in range(w * h))
 
-    # 2. Плотная рамка объекта (игнорируем шум в 1 пиксель)
+        # Фильтрация связных компонент: отбрасываем тонкую рамку-ободок бокса и обрезки текста/окон на краю!
+        if not is_template:
+            comp_id = [-1] * (w * h)
+            comps = []
+            em = max(3, int(min(w, h) * 0.08))
+            for i in range(w * h):
+                if fg[i] and comp_id[i] < 0:
+                    cid = len(comps)
+                    cq = deque([i])
+                    comp_id[i] = cid
+                    cnt = 0
+                    sx = sy = 0
+                    mx1, my1, mx2, my2 = w, h, 0, 0
+                    while cq:
+                        cp = cq.popleft()
+                        cx, cy = cp % w, cp // w
+                        cnt += 1
+                        sx += cx
+                        sy += cy
+                        if cx < mx1:
+                            mx1 = cx
+                        if cx > mx2:
+                            mx2 = cx
+                        if cy < my1:
+                            my1 = cy
+                        if cy > my2:
+                            my2 = cy
+                        for np in (cp - 1 if cx > 0 else -1, cp + 1 if cx + 1 < w else -1,
+                                   cp - w if cy > 0 else -1, cp + w if cy + 1 < h else -1):
+                            if np >= 0 and fg[np] and comp_id[np] < 0:
+                                comp_id[np] = cid
+                                cq.append(np)
+                    bw_c = mx2 - mx1 + 1
+                    bh_c = my2 - my1 + 1
+                    fill_r = cnt / float(max(1, bw_c * bh_c))
+                    edges_touched = int(mx1 <= em) + int(mx2 >= w - 1 - em) + int(my1 <= em) + int(my2 >= h - 1 - em)
+                    is_frame_ring = (fill_r < 0.25 and edges_touched >= 2 and (bw_c > w * 0.68 or bh_c > h * 0.68))
+                    cx_m = sx / float(cnt)
+                    cy_m = sy / float(cnt)
+                    is_edge_strip = (
+                        (mx2 <= int(w * 0.14)) or (mx1 >= int(w * 0.84))
+                        or (my2 <= int(h * 0.12)) or (my1 >= int(h * 0.88))
+                        or (edges_touched >= 1 and (bw_c <= max(3, int(w * 0.08)) or bh_c <= max(3, int(h * 0.08))))
+                    )
+                    dist_c = math.hypot((cx_m - w * 0.5) / max(1.0, w * 0.5), (cy_m - h * 0.5) / max(1.0, h * 0.5))
+                    c_score = cnt * max(0.15, 1.35 - 0.65 * dist_c)
+                    comps.append((c_score, cnt, cid, is_frame_ring, is_edge_strip, mx1, my1, mx2, my2))
+
+            if comps:
+                valid = [c for c in comps if not c[3] and not c[4] and c[1] >= 12]
+                if not valid:
+                    valid = [c for c in comps if not c[3] and c[1] >= 10]
+                if not valid:
+                    valid = comps
+                valid.sort(reverse=True)
+                main = valid[0]
+                main_cnt = main[1]
+                keep = {main[2]}
+                m_x1, m_y1, m_x2, m_y2 = main[5], main[6], main[7], main[8]
+                for c in valid[1:]:
+                    if c[1] >= max(10, int(main_cnt * 0.08)):
+                        if not (c[7] < m_x1 - w * 0.22 or c[5] > m_x2 + w * 0.22 or c[8] < m_y1 - h * 0.22 or c[6] > m_y2 + h * 0.22):
+                            keep.add(c[2])
+                for i in range(w * h):
+                    if fg[i] and comp_id[i] not in keep:
+                        fg[i] = 0
+
+    # Плотная рамка объекта
     row_cnt = [0] * h
     col_cnt = [0] * w
     fg_count = 0
@@ -2534,22 +2728,38 @@ def extract_sig_from_rgba_buffer(raw_rgba, w, h):
         return None
     x1, x2 = xs[0], xs[-1] + 1
     y1, y2 = ys[0], ys[-1] + 1
-    bw, bh = x2 - x1, y2 - y1
-    if bw < 5 or bh < 5:
+    if (x2 - x1) < 5 or (y2 - y1) < 5:
         return None
+    return fg, has_alpha, x1, y1, x2, y2
 
-    # 3. Билинейное сжатие вырезанного объекта в 16×16 (256 пикселей — мгновенно в чистом Python)
-    rgb = bytearray(256 * 3)
-    mask = bytearray(256)
-    for oy in range(16):
-        sy_f = y1 + (oy + 0.5) * bh / 16.0 - 0.5
+
+def extract_sig_from_rgba_buffer(raw_rgba, w, h, is_template=False):
+    """
+    Чистый Python (работает и с Pillow, и без Pillow через Windows System.Drawing!):
+    Вырезает фон (с поддержкой градиентного Roblox-бокса и фильтрации рамок), обрезает по силуэту
+    и строит 16×16 v2 сигнатуру (RGB + маска + градиенты + 8-биновая цветовая гистограмма + ar).
+    """
+    if not raw_rgba or w < 6 or h < 6 or len(raw_rgba) < w * h * 4:
+        return None
+    mv = memoryview(raw_rgba)
+    res = _extract_fg_bbox_v2(mv, w, h, is_template=is_template)
+    if not res:
+        return None
+    fg, has_alpha, x1, y1, x2, y2 = res
+    bw, bh = x2 - x1, y2 - y1
+
+    n = _SIG_N
+    rgb = bytearray(n * n * 3)
+    mask = bytearray(n * n)
+    for oy in range(n):
+        sy_f = y1 + (oy + 0.5) * bh / float(n) - 0.5
         sy0 = max(y1, min(y2 - 1, int(math.floor(sy_f))))
         sy1 = min(y2 - 1, sy0 + 1)
         wy = max(0.0, min(1.0, sy_f - sy0))
         iy = 1.0 - wy
         r0_off, r1_off = sy0 * w, sy1 * w
-        for ox in range(16):
-            sx_f = x1 + (ox + 0.5) * bw / 16.0 - 0.5
+        for ox in range(n):
+            sx_f = x1 + (ox + 0.5) * bw / float(n) - 0.5
             sx0 = max(x1, min(x2 - 1, int(math.floor(sx_f))))
             sx1 = min(x2 - 1, sx0 + 1)
             wx = max(0.0, min(1.0, sx_f - sx0))
@@ -2566,35 +2776,84 @@ def extract_sig_from_rgba_buffer(raw_rgba, w, h):
             a10 = (mv[p10 * 4 + 3] if has_alpha else 255) if fg[p10] else 0
             a11 = (mv[p11 * 4 + 3] if has_alpha else 255) if fg[p11] else 0
 
-            oi = oy * 16 + ox
+            oi = oy * n + ox
             mask[oi] = int(a00 * w00 + a01 * w01 + a10 * w10 + a11 * w11)
             o00, o01, o10, o11 = p00 * 4, p01 * 4, p10 * 4, p11 * 4
             rgb[oi * 3] = int(mv[o00] * w00 + mv[o01] * w01 + mv[o10] * w10 + mv[o11] * w11)
             rgb[oi * 3 + 1] = int(mv[o00 + 1] * w00 + mv[o01 + 1] * w01 + mv[o10 + 1] * w10 + mv[o11 + 1] * w11)
             rgb[oi * 3 + 2] = int(mv[o00 + 2] * w00 + mv[o01 + 2] * w01 + mv[o10 + 2] * w10 + mv[o11 + 2] * w11)
 
-    return {"rgb": bytes(rgb), "mask": bytes(mask), "ar": round(bw / float(bh), 3)}
+    return _hydrate_sig_v2(bytes(rgb), bytes(mask), bw / float(bh))
 
 
-def extract_sig_from_pil(img):
-    """Извлекает 16×16 сигнатуру из PIL.Image (с предварительным сжатием до 64px для скорости)."""
+def extract_sig_from_pil(img, is_template=False):
+    """Извлекает 16×16 v2 сигнатуру из PIL.Image (с предварительным сжатием до 76px для скорости)."""
     try:
         from PIL import Image
         rgba = img.convert("RGBA")
         w, h = rgba.size
         if w < 6 or h < 6:
             return None
-        if max(w, h) > 64:
-            sc = 64.0 / max(w, h)
+        if max(w, h) > 76:
+            sc = 76.0 / max(w, h)
             rgba = rgba.resize((max(8, int(round(w * sc))), max(8, int(round(h * sc)))), Image.Resampling.BILINEAR)
             w, h = rgba.size
-        return extract_sig_from_rgba_buffer(rgba.tobytes(), w, h)
+        return extract_sig_from_rgba_buffer(rgba.tobytes(), w, h, is_template=is_template)
     except Exception:
         return None
 
 
+def _build_top_clipped_sig(sig, frac=0.25):
+    """Строит 25%-обрезанную сверху версию сигнатуры (для карточек со срезанным верхним краем иконки)."""
+    if not sig:
+        return None
+    n = _SIG_N
+    y_start = max(1, int(round(n * frac)))
+    bh = n - y_start
+    if bh < 6:
+        return None
+    src_rgb, src_m = sig["rgb"], sig["mask"]
+    # Находим плотный bbox в нижней части y_start..n
+    xs, ys = [], []
+    for y in range(y_start, n):
+        for x in range(n):
+            if src_m[y * n + x] >= 110:
+                xs.append(x)
+                ys.append(y)
+    if not xs or not ys:
+        return None
+    x1, x2 = min(xs), max(xs) + 1
+    y1, y2 = min(ys), max(ys) + 1
+    bw_c, bh_c = x2 - x1, y2 - y1
+    if bw_c < 4 or bh_c < 4:
+        return None
+    rgb = bytearray(n * n * 3)
+    mask = bytearray(n * n)
+    for oy in range(n):
+        sy_f = y1 + (oy + 0.5) * bh_c / float(n) - 0.5
+        sy0 = max(y1, min(y2 - 1, int(math.floor(sy_f))))
+        sy1 = min(y2 - 1, sy0 + 1)
+        wy = max(0.0, min(1.0, sy_f - sy0))
+        iy = 1.0 - wy
+        for ox in range(n):
+            sx_f = x1 + (ox + 0.5) * bw_c / float(n) - 0.5
+            sx0 = max(x1, min(x2 - 1, int(math.floor(sx_f))))
+            sx1 = min(x2 - 1, sx0 + 1)
+            wx = max(0.0, min(1.0, sx_f - sx0))
+            ix = 1.0 - wx
+            i00, i01, i10, i11 = sy0 * n + sx0, sy0 * n + sx1, sy1 * n + sx0, sy1 * n + sx1
+            w00, w01, w10, w11 = ix * iy, wx * iy, ix * wy, wx * wy
+            oi = oy * n + ox
+            mask[oi] = int(src_m[i00] * w00 + src_m[i01] * w01 + src_m[i10] * w10 + src_m[i11] * w11)
+            rgb[oi * 3] = int(src_rgb[i00 * 3] * w00 + src_rgb[i01 * 3] * w01 + src_rgb[i10 * 3] * w10 + src_rgb[i11 * 3] * w11)
+            rgb[oi * 3 + 1] = int(src_rgb[i00 * 3 + 1] * w00 + src_rgb[i01 * 3 + 1] * w01 + src_rgb[i10 * 3 + 1] * w10 + src_rgb[i11 * 3 + 1] * w11)
+            rgb[oi * 3 + 2] = int(src_rgb[i00 * 3 + 2] * w00 + src_rgb[i01 * 3 + 2] * w01 + src_rgb[i10 * 3 + 2] * w10 + src_rgb[i11 * 3 + 2] * w11)
+    new_ar = sig["ar"] * (bw_c / float(n)) / max(0.25, bh_c / float(n))
+    return _hydrate_sig_v2(bytes(rgb), bytes(mask), new_ar)
+
+
 def extract_query_thumbs_pil(img):
-    """Извлекает кандидатные области иконки из скриншота (full / above_pot / top_center / top_left / top / mid)."""
+    """Извлекает кандидатные области иконки из скриншота (card_tl_0 / card_tl_1 / top_center / sticker_left / full / mid)."""
     w, h = img.size
     thumbs = {}
     if w >= 12 and h >= 12:
@@ -2602,77 +2861,88 @@ def extract_query_thumbs_pil(img):
         if s_full:
             thumbs["full"] = s_full
     if w >= 55 and h >= 75:
-        # Верхний центр карточки (bsstrades.com / Discord — строго над строкой Potential)
-        tc_crop = img.crop((int(w * 0.16), int(h * 0.02), int(w * 0.84), int(h * 0.33)))
-        s_tc = extract_sig_from_pil(tc_crop)
-        if s_tc:
-            thumbs["top_center"] = s_tc
-        # Внутренний квадрат иконки (срезает цветную квадратную рамку bsstrades вокруг иконки)
-        tci_crop = img.crop((int(w * 0.25), int(h * 0.05), int(w * 0.75), int(h * 0.31)))
-        s_tci = extract_sig_from_pil(tci_crop)
-        if s_tci:
-            thumbs["top_center_in"] = s_tci
-        # Верхний левый квадрат иконки на карточках Roblox (отделён от Level/Color/Limit/Potential справа)
-        tl_crop = img.crop((int(w * 0.03), int(h * 0.08), int(w * 0.46), int(h * 0.34)))
-        s_tl = extract_sig_from_pil(tl_crop)
-        if s_tl:
-            thumbs["top_left"] = s_tl
-        top_crop = img.crop((int(w * 0.06), int(h * 0.02), int(w * 0.94), int(h * 0.42)))
-        s_top = extract_sig_from_pil(top_crop)
-        if s_top:
-            thumbs["top"] = s_top
-        mid_crop = img.crop((int(w * 0.04), int(h * 0.18), int(w * 0.96), int(h * 0.82)))
-        s_mid = extract_sig_from_pil(mid_crop)
-        if s_mid:
-            thumbs["mid"] = s_mid
+        tl0 = extract_sig_from_pil(img.crop((int(w * 0.02), 0, int(w * 0.50), int(h * 0.24))))
+        if tl0:
+            thumbs["card_tl_0"] = tl0
+        tl1 = extract_sig_from_pil(img.crop((int(w * 0.02), int(h * 0.08), int(w * 0.50), int(h * 0.32))))
+        if tl1:
+            thumbs["card_tl_1"] = tl1
+        tc = extract_sig_from_pil(img.crop((int(w * 0.16), int(h * 0.02), int(w * 0.84), int(h * 0.33))))
+        if tc:
+            thumbs["top_center"] = tc
+        tci = extract_sig_from_pil(img.crop((int(w * 0.25), int(h * 0.05), int(w * 0.75), int(h * 0.31))))
+        if tci:
+            thumbs["top_center_in"] = tci
+        top_s = extract_sig_from_pil(img.crop((int(w * 0.06), int(h * 0.02), int(w * 0.94), int(h * 0.42))))
+        if top_s:
+            thumbs["top"] = top_s
+        mid_s = extract_sig_from_pil(img.crop((int(w * 0.04), int(h * 0.18), int(w * 0.96), int(h * 0.82))))
+        if mid_s:
+            thumbs["mid"] = mid_s
+    elif w >= 40 and h >= 35:
+        sl = extract_sig_from_pil(img.crop((int(w * 0.02), int(h * 0.14), int(w * 0.48), int(h * 0.88))))
+        if sl:
+            thumbs["sticker_left"] = sl
     return thumbs
 
 
 def sig_distance(q, ref, dx=0, dy=0):
-    """Взвешенное перцептивное расстояние (RGB + центр 1.35× + силуэт IoU + пропорции)."""
-    q_rgb, q_m, q_ar = q["rgb"], q["mask"], q["ar"]
-    r_rgb, r_m, r_ar = ref["rgb"], ref["mask"], ref["ar"]
-    color_sum = 0.0
-    color_w = 0.0
-    inter = 0
-    union = 0
-    for y in range(16):
+    """Перцептивное расстояние v2: Masked RGB + градиенты контуров + IoU (с допуском серых дырок колец) + AR + цветовая гистограмма."""
+    n = _SIG_N
+    q_rgb, q_m, q_gx, q_gy = q["rgb"], q["mask"], q["gx"], q["gy"]
+    r_rgb, r_m, r_gx, r_gy = ref["rgb"], ref["mask"], ref["gx"], ref["gy"]
+    c_sum = 0.0
+    c_w = 0.0
+    g_sum = 0.0
+    g_cnt = 0
+    inter = 0.0
+    union = 0.0
+    for y in range(n):
         qy = y + dy
-        r_row = y * 16
-        if qy < 0 or qy >= 16:
-            for x in range(16):
+        r_row = y * n
+        if qy < 0 or qy >= n:
+            for x in range(n):
                 if r_m[r_row + x] >= 110:
-                    union += 1
+                    union += 1.0
             continue
-        q_row = qy * 16
-        for x in range(16):
+        q_row = qy * n
+        for x in range(n):
             ri = r_row + x
             ra = r_m[ri] >= 110
             qx = x + dx
-            if 0 <= qx < 16:
+            if 0 <= qx < n:
                 qi = q_row + qx
                 qa = q_m[qi] >= 110
             else:
                 qi = -1
                 qa = False
             if ra and qa:
-                inter += 1
-                union += 1
+                inter += 1.0
+                union += 1.0
                 w = _W16[ri]
                 dr = abs(q_rgb[qi * 3] - r_rgb[ri * 3])
                 dg = abs(q_rgb[qi * 3 + 1] - r_rgb[ri * 3 + 1])
                 db = abs(q_rgb[qi * 3 + 2] - r_rgb[ri * 3 + 2])
-                color_sum += ((2 * dr + 4 * dg + 3 * db) / 9.0) * w
-                color_w += w
-            elif ra or qa:
-                union += 1
-    if color_w < 8.0 or union == 0:
+                c_sum += ((2 * dr + 4 * dg + 3 * db) / 9.0) * w
+                c_w += w
+                if 0 < x < n - 1 and 0 < y < n - 1:
+                    g_sum += abs(q_gx[qi] - r_gx[ri]) + abs(q_gy[qi] - r_gy[ri])
+                    g_cnt += 1
+            elif ra:
+                union += 1.0
+            elif qa:
+                # В замкнутых кольцах (Charm Bracelet, Candy Ring, Snow Tiara, Paperclip) внутри виден серый фон Roblox
+                qr, qg, qb = q_rgb[qi * 3], q_rgb[qi * 3 + 1], q_rgb[qi * 3 + 2]
+                union += 0.30 if _is_roblox_gray_px(qr, qg, qb) else 1.0
+    if c_w < 10.0 or union <= 0.0:
         return 999.0
-    color_err = color_sum / color_w
-    iou = inter / float(union)
+    color_err = c_sum / c_w
+    grad_err = (g_sum / max(1, g_cnt)) * 0.40
+    iou = inter / union
     sil_pen = (1.0 - iou) * 28.0
-    ar_pen = min(28.0, abs(math.log((q_ar + 0.05) / (r_ar + 0.05))) * 18.0)
-    return color_err + sil_pen + ar_pen
+    ar_pen = min(24.0, abs(math.log((q["ar"] + 0.05) / (ref["ar"] + 0.05))) * 16.0)
+    hh_err = sum(abs(a - b) for a, b in zip(q["hh"], ref["hh"])) * 24.0
+    return color_err * 0.85 + grad_err + sil_pen + ar_pen + hh_err
 
 
 PS_BATCH_ICON_READER = r"""
@@ -2686,8 +2956,8 @@ foreach ($f in $files) {
         if ($sw -ge 6 -and $sh -ge 6) {
             $mx = [Math]::Max($sw, $sh)
             $nw = $sw; $nh = $sh
-            if ($mx -gt 64) {
-                $sc = 64.0 / [double]$mx
+            if ($mx -gt 76) {
+                $sc = 76.0 / [double]$mx
                 $nw = [Math]::Max(8, [int][Math]::Round($sw * $sc))
                 $nh = [Math]::Max(8, [int][Math]::Round($sh * $sc))
             }
@@ -2729,31 +2999,100 @@ foreach ($f in $files) {
 class IconMatcher:
     def __init__(self):
         self.sigs = {}
+        self.sigs_clip = {}
         self.syncing = False
         self._lock = threading.Lock()
 
-    def load(self):
+    def _load_zlib_bank(self, path):
+        raw_d = zlib.decompress(open(path, "rb").read())
+        cnt = struct.unpack_from("<H", raw_d, 0)[0]
+        off = 2
+        loaded = 0
+        for _ in range(cnt):
+            kl, ar1000 = struct.unpack_from("<BH", raw_d, off)
+            off += 3
+            k = raw_d[off:off + kl].decode("ascii", "ignore")
+            off += kl
+            rgb = raw_d[off:off + 768]
+            off += 768
+            msk = raw_d[off:off + 256]
+            off += 256
+            if k and len(rgb) == 768 and len(msk) == 256:
+                sig = _hydrate_sig_v2(rgb, msk, ar1000 / 1000.0)
+                if sig:
+                    self.sigs[k] = sig
+                    loaded += 1
+        return loaded
+
+    def _rebuild_clipped_beequips(self):
+        self.sigs_clip.clear()
+        for k in BEEQUIP_ICON_KEYS:
+            s = self.sigs.get(k)
+            if s:
+                cs = _build_top_clipped_sig(s, 0.25)
+                if cs:
+                    self.sigs_clip[k] = cs
+
+    def load(self, cfg=None, allow_network=True):
         with self._lock:
             self.sigs.clear()
-            legacy_path = os.path.join(APP_DIR, "icon_signatures.json")
-            src_path = ICON_SIGS_PATH if os.path.isfile(ICON_SIGS_PATH) else (legacy_path if os.path.isfile(legacy_path) else None)
-            if not src_path:
-                return 0
-            try:
-                with open(src_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                for k, v in (data or {}).items():
+            self.sigs_clip.clear()
+            # 1. Быстрый компактный банк всех 346 иконок (41 биквип + 305 стикеров/кубов/ульев/ваучеров, ~255 КБ)
+            bank_candidates = [
+                os.path.join(getattr(sys, "_MEIPASS", ""), "assets", "icon_bank_v2.zlib"),
+                os.path.join(APP_DIR, "assets", "icon_bank_v2.zlib"),
+                ICON_BANK_V2_PATH,
+            ]
+            loaded_bank = False
+            for bp in bank_candidates:
+                if bp and os.path.isfile(bp):
                     try:
-                        rgb = base64.b64decode(v["rgb"])
-                        mask = base64.b64decode(v["mask"])
-                        if len(rgb) == 768 and len(mask) == 256:
-                            self.sigs[k] = {"rgb": rgb, "mask": mask, "ar": float(v.get("ar", 1.0))}
+                        if self._load_zlib_bank(bp) >= 40:
+                            loaded_bank = True
+                            break
                     except Exception:
                         pass
-                if src_path != ICON_SIGS_PATH and self.sigs:
-                    self._save_unlocked()
-            except Exception:
-                pass
+            if not loaded_bank and allow_network:
+                repo = ((cfg or {}).get("github_repo") or GITHUB_REPO or "").strip()
+                br = ((cfg or {}).get("github_branch") or GITHUB_BRANCH or "main").strip()
+                if repo:
+                    try:
+                        u = f"https://raw.githubusercontent.com/{repo}/{br}/assets/icon_bank_v2.zlib"
+                        b = _http_get_bytes(u, APP_VERSION, max_bytes=1024 * 1024, timeout=10)
+                        if b and len(b) >= 10000:
+                            os.makedirs(DATA_DIR, exist_ok=True)
+                            tmp = ICON_BANK_V2_PATH + ".tmp"
+                            with open(tmp, "wb") as f:
+                                f.write(b)
+                            os.replace(tmp, ICON_BANK_V2_PATH)
+                            if self._load_zlib_bank(ICON_BANK_V2_PATH) >= 40:
+                                loaded_bank = True
+                    except Exception:
+                        pass
+
+            # 2. Доливаем недостающие из legacy icon_signatures.json (если были кастомные/новые из таблицы)
+            legacy_path = os.path.join(APP_DIR, "icon_signatures.json")
+            src_path = ICON_SIGS_PATH if os.path.isfile(ICON_SIGS_PATH) else (legacy_path if os.path.isfile(legacy_path) else None)
+            if src_path:
+                try:
+                    with open(src_path, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    for k, v in (data or {}).items():
+                        if k in self.sigs:
+                            continue
+                        try:
+                            rgb = base64.b64decode(v["rgb"])
+                            mask = base64.b64decode(v["mask"])
+                            if len(rgb) == 768 and len(mask) == 256:
+                                sig = _hydrate_sig_v2(rgb, mask, float(v.get("ar", 1.0)))
+                                if sig:
+                                    self.sigs[k] = sig
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+
+            self._rebuild_clipped_beequips()
             return len(self.sigs)
 
     def _save_unlocked(self):
@@ -2779,10 +3118,7 @@ class IconMatcher:
             self._save_unlocked()
 
     def sync_from_urls(self, icon_urls, progress_cb=None):
-        """
-        Скачивает только отсутствующие иконки прямо в память (без захламления диска PNG-файлами),
-        строит 16×16 сигнатуры и сохраняет всё в один компактный файл в AppData.
-        """
+        """Докачивает только отсутствующие иконки прямо в память и дописывает их в сигнатуры."""
         if not icon_urls:
             return len(self.sigs)
         missing = []
@@ -2815,23 +3151,22 @@ class IconMatcher:
                     raw_map[sk] = raw
                 done += 1
                 if progress_cb and (done % 18 == 0 or done == total):
-                    progress_cb(f"Скачивание иконок: {done}/{total}…")
+                    progress_cb(f"Downloading icons: {done}/{total}…")
 
         if raw_map:
             if progress_cb:
-                progress_cb("Индексация иконок…")
+                progress_cb("Indexing icons…")
             self._index_raw_bytes(raw_map)
+            self._rebuild_clipped_beequips()
             self.save()
         return len(self.sigs)
 
     def sync_beequip_icons(self, cfg=None, allow_network=True):
-        """
-        Индексирует все 41 иконку биквипов из встроенной папки assets/icons или кэша
-        (а при hot-update без локальной папки — докачивает 1 раз из GitHub Raw).
-        Позволяет точно узнавать биквипы на карточках без названия (bsstrades.com / Discord).
-        """
+        """Доиндексирует любые недостающие иконки из 41 биквипа (резерв, если нет icon_bank_v2.zlib)."""
         missing = [k for k in sorted(BEEQUIP_ICON_KEYS) if k not in self.sigs]
         if not missing:
+            if len(self.sigs_clip) < len(BEEQUIP_ICON_KEYS):
+                self._rebuild_clipped_beequips()
             return 0
         search_dirs = [
             os.path.join(getattr(sys, "_MEIPASS", ""), "assets", "icons"),
@@ -2890,17 +3225,17 @@ class IconMatcher:
 
         if raw_map:
             self._index_raw_bytes(raw_map)
+            self._rebuild_clipped_beequips()
             self.save()
         return len(raw_map)
 
     def _index_raw_bytes(self, raw_map):
-        # Путь 1: Pillow — 100% в оперативной памяти (0 файлов на диске)
         try:
             from PIL import Image
             for k, raw in raw_map.items():
                 try:
                     with Image.open(io.BytesIO(raw)) as im:
-                        sig = extract_sig_from_pil(im)
+                        sig = extract_sig_from_pil(im, is_template=True)
                     if sig:
                         self.sigs[k] = sig
                 except Exception:
@@ -2909,7 +3244,6 @@ class IconMatcher:
         except Exception:
             pass
 
-        # Путь 2: встроенный Windows System.Drawing во временной папке %TEMP% с мгновенной очисткой
         tmp_dir = tempfile.mkdtemp(prefix=f"bss_ic_{os.getpid()}_")
         ps_path = os.path.join(tempfile.gettempdir(), f"bss_icons_{os.getpid()}.ps1")
         startup = subprocess.STARTUPINFO()
@@ -2939,7 +3273,7 @@ class IconMatcher:
                     continue
                 try:
                     raw = base64.b64decode(b64)
-                    sig = extract_sig_from_rgba_buffer(raw, int(nw_s), int(nh_s))
+                    sig = extract_sig_from_rgba_buffer(raw, int(nw_s), int(nh_s), is_template=True)
                     if sig:
                         self.sigs[k] = sig
                 except Exception:
@@ -2953,20 +3287,31 @@ class IconMatcher:
             except OSError:
                 pass
 
-    def match_sig(self, q_sig, allowed_keys=None, top_k=5):
-        if not q_sig or not self.sigs:
+    def match_sig(self, q_sig, allowed_keys=None, top_k=5, use_clipped=False):
+        bank = self.sigs_clip if use_clipped else self.sigs
+        if not q_sig or not bank:
             return []
-        coarse = []
-        for k, ref in self.sigs.items():
-            if allowed_keys is not None and k not in allowed_keys:
-                continue
-            coarse.append((sig_distance(q_sig, ref, 0, 0), k))
-        if not coarse:
+        pool_items = [(k, ref) for k, ref in bank.items() if (allowed_keys is None or k in allowed_keys)]
+        if not pool_items:
             return []
+        # Двухступенчатый отбор для больших баз (346 иконок -> <0.5 мс префильтр до топ-60 -> ~20 мс точный матч!)
+        if len(pool_items) > 65:
+            qhh, qar = q_sig["hh"], q_sig["ar"]
+            pre = []
+            for k, ref in pool_items:
+                hh_d = sum(abs(a - b) for a, b in zip(qhh, ref["hh"]))
+                ar_d = abs(math.log((qar + 0.05) / (ref["ar"] + 0.05)))
+                pre.append((hh_d * 2.0 + ar_d * 0.7, k))
+            pre.sort()
+            cand_keys = [k for _, k in pre[:60]]
+        else:
+            cand_keys = [k for k, _ in pool_items]
+
+        coarse = [(sig_distance(q_sig, bank[k], 0, 0), k) for k in cand_keys]
         coarse.sort()
         refined = []
-        for base_sc, k in coarse[:12]:
-            ref = self.sigs[k]
+        for base_sc, k in coarse[:10]:
+            ref = bank[k]
             best = base_sc
             for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
                 sc = sig_distance(q_sig, ref, dx, dy)
@@ -2976,20 +3321,35 @@ class IconMatcher:
         refined.sort()
         return refined[:top_k]
 
-    def match_thumbs(self, thumbs, allowed_keys=None, region_order=("full", "top", "mid"), top_k=5):
+    def match_thumbs(self, thumbs, allowed_keys=None, region_order=("roblox_box", "roblox_box_clip", "above_pot", "above_pot_in", "card_tl_0", "card_tl_1", "top_center", "top_center_in", "full", "mid"), top_k=5):
         if not thumbs or not self.sigs:
             return []
+        # Точные якорные регионы без штрафа, широкие запасные — с лёгким штрафом против шума
+        region_pen = {
+            "roblox_box": 0.0, "roblox_box_clip": 0.0,
+            "above_pot": 0.0, "above_pot_in": 0.0,
+            "sticker_left": 0.0, "card_tl_0": 1.5, "card_tl_1": 1.5,
+            "top_center": 2.0, "top_center_in": 2.0,
+            "full": 4.0 if ("roblox_box" in thumbs or "roblox_box_clip" in thumbs or "above_pot" in thumbs) else 0.0,
+            "top": 6.0, "mid": 6.0,
+        }
         best_by_key = {}
         for rk in region_order:
             q = thumbs.get(rk)
             if not q:
                 continue
-            for sc, k in self.match_sig(q, allowed_keys=allowed_keys, top_k=max(6, top_k)):
-                if k not in best_by_key or sc < best_by_key[k]:
-                    best_by_key[k] = sc
+            pen = region_pen.get(rk, 3.0)
+            for sc, k in self.match_sig(q, allowed_keys=allowed_keys, top_k=max(6, top_k), use_clipped=False):
+                adj = sc + pen
+                if k not in best_by_key or adj < best_by_key[k]:
+                    best_by_key[k] = adj
+            if rk in ("roblox_box_clip", "card_tl_0") and self.sigs_clip:
+                for sc, k in self.match_sig(q, allowed_keys=allowed_keys, top_k=max(6, top_k), use_clipped=True):
+                    adj = sc + pen + 1.0
+                    if k not in best_by_key or adj < best_by_key[k]:
+                        best_by_key[k] = adj
         ranked = sorted((sc, k) for k, sc in best_by_key.items())
         return ranked[:top_k]
-
 
 
 # ───────────── Умное автообновление: GitHub (manifest.json + Releases + SHA-256) + резерв Google Диск + самообновление .exe ─────────────
@@ -3952,11 +4312,16 @@ def infer_beequip_candidates_from_stats(db, ocr_lines, info, icon_color=None):
         add("reindeerantlers", 120)
     if "wga" in all_keys or "rga" in all_keys or "bga" in all_keys:
         add("sweatband", 85)
+    if "ap" in all_keys:
+        add("pinkshades", 115)
+    if "ll" in all_keys:
+        add("charmbracelet", 115)
     if "irc" in all_keys or "rose" in low_all:
         add("roseheadband", 85)
     elif "ca" in all_keys:
         ca_v = hb.get("ca", base.get("ca", 0.0))
-        if ca_v >= 45.0 or (not (all_keys & {"rp", "bgp", "hah", "hpg", "cap", "bfc", "wfc"}) and "reindeer fetch" not in low_all):
+        non_rh = all_keys & {"rp", "bgp", "hah", "hpg", "cap", "bfc", "wfc", "ll", "hft", "crc", "md", "ar", "ap", "crp"}
+        if ca_v >= 45.0 or (not non_rh and not (abs_s & {"melody", "tl", "hm", "haste"}) and "reindeer fetch" not in low_all):
             add("roseheadband", 85)
     if "mrt" in all_keys:
         add("icicles", 85)
@@ -4095,6 +4460,26 @@ def infer_beequip_candidates_from_stats(db, ocr_lines, info, icon_color=None):
         add("beret", 45)
     if "baby_love" in abs_s:
         add("reindeerantlers", 90)
+
+    # Метаданные Roblox-карточки (Bee must be ..., Color: Any/Red/Blue, Level) — мгновенно отсекают несовместимые биквипы!
+    if re.search(r"must\s*be\s*legendary", low_all):
+        add("charmbracelet", 75)
+    if re.search(r"common\s*or\s*rare", low_all):
+        add("beadlizard", 35)
+        add("paperclip", 35)
+        add("thumbtack", 20)
+    if re.search(r"color\s*[:;]?\s*any\b", low_all) and scores:
+        for strict_col in ("roseheadband", "poinsettia", "demontalisman", "singlemitten", "thumbtack", "snowtiara", "beret", "bubblelight", "icicles"):
+            if strict_col in scores:
+                scores[strict_col] -= 35
+    elif re.search(r"color\s*[:;]?\s*red\b", low_all) and scores:
+        for rk in ("roseheadband", "poinsettia", "demontalisman", "singlemitten", "thumbtack"):
+            if rk in scores:
+                scores[rk] += 35
+    elif re.search(r"color\s*[:;]?\s*blue\b", low_all) and scores:
+        for bk in ("snowtiara", "beret", "bubblelight", "icicles"):
+            if bk in scores:
+                scores[bk] += 35
 
     # Уточнение по цвету иконки на карточках без названия (BSSTRADES / Discord)
     if icon_color and scores:
@@ -7575,7 +7960,7 @@ Function DetectIconColor($bmp) {
     if ($bestV -ge [Math]::Max(10, [int]($tot * 0.28))) { return $bestK }
     return "silver"
 }
-Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2) {
+Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2, $maxY = 0) {
     $hw = [Math]::Max(8, $wy2 - $wy1)
     $ww = [Math]::Max(50, $wx2 - $wx1)
     if ($bmp.Width -le 560) {
@@ -7587,6 +7972,7 @@ Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2) {
     }
     $by1 = [Math]::Min($bmp.Height, $wy2 + 2)
     $by2 = [Math]::Min($bmp.Height, $wy2 + [int]($hw * 4.5))
+    if ($maxY -gt 0 -and $by2 -gt $maxY) { $by2 = $maxY }
     $cw = $bx2 - $bx1; $ch = $by2 - $by1
     if ($cw -lt 40 -or $ch -lt 10) { return "" }
 
@@ -7659,10 +8045,25 @@ Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2) {
     }
     if ($inSpan -and (($bx2 - $sx1) -ge $minSpanW)) { $spans.Add(@($sx1, $bx2)) }
 
-    # Разбиваем слипшиеся слоты
+    # Отбрасываем плоские бежевые/красные кнопки Roblox (Put In Storage / Discard), не имеющие тёмной обводки восков
     $slots = New-Object System.Collections.Generic.List[object]
     foreach ($sp in $spans) {
         $s1 = [int]$sp[0]; $s2 = [int]$sp[1]; $sw = $s2 - $s1
+        if ($sw -gt [int]($bmp.Width * 0.36)) {
+            $darkOutline = 0; $vividWax = 0; $totPx = 0
+            for ($py = $wyTop; $py -lt $wyBot; $py += 2) {
+                for ($px = $s1; $px -lt $s2; $px += 2) {
+                    $c = $bmp.GetPixel($px, $py)
+                    $r = [int]$c.R; $g = [int]$c.G; $bl = [int]$c.B
+                    $totPx++
+                    $mx = [Math]::Max($r, [Math]::Max($g, $bl))
+                    $mn = [Math]::Min($r, [Math]::Min($g, $bl))
+                    if ($mx -lt 98) { $darkOutline++ }
+                    if (($mx - $mn) -gt 65) { $vividWax++ }
+                }
+            }
+            if ($totPx -gt 20 -and ($darkOutline / [double]$totPx) -lt 0.04 -and ($vividWax / [double]$totPx) -lt 0.12) { continue }
+        }
         if ($sw -gt ($sh * 1.48)) {
             $nSub = [Math]::Max(2, [Math]::Min(5 - $slots.Count, [int][Math]::Round($sw / [double]$sh)))
             $step = $sw / [double]$nSub
@@ -7711,7 +8112,7 @@ Function CountWaxesBox($bmp, $wx1, $wy1, $wx2, $wy2) {
         } else {
             $avgH = $hSum / [double][Math]::Max(1, $vYellow)
             $avgS = $sSum / [double][Math]::Max(1, $vYellow)
-            if (($avgH -ge 54.5) -or ($avgS -ge 0.40 -and $avgH -ge 51.5)) {
+            if (($avgH -ge 58.0) -or ($avgS -ge 0.44 -and $avgH -ge 55.5)) {
                 $types.Add("swirled")
             } else {
                 $types.Add("soft")
@@ -7725,8 +8126,8 @@ Function EmitThumb($bmp, $tag, $x1, $y1, $x2, $y2) {
     if ($cw -lt 12 -or $ch -lt 12) { return }
     $mx = [Math]::Max($cw, $ch)
     $nw = $cw; $nh = $ch
-    if ($mx -gt 52) {
-        $sc = 52.0 / [double]$mx
+    if ($mx -gt 72) {
+        $sc = 72.0 / [double]$mx
         $nw = [Math]::Max(8, [int][Math]::Round($cw * $sc))
         $nh = [Math]::Max(8, [int][Math]::Round($ch * $sc))
     }
@@ -7785,7 +8186,9 @@ if ($null -ne $engine) {
     $potRect = $null
     $limitRect = $null
     $colorRect = $null
+    $levelRect = $null
     $waxBox = $null
+    $btnTopY = 0
     $isCardHint = $false
     foreach ($line in $res.Lines) {
         $lx1 = 99999; $ly1 = 99999; $lx2 = 0; $ly2 = 0
@@ -7798,8 +8201,13 @@ if ($null -ne $engine) {
             if ($wd.Text -match "Potent|Pote[nr]|P[do]t[ae][nr]|Pdnt") { $potRect = $r }
             if ($wd.Text -match "^Lim[il1ug]t") { $limitRect = $r }
             if ($wd.Text -match "^Colo[rc]") { $colorRect = $r }
+            if ($wd.Text -match "^Leve[l1i]") { $levelRect = $r }
         }
-        if ($line.Text -match "Waxes?\s*[A-Za-z]{2,5}") { $waxBox = @([int]($lx1 / $sc), [int]($ly1 / $sc), [int]($lx2 / $sc), [int]($ly2 / $sc)) }
+        if ($line.Text -match "(?:Waxes?|Boxes?)\s*(?:Used|[A-Za-z]{3,5})") { $waxBox = @([int]($lx1 / $sc), [int]($ly1 / $sc), [int]($lx2 / $sc), [int]($ly2 / $sc)) }
+        if ($line.Text -match "Put\s*In\s*Storage|Not\s*Equipped|Unequip|Add\s*To\s*Case|Discard") {
+            $byOrig = [int]($ly1 / $sc)
+            if ($byOrig -gt [int]($bmp.Height * 0.55) -and ($btnTopY -eq 0 -or $byOrig -lt $btnTopY)) { $btnTopY = $byOrig }
+        }
         if ($line.Text -match "Level|Color|Limit|Hive\s*Bonus|Only\s*For|Ability") { $isCardHint = $true }
         $isY = LineHasYellow $bmp ([int]($lx1 / $sc)) ([int]($ly1 / $sc)) ([int]($lx2 / $sc)) ([int]($ly2 / $sc))
         if ($isY) { Write-Output ("__HB__" + $line.Text) } else { Write-Output $line.Text }
@@ -7808,32 +8216,69 @@ if ($null -ne $engine) {
     if ($ic -ne "") { Write-Output ("__ICON__:" + $ic) }
     EmitThumb $bmp "full" 0 0 $bmp.Width $bmp.Height
     if ($bmp.Width -ge 55 -and $bmp.Height -ge 75) {
-        if ($null -ne $potRect) {
+        # Точный поиск квадрата иконки на Roblox-карточке (строго слева от блока Level/Color/Limit/Potential!)
+        $metaX = 99999
+        foreach ($mr in @($levelRect, $colorRect, $limitRect, $potRect)) {
+            if ($null -ne $mr) {
+                $mxo = [int]($mr.X / $sc)
+                if ($mxo -ge [int]($bmp.Width * 0.36) -and $mxo -lt $metaX) { $metaX = $mxo }
+            }
+        }
+        if ($metaX -lt 99999) {
+            $rx1 = [int]($bmp.Width * 0.02)
+            $rx2 = [Math]::Max($rx1 + 20, $metaX - 4)
+            $ry2 = [int]($bmp.Height * 0.28)
+            if ($null -ne $potRect) { $ry2 = [Math]::Min($bmp.Height, [int](($potRect.Y + $potRect.Height) / $sc) + 5) }
+            elseif ($null -ne $limitRect) { $ry2 = [Math]::Min($bmp.Height, [int](($limitRect.Y + $limitRect.Height * 2.8) / $sc) + 4) }
+            elseif ($null -ne $colorRect) { $ry2 = [Math]::Min($bmp.Height, [int](($colorRect.Y + $colorRect.Height * 4.0) / $sc) + 4) }
+            $ry1 = [Math]::Max(0, $ry2 - ($rx2 - $rx1))
+            if ($null -ne $levelRect) { $ry1 = [Math]::Max(0, [int]($levelRect.Y / $sc) - 6) }
+            elseif ($null -ne $colorRect) { $ry1 = [Math]::Max(0, [int]($colorRect.Y / $sc) - [int](($colorRect.Height / $sc) * 2.0)) }
+            if (($ry2 - $ry1) -ge 18) {
+                $rTag = if ($ry1 -le 4) { "roblox_box_clip" } else { "roblox_box" }
+                EmitThumb $bmp $rTag $rx1 $ry1 $rx2 $ry2
+            }
+        }
+        # Для карточек bsstrades.com (Potential слева/по центру -> иконка строго НАД Potential)
+        if ($null -ne $potRect -and ([int]($potRect.X / $sc) -lt [int]($bmp.Width * 0.42))) {
             $potYOrig = [int]($potRect.Y / $sc)
-            if ($potYOrig -ge 28) {
+            if ($potYOrig -ge 24) {
                 $apY1 = [int]($bmp.Height * 0.02)
                 $apY2 = [Math]::Min($bmp.Height, [Math]::Max($apY1 + 16, $potYOrig - 2))
                 EmitThumb $bmp "above_pot" ([int]($bmp.Width * 0.12)) $apY1 ([int]($bmp.Width * 0.88)) $apY2
                 EmitThumb $bmp "above_pot_in" ([int]($bmp.Width * 0.24)) ([Math]::Min($apY2 - 12, [int]($bmp.Height * 0.05))) ([int]($bmp.Width * 0.76)) ([Math]::Max($apY1 + 14, $apY2 - 5))
             }
         }
+        EmitThumb $bmp "card_tl_0" ([int]($bmp.Width * 0.02)) 0 ([int]($bmp.Width * 0.50)) ([int]($bmp.Height * 0.24))
+        EmitThumb $bmp "card_tl_1" ([int]($bmp.Width * 0.02)) ([int]($bmp.Height * 0.08)) ([int]($bmp.Width * 0.50)) ([int]($bmp.Height * 0.32))
         EmitThumb $bmp "top_center" ([int]($bmp.Width * 0.16)) ([int]($bmp.Height * 0.02)) ([int]($bmp.Width * 0.84)) ([int]($bmp.Height * 0.33))
         EmitThumb $bmp "top_center_in" ([int]($bmp.Width * 0.25)) ([int]($bmp.Height * 0.05)) ([int]($bmp.Width * 0.75)) ([int]($bmp.Height * 0.31))
-        EmitThumb $bmp "top_left" ([int]($bmp.Width * 0.03)) ([int]($bmp.Height * 0.08)) ([int]($bmp.Width * 0.46)) ([int]($bmp.Height * 0.34))
         EmitThumb $bmp "top" ([int]($bmp.Width * 0.06)) ([int]($bmp.Height * 0.02)) ([int]($bmp.Width * 0.94)) ([int]($bmp.Height * 0.42))
         EmitThumb $bmp "mid" ([int]($bmp.Width * 0.04)) ([int]($bmp.Height * 0.18)) ([int]($bmp.Width * 0.96)) ([int]($bmp.Height * 0.82))
+    } elseif ($bmp.Width -ge 40 -and $bmp.Height -ge 35) {
+        EmitThumb $bmp "sticker_left" ([int]($bmp.Width * 0.02)) ([int]($bmp.Height * 0.14)) ([int]($bmp.Width * 0.48)) ([int]($bmp.Height * 0.88))
     }
+    $waxMaxY = if ($btnTopY -gt 0) { [Math]::Max(20, $btnTopY - 6) } else { 0 }
     if ($null -eq $waxBox -and $isCardHint -and $bmp.Width -le 560 -and $bmp.Height -ge 240) {
-        # Резервный поиск лотка восков внизу карточки (если текст "Waxes Used:" слегка размыт)
-        $fbY = [int]($bmp.Height * 0.78)
-        $wtStr = CountWaxesBox $bmp 0 $fbY ([int]($bmp.Width * 0.5)) ($fbY + [int]($bmp.Height * 0.05))
+        # Резервный поиск лотка восков строго ВЫШЕ кнопок Put In Storage / Discard (если "Waxes Used:" перекрыт надписью вроде "ia 21 pure"!)
+        if ($btnTopY -gt 0) {
+            $fbY = [Math]::Max([int]($bmp.Height * 0.52), $btnTopY - [int]($bmp.Height * 0.17))
+            $fbH = [Math]::Max(10, [int]($bmp.Height * 0.04))
+            $wtStr = CountWaxesBox $bmp 0 ($fbY - $fbH) ([int]($bmp.Width * 0.5)) $fbY $waxMaxY
+        } else {
+            $fbY = [int]($bmp.Height * 0.78)
+            $wtStr = CountWaxesBox $bmp 0 $fbY ([int]($bmp.Width * 0.5)) ($fbY + [int]($bmp.Height * 0.05)) 0
+        }
         if ($wtStr -ne "") {
             $wtArr = $wtStr.Split(",")
             Write-Output ("__WAXES__:" + $wtArr.Count)
             Write-Output ("__WAX_TYPES__:" + $wtStr)
+        } elseif ($btnTopY -gt 0) {
+            # Кнопки снизу есть, а цветных восков в лотке над ними нет -> точно 0/5 Unwaxed!
+            Write-Output "__WAXES__:0"
         }
     } elseif ($null -ne $waxBox) {
-        $wtStr = CountWaxesBox $bmp $waxBox[0] $waxBox[1] $waxBox[2] $waxBox[3]
+        $wtStr = CountWaxesBox $bmp $waxBox[0] $waxBox[1] $waxBox[2] $waxBox[3] $waxMaxY
         if ($wtStr -ne "") {
             $wtArr = $wtStr.Split(",")
             Write-Output ("__WAXES__:" + $wtArr.Count)
@@ -10289,6 +10734,8 @@ class BSSPhoenixCTkApp:
 
     def _set_pot(self, p):
         self.bq_pot = p
+        self.bq_prewax_unw_idx = None
+        self.bq_wax_deltas = {}
         self._recalc_beequip()
 
     def _clamp_to_feasible_cell(self):
@@ -10340,6 +10787,8 @@ class BSSPhoenixCTkApp:
             self.bq_wax_slots = ["caustic", "", "", "", ""]
         else:
             self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
+        self.bq_prewax_unw_idx = None
+        self.bq_wax_deltas = {}
         self._sync_wax_mode()
         self._clamp_to_feasible_cell()
         if self.current_item and self.current_item.get("type") == "beequip":
@@ -10350,6 +10799,8 @@ class BSSPhoenixCTkApp:
         order = ["", "caustic", "hard", "soft", "swirled"]
         cur = self.bq_wax_slots[idx]
         self.bq_wax_slots[idx] = order[(order.index(cur) + 1) % len(order)] if cur in order else ""
+        self.bq_prewax_unw_idx = None
+        self.bq_wax_deltas = {}
         self._sync_wax_mode()
         self._clamp_to_feasible_cell()
         if self.current_item and self.current_item.get("type") == "beequip":
@@ -10358,6 +10809,8 @@ class BSSPhoenixCTkApp:
 
     def _clear_wax_slot(self, idx):
         self.bq_wax_slots[idx] = ""
+        self.bq_prewax_unw_idx = None
+        self.bq_wax_deltas = {}
         self._sync_wax_mode()
         self._clamp_to_feasible_cell()
         if self.current_item and self.current_item.get("type") == "beequip":
@@ -10446,6 +10899,7 @@ class BSSPhoenixCTkApp:
             self.bq_sub_idx = self._sub_vals.index(val)
             self.bq_row_idx = self.bq_col_idx = self.bq_extra_hb_idx = 0
             self.bq_below_min = None
+            self.bq_prewax_unw_idx = None
             self.bq_wax_deltas = {}
             self._clamp_to_feasible_cell()
             self._populate_row_col_opts(self.current_item)
@@ -10455,6 +10909,7 @@ class BSSPhoenixCTkApp:
         clean = val[2:] if isinstance(val, str) and val.startswith("⛔ ") else val
         if clean in getattr(self, "_hb2_vals", []):
             self.bq_extra_hb_idx = self._hb2_vals.index(clean)
+            self.bq_prewax_unw_idx = None
             self._recalc_beequip()
 
     def _on_row_opt(self, val):
@@ -10462,6 +10917,7 @@ class BSSPhoenixCTkApp:
         if clean in self._row_vals:
             self.bq_row_idx = self._row_vals.index(clean)
             self.bq_below_min = None
+            self.bq_prewax_unw_idx = None
             self.bq_wax_deltas = {}
             if self.bq_wax_mode == "partial" and self.current_item:
                 self._populate_row_col_opts(self.current_item)
@@ -10472,6 +10928,7 @@ class BSSPhoenixCTkApp:
         if clean in self._col_vals:
             self.bq_col_idx = self._col_vals.index(clean)
             self.bq_below_min = None
+            self.bq_prewax_unw_idx = None
             self.bq_wax_deltas = {}
             if self.bq_wax_mode == "partial" and self.current_item:
                 self._populate_row_col_opts(self.current_item)
@@ -11423,7 +11880,7 @@ class BSSPhoenixCTkApp:
         if not getattr(self, "_icon_matcher_loaded", False):
             self._icon_matcher_loaded = True
             try:
-                self.icon_matcher.load()
+                self.icon_matcher.load(self.update_cfg, allow_network=True)
             except Exception:
                 pass
             try:
@@ -11440,43 +11897,65 @@ class BSSPhoenixCTkApp:
                 return item, analyze_beequip_ocr(lines, stars, detected_waxes=waxes_vis), is_beequip_card_open(lines), [], None
             return item, None, True, [], None
         bq_info = analyze_beequip_ocr(lines, stars, detected_waxes=waxes_vis)
-        if bq_info["hb_stats"] or bq_info["base_stats"] or bq_info["abilities"]:
+        full_low = " ".join(ln[6:] if ln.startswith("__HB__") else ln for ln in (lines or [])).lower()
+        looks_like_bq = bool(
+            bq_info["hb_stats"] or bq_info["base_stats"] or bq_info["abilities"]
+            or stars is not None or waxes_vis is not None
+            or re.search(r"potential|waxes?\s*used|only\s*for|hive\s*bonus|must\s*be\s*(?:gifted|legendary|common|rare)|limit\s*[:;]?\s*[123]", full_low)
+            or "roblox_box" in (thumbs or {}) or "roblox_box_clip" in (thumbs or {})
+        )
+        if looks_like_bq:
             cands = infer_beequip_candidates_from_stats(self.db, lines, bq_info, icon_color=icon_color)
             if thumbs and self.icon_matcher.sigs:
                 bq_keys = {k for k, it in self.db.items.items() if it["type"] == "beequip"}
+                bq_regions = ("roblox_box", "roblox_box_clip", "above_pot", "above_pot_in", "card_tl_0", "card_tl_1", "top_center", "top_center_in", "top", "full")
                 vis = self.icon_matcher.match_thumbs(
                     thumbs, allowed_keys=bq_keys,
-                    region_order=("above_pot", "above_pot_in", "top_center", "top_center_in", "top_left", "top", "full"),
+                    region_order=bq_regions,
                     top_k=6,
                 )
                 if vis:
                     vm = {k: sc for sc, k in vis}
-                    if cands:
-                        scored = [(vm.get(c["key"], 65.0) + i * 2.5, c) for i, c in enumerate(cands)]
-                        if vis[0][0] < 38.0 and vis[0][1] in self.db.items and all(c["key"] != vis[0][1] for c in cands):
-                            scored.append((vis[0][0] - 4.0, self.db.items[vis[0][1]]))
+                    v0_sc, v0_k = vis[0]
+                    v_margin = (vis[1][0] - v0_sc) if len(vis) >= 2 else 25.0
+                    # Уверенный визуальный матч иконки (напр. Pink Shades 29 vs 83, Kazoo 21 vs 92, Elf Cap 14 vs 69)!
+                    strong_vis = (v0_sc < 52.0 and v_margin >= 12.0) or (v0_sc < 38.0)
+                    if strong_vis and v0_k in self.db.items:
+                        top_it = self.db.items[v0_k]
+                        merged = [top_it]
+                        for _, k in vis[1:]:
+                            if k in self.db.items and all(x["key"] != k for x in merged):
+                                merged.append(self.db.items[k])
+                        for c in cands:
+                            if all(x["key"] != c["key"] for x in merged):
+                                merged.append(c)
+                        cands = merged[:5]
+                    elif cands:
+                        scored = [(vm.get(c["key"], 95.0) + i * 4.0, c) for i, c in enumerate(cands)]
+                        if v0_sc < 62.0 and v0_k in self.db.items and all(c["key"] != v0_k for c in cands):
+                            scored.append((v0_sc - 3.0, self.db.items[v0_k]))
                         scored.sort(key=lambda x: x[0])
                         cands = [it for _, it in scored[:5]]
-                    elif vis[0][0] <= 48.0:
+                    elif v0_sc <= 92.0:
                         cands = [self.db.items[k] for _, k in vis if k in self.db.items][:5]
             if cands:
                 return cands[0], bq_info, True, cands, None
-        full_low = " ".join(ln[6:] if ln.startswith("__HB__") else ln for ln in (lines or [])).lower()
         if re.search(r"\bvoucher\b|ваучер", full_low):
             vs = sorted([it for it in self.db.items.values() if it["category"] == "Ваучер"], key=lambda x: -(x["low"] or 0))
             if thumbs and self.icon_matcher.sigs:
-                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys={v["key"] for v in vs}, region_order=("mid", "top_center", "top", "full"), top_k=6)
+                vis = self.icon_matcher.match_thumbs(thumbs, allowed_keys={v["key"] for v in vs}, region_order=("full", "mid", "top_center", "top"), top_k=6)
                 if vis:
                     vs = [self.db.items[k] for _, k in vis if k in self.db.items]
             if vs:
                 return vs[0], None, True, vs[:6], None
         if thumbs and self.icon_matcher.sigs:
+            # Полный поиск по всем 346 предметам (биквипы + стикеры + кубы + скины ульев + ваучеры)!
             vis = self.icon_matcher.match_thumbs(
                 thumbs, allowed_keys=set(self.db.items.keys()),
-                region_order=("above_pot", "above_pot_in", "top_center", "top_center_in", "top_left", "top", "full", "mid"),
+                region_order=("full", "sticker_left", "roblox_box", "roblox_box_clip", "above_pot", "above_pot_in", "card_tl_0", "card_tl_1", "top_center", "top_center_in", "mid"),
                 top_k=6,
             )
-            if vis and vis[0][0] <= 48.0:
+            if vis and vis[0][0] <= 76.0:
                 best = [self.db.items[k] for _, k in vis if k in self.db.items]
                 if best:
                     return best[0], (bq_info if best[0]["type"] == "beequip" else None), True, best[:5], None
