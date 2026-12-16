@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.16"
+APP_VERSION = "1.17"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -5124,11 +5124,11 @@ UNWAXED_FALLBACK_ESTIMATES = {
     "sweatband":          {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.1, 0.25), 5: (0.25, 0.5)},
     "autumnsunhat":       {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.1, 0.25), 5: (0.25, 0.5)},
     "bandage":            {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.0, 0.0),  5: (0.1, 0.25)},
-    "peppermintantennas": {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.25, 0.5), 5: (0.5, 1.0)},
+    "peppermintantennas": {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.75, 1.0), 5: (1.5, 2.5)},
     "roseheadband":       {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.15, 0.33), 5: (0.33, 0.75)},
     "warmscarf":          {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.0, 0.0),  5: (0.0, 0.0)},
     "beadlizard":         {5: (8.0, 12.0)},
-    "charmbracelet":      {4: (3.0, 4.5), 5: (6.0, 9.0)},
+    "charmbracelet":      {4: (2.0, 3.0), 5: (4.0, 6.0)},
     "reindeerantlers":    {4: (5.0, 8.0)},
     "snowtiara":          {0: (1.0, 1.5), 1: (1.0, 1.5), 2: (1.0, 1.5), 3: (1.0, 1.5)},
     "kazoo":              {0: (0.25, 0.5), 1: (0.25, 0.5), 2: (0.25, 0.5)},
@@ -5175,6 +5175,219 @@ def _summarize_top_wax_rolls(item, max_items=3):
     chosen = best_per_sub[:max_items]
     lbl = "Top wax rolls: " if CURRENT_LANG == "en" else "Лучшие восковые роллы: "
     return lbl + "  •  ".join(f"{d} ({pr}s)" for _, d, pr in chosen)
+
+
+
+# Точечные ориентиры для TBD-ячеек в плоских/отдельных ветках, где нет соседних числовых тиров
+_TBD_SPECIAL_CELLS = {
+    ("bangsnap", "main", "redbomb+", "bluebomb"): (2.0, 4.0),
+    ("bangsnap", "main", "redbomb+", "buzzbomb"): (2.0, 4.0),
+    ("bangsnap", "main", "bluebomb+", "redbomb"): (2.0, 4.0),
+    ("bangsnap", "main", "buzzbomb+", "redbomb"): (2.0, 4.0),
+    ("bangsnap", "main", "buzzbomb+", "bluebomb"): (2.0, 4.0),
+    ("demontalisman", "main", "inferno", "0scp"): (3.0, 5.0),
+    ("demontalisman", "main", "inferno", "1scp"): (12.0, 18.0),
+    ("demontalisman", "main", "inferno", "2scp"): (45.0, 60.0),
+    ("demontalisman", "irbcvalues", "value", "16+irbc"): (2.0, 3.5),
+    ("electriccandle", "main", "value", "2fp"): (0.5, 1.0),
+    ("warmscarf", "capacityhb", "2+capacityhb", "value"): (1.0, 2.0),
+    ("bubblelight", "main", "2bms", "0bp"): (2.0, 3.0),
+    ("bubblelight", "main", "2bms", "1bp"): (5.0, 8.0),
+    ("bubblelight", "main", "2bms", "2bp"): (14.0, 20.0),
+    ("bubblelight", "main", "2bms", "3bp"): (35.0, 50.0),
+    ("sweatband", "bluegatherbgavalues", "0bphb", "27bga"): (5.0, 7.0),
+    ("sweatband", "bluegatherbgavalues", "0bphb", "28bga"): (14.0, 18.0),
+    ("sweatband", "bluegatherbgavalues", "0bphb", "29bga"): (28.0, 36.0),
+    ("sweatband", "bluegatherbgavalues", "1bphb", "27bga"): (14.0, 18.0),
+}
+
+
+def estimate_tbd_cell(item, sub_idx, row_idx, col_idx):
+    """
+    Вычисляет реалистичную ориентировочную вилку (lo, hi) для любой TBD/пустой ячейки
+    воскованной таблицы, опираясь на актуальные (уже с учётом LIVE_MARKET scales/overrides)
+    соседние строки и столбцы той же подтаблицы.
+    """
+    subs = item.get("subtables") or []
+    if not (0 <= sub_idx < len(subs)):
+        return None
+    sub = subs[sub_idx]
+    rows = sub.get("rows") or []
+    cols = sub.get("cols") or []
+    n_r, n_c = len(rows), len(cols)
+    if not (0 <= row_idx < n_r and 0 <= col_idx < n_c):
+        return None
+
+    ik = norm_compact(item.get("key", ""))
+    st = norm_compact(sub.get("title", ""))
+    rl_t = norm_compact(rows[row_idx][0])
+    cl_t = norm_compact(cols[col_idx])
+
+    # 1) Особые ячейки без числовых соседей
+    spec_hit = _TBD_SPECIAL_CELLS.get((ik, st, rl_t, cl_t))
+    if spec_hit:
+        return spec_hit
+    if ik == "beadlizard" and rl_t == "0fp":
+        return (3.0, 5.0)
+
+    # 2) Строим 2D-матрицу актуальных цен подтаблицы (уже с учётом LIVE_MARKET!)
+    stitle = sub.get("title", "")
+    mat = [[None for _ in range(n_c)] for _ in range(n_r)]
+    for ri, (r_lbl, vals) in enumerate(rows):
+        for ci in range(n_c):
+            raw_v = vals[ci] if ci < len(vals) else ""
+            _, lo, hi, _, ips = parse_price_info(raw_v)
+            if ips:
+                continue
+            adj = get_waxed_adjustment(item.get("key", ""), stitle, r_lbl, cols[ci], lo, hi)
+            if adj:
+                lo, hi = adj["low"], adj["high"]
+            if lo is not None:
+                hi = lo if hi is None else hi
+                mid = (lo + hi) / 2.0
+                if mid > 0.0:
+                    mat[ri][ci] = mid
+
+    # Особые межстрочные зависимости (Charm Bracelet HAH+HFT; Festive Wreath 4 HAH)
+    if ik == "charmbracelet" and rl_t == "hah+hft":
+        for ri, (r_lbl, _) in enumerate(rows):
+            if norm_compact(r_lbl) == "hft" and mat[ri][col_idx]:
+                base_m = mat[ri][col_idx] * 1.32
+                lo = _round_market_val(base_m * 0.92)
+                hi = _round_market_val(base_m * 1.08)
+                return (lo, max(lo, hi))
+    if ik == "festivewreath" and rl_t.startswith("4hah"):
+        for ri, (r_lbl, _) in enumerate(rows):
+            if norm_compact(r_lbl) == "3hahnoar" and mat[ri][col_idx]:
+                base_m = mat[ri][col_idx] * 2.35
+                if "withar" in rl_t:
+                    base_m += 22.5
+                lo = _round_market_val(base_m * 0.90)
+                hi = _round_market_val(base_m * 1.10)
+                return (lo, max(lo, hi))
+
+    def _med(vals_l, default_v, lo_b, hi_b):
+        if not vals_l:
+            return default_v
+        s = sorted(vals_l)
+        m_v = s[len(s) // 2]
+        return max(lo_b, min(hi_b, m_v))
+
+    # Собираем медианные шаги роста по столбцам и по строкам
+    all_c_rats, all_r_rats = [], []
+    row_c_rats = {}
+    col_r_rats = {}
+    for ri in range(n_r):
+        rr = []
+        for ci in range(n_c - 1):
+            a, b = mat[ri][ci], mat[ri][ci + 1]
+            if a and b and a >= 0.25 and b >= a:
+                ratio = b / a
+                if 1.02 <= ratio <= 3.5:
+                    rr.append(ratio)
+                    all_c_rats.append(ratio)
+        if rr:
+            row_c_rats[ri] = _med(rr, 1.45, 1.10, 2.20)
+    for ci in range(n_c):
+        cr = []
+        for ri in range(n_r - 1):
+            a, b = mat[ri][ci], mat[ri + 1][ci]
+            if a and b and a >= 0.25 and b >= a:
+                ratio = b / a
+                if 1.02 <= ratio <= 3.5:
+                    cr.append(ratio)
+                    all_r_rats.append(ratio)
+        if cr:
+            col_r_rats[ci] = _med(cr, 1.55, 1.12, 2.30)
+
+    g_c_rat = _med(all_c_rats, 1.45, 1.15, 2.10)
+    g_r_rat = _med(all_r_rats, 1.55, 1.15, 2.25)
+
+    # Итеративно заполняем пропуски волной от известных соседей:
+    # сначала интерполяция и 2D-пропорции, и не перепрыгиваем через пустой L если слева в строке есть известные цены!
+    work = [r[:] for r in mat]
+    row_has_any = [any(work[ri][c] is not None for c in range(n_c)) for ri in range(n_r)]
+    col_has_any = [any(work[r][ci] is not None for r in range(n_r)) for ci in range(n_c)]
+    max_passes = (n_r + n_c) * 2 + 6
+    for _ in range(max_passes):
+        if work[row_idx][col_idx] is not None:
+            break
+        changed = False
+        nxt = [r[:] for r in work]
+        for phase in (0, 1):
+            for ri in range(n_r):
+                for ci in range(n_c):
+                    if work[ri][ci] is not None or nxt[ri][ci] is not None:
+                        continue
+                    L = work[ri][ci - 1] if ci > 0 else None
+                    R = work[ri][ci + 1] if ci + 1 < n_c else None
+                    U = work[ri - 1][ci] if ri > 0 else None
+                    D = work[ri + 1][ci] if ri + 1 < n_r else None
+                    UL = work[ri - 1][ci - 1] if (ri > 0 and ci > 0) else None
+                    c_step = row_c_rats.get(ri, g_c_rat)
+                    r_step = col_r_rats.get(ci, g_r_rat)
+                    est = None
+
+                    # Фаза 0: точная интерполяция и 2D-пропорция (максимальная точность!)
+                    if L and R:
+                        est = (L * R) ** 0.5
+                    elif U and D:
+                        est = (U * D) ** 0.5
+                    elif L and U and UL and UL >= 0.25:
+                        raw_2d = L * (U / UL)
+                        base_m = max(L, U)
+                        hi_cap = 1.85 if base_m >= 200.0 else 2.25
+                        est = max(base_m * 1.08, min(base_m * hi_cap, raw_2d))
+                    elif phase == 1:
+                        # Не даём слабому U перебить сильную строку, в которой L ещё идёт волной слева!
+                        has_left_in_row = any(work[ri][c] is not None for c in range(ci))
+                        has_up_in_col = any(work[r][ci] is not None for r in range(ri))
+                        if L and U:
+                            cs_eff = min(c_step, 1.75) if L >= 200.0 else c_step
+                            rs_eff = min(r_step, 1.75) if U >= 200.0 else r_step
+                            v_l = L * cs_eff
+                            v_u = U * rs_eff
+                            base_m = max(L, U)
+                            if max(L, U) / max(0.01, min(L, U)) >= 2.5:
+                                est = max(v_l, v_u)
+                            else:
+                                est = max(base_m * 1.08, (v_l * v_u) ** 0.5)
+                        elif L:
+                            cs_eff = min(c_step, 1.75) if L >= 200.0 else c_step
+                            est = L * cs_eff
+                        elif U and not has_left_in_row:
+                            rs_eff = min(r_step, 1.75) if U >= 200.0 else r_step
+                            est = U * rs_eff
+                        elif R and not has_left_in_row:
+                            est = R / c_step
+                        elif D and not has_up_in_col:
+                            est = D / r_step
+
+                    if est is not None and est > 0.0:
+                        nxt[ri][ci] = min(4500.0, est)
+                        changed = True
+            if changed:
+                break
+        work = nxt
+        if not changed:
+            break
+
+    val = work[row_idx][col_idx]
+    if val is None or val <= 0.0:
+        return None
+    # Мягкая рыночная вилка ±10% и аккуратное округление
+    if val < 2.0:
+        lo = _round_market_val(max(0.25, val * 0.85))
+        hi = _round_market_val(max(lo + 0.25, val * 1.15))
+    elif val < 20.0:
+        lo = _round_market_val(val * 0.90)
+        hi = _round_market_val(max(lo + 1.0, val * 1.12))
+    else:
+        lo = _round_market_val(val * 0.90)
+        hi = _round_market_val(val * 1.10)
+        if hi <= lo:
+            hi = _round_market_val(lo * 1.12)
+    return (lo, max(lo, hi))
 
 
 def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count=None,
@@ -5359,6 +5572,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     readable_parts = []
     missing_req = bool(req_rule and not has_req_ability)
     waxed_live = False
+    waxed_est = False
     waxed_live_sub = ""
     waxed_live_note = ""
 
@@ -5430,6 +5644,19 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                     if CURRENT_LANG == "en"
                     else f"Живой рынок" + (f" ({w_nt})" if w_nt else "") + (f" • было {sheet_stat_str}" if (sheet_stat_str and sheet_stat_str != stat_price_str) else "")
                 )
+            elif stat_lo is None:
+                tbd_est = estimate_tbd_cell(item, sub_idx, row_idx, col_idx)
+                if tbd_est:
+                    stat_lo, stat_hi = tbd_est
+                    stat_price_str = f"~{fmt_signs(stat_lo, stat_hi)}"
+                    waxed_est = True
+                    waxed_live_sub = (
+                        "Estimated (rare / low trade volume)"
+                        if CURRENT_LANG == "en"
+                        else "Ориентир (редкий ролл)"
+                    )
+                else:
+                    stat_price_str = pretty_price(stat_raw, stat_lo, stat_hi)
             else:
                 stat_price_str = pretty_price(stat_raw, stat_lo, stat_hi)
             if wax_mode == "partial" and stat_lo is not None and stat_lo >= 3.0:
@@ -5501,7 +5728,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         mini_price = stat_price_str
 
     return {
-        "stat_title": (tr("stats_title") + (" • LIVE" if waxed_live else "")),
+        "stat_title": (tr("stats_title") + (" • LIVE" if waxed_live else (" • EST." if (waxed_est and CURRENT_LANG == "en") else (" • ОРИЕНТИР" if waxed_est else "")))),
         "stat_sub": waxed_live_sub,
         "stat_price_str": stat_price_str, "stat_lo": stat_lo, "stat_hi": stat_hi, "stat_color_key": stat_color_key,
         "show_turp": True, "turp_title": turp_title, "turp_price_str": turp_price_str, "turp_sub": turp_sub,

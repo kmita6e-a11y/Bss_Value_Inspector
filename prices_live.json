@@ -1,11 +1,11 @@
 {
   "schema_version": 3,
-  "updated_at": "2026-12-16T11:45:00Z",
+  "updated_at": "2026-12-16T16:30:00Z",
   "turp_cost": 1.5,
   "wax_ev_config": {
     "caustic_survive_chance": 0.25,
-    "hard_success_chance": 0.60,
-    "caustic_cost_signs": 0.30,
+    "hard_success_chance": 0.6,
+    "caustic_cost_signs": 0.3,
     "swirl_cost_signs": 0.25
   },
   "overrides": {
@@ -213,17 +213,17 @@
       "low": 19,
       "high": 21,
       "trend": "down",
-      "note": "Turp ~17.5-19.5s"
+      "note": "Market drop"
     },
     "toydrum:4": {
       "low": 8,
       "high": 9,
       "trend": "down",
-      "note": "Market update"
+      "note": "Market drop"
     },
     "pinkshades:5": {
       "low": 25,
-      "high": 28,
+      "high": 27,
       "trend": "down",
       "note": "Market drop"
     },
@@ -234,8 +234,8 @@
       "note": "Market drop"
     },
     "reindeerantlers:5": {
-      "low": 12,
-      "high": 14,
+      "low": 10,
+      "high": 13,
       "trend": "down",
       "note": "Market update"
     },
@@ -253,20 +253,20 @@
     },
     "toyhorn:4": {
       "low": 2,
-      "high": 2,
+      "high": 2.5,
       "trend": "down",
       "note": "Market update"
     },
     "smileysticker:5": {
-      "low": 1.5,
+      "low": 1.75,
       "high": 2,
-      "trend": "down",
+      "trend": "stable",
       "note": "Market update"
     },
     "smileysticker:4": {
       "low": 0.75,
       "high": 1,
-      "trend": "down",
+      "trend": "stable",
       "note": "Market update"
     },
     "smileysticker:3": {
@@ -276,7 +276,7 @@
       "note": "Market update"
     },
     "snowtiara:5:49bfc": {
-      "low": 25,
+      "low": 26,
       "high": 27,
       "trend": "up",
       "note": "4.9% BFC base"
@@ -288,14 +288,127 @@
       "note": "4.7-4.8% BFC base"
     },
     "snowtiara:4:49bfc": {
-      "low": 16,
+      "low": 17,
       "high": 18,
       "trend": "up",
       "note": "4.9% BFC base"
+    },
+    "paperangel:5": {
+      "low": 5.5,
+      "high": 6.5,
+      "trend": "up",
+      "note": "Market update"
+    },
+    "whistle:5": {
+      "low": 5,
+      "high": 5.5,
+      "trend": "stable",
+      "note": "Market update"
+    },
+    "poinsettia:5": {
+      "low": 7,
+      "high": 8,
+      "trend": "stable",
+      "note": "Market update"
+    },
+    "demontalisman:5": {
+      "low": 2.5,
+      "high": 3.5,
+      "trend": "up",
+      "note": "Rising demand"
+    },
+    "peppermintantennas:4": {
+      "low": 0.75,
+      "high": 1,
+      "trend": "up",
+      "note": "Market update"
+    },
+    "peppermintantennas:5": {
+      "low": 1.5,
+      "high": 2.5,
+      "trend": "up",
+      "note": "Market update"
+    },
+    "charmbracelet:4": {
+      "low": 2,
+      "high": 3,
+      "trend": "down",
+      "note": "Market update"
+    },
+    "charmbracelet:5": {
+      "low": 4,
+      "high": 6,
+      "trend": "down",
+      "note": "Market update"
+    },
+    "pinecone:5:15cap10polar": {
+      "low": 65,
+      "high": 75,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "pinecone:5:15cap10polnoar": {
+      "low": 55,
+      "high": 65,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "pinecone:5:15cap9polar": {
+      "low": 48,
+      "high": 55,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "pinecone:5:15cap8polar": {
+      "low": 30,
+      "high": 36,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "pinecone:5:14cap10polar": {
+      "low": 25,
+      "high": 30,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "pinecone:5:14cap10polnoar": {
+      "low": 14,
+      "high": 18,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "pinecone:5:14cap9polar": {
+      "low": 20,
+      "high": 22,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "pinecone:5:14cap9polnoar": {
+      "low": 8,
+      "high": 11,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "pinecone:5:13cap10polar": {
+      "low": 8,
+      "high": 12,
+      "trend": "down",
+      "note": "Market drop"
     }
   },
   "waxed_overrides": {
     "toydrum": [
+      {
+        "sub": "main",
+        "row": "2 bap",
+        "col": "",
+        "low": 10,
+        "high": 11,
+        "trend": "down",
+        "label": "2% BAP",
+        "note": "Market update",
+        "show_in_watch": false
+      },
       {
         "sub": "main",
         "row": "4 bap",
@@ -317,15 +430,48 @@
         "label": "5% BAP",
         "note": "Rolled market drop",
         "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "6 bap",
+        "col": "",
+        "low": 220,
+        "high": 250,
+        "trend": "down",
+        "label": "6% BAP",
+        "note": "Rolled market drop",
+        "show_in_watch": true
       }
     ],
     "snowtiara": [
       {
         "sub": "main",
         "row": "",
+        "col": "5.6 bfc",
+        "low": 12,
+        "high": 14,
+        "trend": "down",
+        "label": "5.6% BFC",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "",
+        "col": "5.9-6 bfc",
+        "low": 18,
+        "high": 22,
+        "trend": "down",
+        "label": "5.9–6% BFC",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "",
         "col": "6.7 bfc",
-        "low": 80,
-        "high": 95,
+        "low": 70,
+        "high": 90,
         "trend": "down",
         "label": "6.7% BFC",
         "note": "Rolled market drop",
@@ -337,10 +483,43 @@
         "sub": "withhm",
         "row": "10 mark duration",
         "col": "0 md hb with hm",
-        "low": 95,
+        "low": 90,
         "high": 105,
         "trend": "down",
         "label": "10% MD + HM",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "withhm",
+        "row": "11 mark duration",
+        "col": "0 md hb with hm",
+        "low": 92,
+        "high": 108,
+        "trend": "down",
+        "label": "11% MD + HM",
+        "note": "Rolled market drop",
+        "show_in_watch": false
+      },
+      {
+        "sub": "withhm",
+        "row": "13 mark duration",
+        "col": "0 md hb with hm",
+        "low": 100,
+        "high": 115,
+        "trend": "down",
+        "label": "13% MD + HM",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "withhm",
+        "row": "11 mark duration",
+        "col": "1 md hb with hm",
+        "low": 210,
+        "high": 250,
+        "trend": "down",
+        "label": "11% MD + 1% MD HB + HM",
         "note": "Rolled market drop",
         "show_in_watch": true
       }
@@ -348,12 +527,67 @@
     "elfcap": [
       {
         "sub": "main",
+        "row": "4 hah",
+        "col": "2-3 crah",
+        "low": 6,
+        "high": 7,
+        "trend": "up",
+        "label": "4% HaH / 2–3% CRaH",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "4 hah",
+        "col": "4.1-5.5",
+        "low": 11,
+        "high": 12,
+        "trend": "up",
+        "label": "4% HaH / 4.1–5.5% CRaH",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
         "row": "6 hah",
         "col": "2-3 crah",
-        "low": 60,
-        "high": 65,
+        "low": 65,
+        "high": 75,
         "trend": "down",
-        "label": "6% HaH",
+        "label": "6% HaH / 2–3% CRaH",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "6 hah",
+        "col": "4.1-5.5",
+        "low": 95,
+        "high": 120,
+        "trend": "down",
+        "label": "6% HaH / 4.1–5.5% CRaH",
+        "note": "Rolled market drop",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "6 hah",
+        "col": "5.6-6.5",
+        "low": 125,
+        "high": 155,
+        "trend": "down",
+        "label": "6% HaH / 5.6–6.5% CRaH",
+        "note": "High-tier trade range",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "7 hah",
+        "col": "4.1-5.5",
+        "low": 220,
+        "high": 250,
+        "trend": "down",
+        "label": "7% HaH / 4.1–5.5% CRaH",
         "note": "Rolled market drop",
         "show_in_watch": true
       }
@@ -363,8 +597,8 @@
         "sub": "main",
         "row": "2 bap",
         "col": "0 atl",
-        "low": 42,
-        "high": 45,
+        "low": 45,
+        "high": 50,
         "trend": "down",
         "label": "2% BAP",
         "note": "Rolled market drop",
@@ -374,10 +608,21 @@
         "sub": "main",
         "row": "2 bap",
         "col": "1 atl",
-        "low": 60,
-        "high": 70,
+        "low": 56,
+        "high": 72,
         "trend": "down",
         "label": "2% BAP + 1% ATL",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "3 bap",
+        "col": "0 atl",
+        "low": 220,
+        "high": 240,
+        "trend": "down",
+        "label": "3% BAP",
         "note": "Rolled market drop",
         "show_in_watch": true
       }
@@ -386,13 +631,35 @@
       {
         "sub": "capacity",
         "row": "",
+        "col": "2 cap",
+        "low": 9,
+        "high": 11,
+        "trend": "stable",
+        "label": "2% Capacity",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "capacity",
+        "row": "",
         "col": "4 cap",
-        "low": 36,
+        "low": 34,
         "high": 40,
         "trend": "down",
         "label": "4% Capacity",
         "note": "Rolled market drop",
         "show_in_watch": true
+      },
+      {
+        "sub": "capacity",
+        "row": "",
+        "col": "6 cap",
+        "low": 195,
+        "high": 215,
+        "trend": "down",
+        "label": "6% Capacity",
+        "note": "Market update",
+        "show_in_watch": false
       }
     ],
     "camphorlipbalm": [
@@ -411,25 +678,146 @@
         "sub": "main",
         "row": "2 gbp",
         "col": "16 bp",
-        "low": 10,
-        "high": 14,
+        "low": 8,
+        "high": 11,
         "trend": "down",
         "label": "16% BP / 2% GBP",
         "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "2 gbp",
+        "col": "17 bp",
+        "low": 20,
+        "high": 23,
+        "trend": "stable",
+        "label": "17% BP / 2% GBP",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "3gbp",
+        "col": "15 bp",
+        "low": 14,
+        "high": 15,
+        "trend": "down",
+        "label": "15% BP / 3% GBP",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "3gbp",
+        "col": "16 bp",
+        "low": 23,
+        "high": 25,
+        "trend": "down",
+        "label": "16% BP / 3% GBP",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "3gbp",
+        "col": "17 bp",
+        "low": 50,
+        "high": 55,
+        "trend": "stable",
+        "label": "17% BP / 3% GBP",
+        "note": "High-tier trade range",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "6gbp",
+        "col": "16 bp",
+        "low": 240,
+        "high": 270,
+        "trend": "stable",
+        "label": "16% BP / 6% GBP",
+        "note": "High-tier trade range",
+        "show_in_watch": true
+      },
+      {
+        "sub": "ppp",
+        "row": "",
+        "col": "1.06x ppp",
+        "low": 3,
+        "high": 4,
+        "trend": "down",
+        "label": "1.06x PPP",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "ppp",
+        "row": "",
+        "col": "1.07x ppp",
+        "low": 30,
+        "high": 33,
+        "trend": "down",
+        "label": "1.07x PPP",
+        "note": "Market update",
+        "show_in_watch": true
+      },
+      {
+        "sub": "ppp",
+        "row": "",
+        "col": "1.08x ppp",
+        "low": 300,
+        "high": 325,
+        "trend": "up",
+        "label": "1.08x PPP",
+        "note": "High-tier trade range",
         "show_in_watch": true
       }
     ],
     "toyhorn": [
       {
         "sub": "main",
+        "row": "1 bap",
+        "col": "0 cr",
+        "low": 3,
+        "high": 4,
+        "trend": "down",
+        "label": "1% BAP",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
         "row": "2 bap",
         "col": "",
         "low": 28,
-        "high": 32,
+        "high": 33,
         "trend": "down",
         "label": "2% BAP",
         "note": "Market update",
         "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "3 bap",
+        "col": "0 cr",
+        "low": 145,
+        "high": 175,
+        "trend": "down",
+        "label": "3% BAP",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "3 bap",
+        "col": "with cr",
+        "low": 180,
+        "high": 220,
+        "trend": "down",
+        "label": "3% BAP + CR",
+        "note": "High-tier trade range",
+        "show_in_watch": false
       }
     ],
     "kazoo": [
@@ -437,11 +825,388 @@
         "sub": "main",
         "row": "0 scp",
         "col": "4crp",
-        "low": 7,
+        "low": 8,
         "high": 9,
         "trend": "up",
         "label": "4% Crit Power HB",
         "note": "Market rise",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "0 scp",
+        "col": "5crp",
+        "low": 18,
+        "high": 21,
+        "trend": "down",
+        "label": "5% Crit Power HB",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "0 scp",
+        "col": "6crp",
+        "low": 46,
+        "high": 52,
+        "trend": "down",
+        "label": "6% Crit Power HB",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "1 scp",
+        "col": "5crp",
+        "low": 120,
+        "high": 160,
+        "trend": "up",
+        "label": "1% SCP + 5% CRP",
+        "note": "High demand",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "2 scp",
+        "col": "3crp",
+        "low": 105,
+        "high": 120,
+        "trend": "down",
+        "label": "2% SCP + 3% CRP",
+        "note": "Rolled market drop",
+        "show_in_watch": false
+      }
+    ],
+    "pinecone": [
+      {
+        "sub": "pinecone",
+        "row": "17% capacity",
+        "col": "10% pollen / no ar",
+        "low": 28,
+        "high": 32,
+        "trend": "down",
+        "label": "17/10 Cap/Pol",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "pinecone",
+        "row": "18% capacity",
+        "col": "8% pollen / no ar",
+        "low": 32,
+        "high": 38,
+        "trend": "down",
+        "label": "18/8 Cap/Pol",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "pinecone",
+        "row": "18% capacity",
+        "col": "11% pollen / no ar",
+        "low": 55,
+        "high": 70,
+        "trend": "down",
+        "label": "18/11 Cap/Pol",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "pinecone",
+        "row": "19% capacity",
+        "col": "10% pollen / no ar",
+        "low": 95,
+        "high": 110,
+        "trend": "down",
+        "label": "19/10 Cap/Pol",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "pinecone",
+        "row": "20% capacity",
+        "col": "8% pollen / no ar",
+        "low": 145,
+        "high": 170,
+        "trend": "stable",
+        "label": "20/8 Cap/Pol",
+        "note": "High-tier trade range",
+        "show_in_watch": false
+      },
+      {
+        "sub": "pinecone",
+        "row": "20% capacity",
+        "col": "8% pollen / ar",
+        "low": 165,
+        "high": 195,
+        "trend": "stable",
+        "label": "20/8/1 Cap/Pol/AR",
+        "note": "High-tier trade range",
+        "show_in_watch": false
+      },
+      {
+        "sub": "pinecone",
+        "row": "20% capacity",
+        "col": "9% pollen / no ar",
+        "low": 170,
+        "high": 200,
+        "trend": "stable",
+        "label": "20/9 Cap/Pol",
+        "note": "High-tier trade range",
+        "show_in_watch": false
+      },
+      {
+        "sub": "pinecone",
+        "row": "20% capacity",
+        "col": "9% pollen / ar",
+        "low": 190,
+        "high": 225,
+        "trend": "stable",
+        "label": "20/9/1 Cap/Pol/AR",
+        "note": "High-tier trade range",
+        "show_in_watch": false
+      },
+      {
+        "sub": "pinecone",
+        "row": "20% capacity",
+        "col": "10% pollen / no ar",
+        "low": 195,
+        "high": 225,
+        "trend": "stable",
+        "label": "20/10 Cap/Pol",
+        "note": "High-tier trade range",
+        "show_in_watch": true
+      },
+      {
+        "sub": "pinecone",
+        "row": "20% capacity",
+        "col": "10% pollen / ar",
+        "low": 215,
+        "high": 245,
+        "trend": "stable",
+        "label": "20/10/1 Cap/Pol/AR",
+        "note": "High-tier trade range",
+        "show_in_watch": true
+      },
+      {
+        "sub": "pinecone",
+        "row": "20% capacity",
+        "col": "11% pollen / no ar",
+        "low": 250,
+        "high": 290,
+        "trend": "stable",
+        "label": "20/11 Cap/Pol",
+        "note": "High-tier trade range",
+        "show_in_watch": false
+      },
+      {
+        "sub": "pinecone",
+        "row": "20% capacity",
+        "col": "11% pollen / ar",
+        "low": 285,
+        "high": 330,
+        "trend": "stable",
+        "label": "20/11/1 Cap/Pol/AR",
+        "note": "High-tier trade range",
+        "show_in_watch": false
+      }
+    ],
+    "sweatband": [
+      {
+        "sub": "wgavalues",
+        "row": "0wp hb",
+        "col": "26 wga",
+        "low": 1.5,
+        "high": 2.5,
+        "trend": "down",
+        "label": "26% WGA",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "wgavalues",
+        "row": "1wp hb",
+        "col": "24 wga",
+        "low": 1.5,
+        "high": 2,
+        "trend": "up",
+        "label": "24% WGA + 1% WP HB",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "wgavalues",
+        "row": "1wp hb",
+        "col": "25 wga",
+        "low": 3,
+        "high": 5,
+        "trend": "up",
+        "label": "25% WGA + 1% WP HB",
+        "note": "Market update",
+        "show_in_watch": true
+      },
+      {
+        "sub": "rgavalues",
+        "row": "0rp hb",
+        "col": "24 rga",
+        "low": 1,
+        "high": 2,
+        "trend": "up",
+        "label": "24% RGA",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "rgavalues",
+        "row": "0rp hb",
+        "col": "27 rga",
+        "low": 35,
+        "high": 45,
+        "trend": "down",
+        "label": "27% RGA",
+        "note": "Market update",
+        "show_in_watch": true
+      },
+      {
+        "sub": "rgavalues",
+        "row": "1rp hb",
+        "col": "24 rga",
+        "low": 5,
+        "high": 7,
+        "trend": "down",
+        "label": "24% RGA + 1% RP HB",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "rgavalues",
+        "row": "1rp hb",
+        "col": "25 rga",
+        "low": 18,
+        "high": 22,
+        "trend": "up",
+        "label": "25% RGA + 1% RP HB",
+        "note": "Market update",
+        "show_in_watch": true
+      },
+      {
+        "sub": "rgavalues",
+        "row": "1rp hb",
+        "col": "26 rga",
+        "low": 24,
+        "high": 28,
+        "trend": "down",
+        "label": "26% RGA + 1% RP HB",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      }
+    ],
+    "beadlizard": [
+      {
+        "sub": "flamepollen",
+        "row": "1bap",
+        "col": "1fp",
+        "low": 40,
+        "high": 50,
+        "trend": "up",
+        "label": "TL + 1% BAP + 1% FP",
+        "note": "High-tier trade range",
+        "show_in_watch": true
+      }
+    ],
+    "autumnsunhat": [
+      {
+        "sub": "whitefieldcapacity",
+        "row": "",
+        "col": "13 wfc",
+        "low": 22,
+        "high": 25,
+        "trend": "up",
+        "label": "13% WFC",
+        "note": "High-tier trade range",
+        "show_in_watch": true
+      },
+      {
+        "sub": "whitefieldcapacity",
+        "row": "",
+        "col": "14 wfc",
+        "low": 55,
+        "high": 75,
+        "trend": "up",
+        "label": "14% WFC",
+        "note": "High-tier trade range",
+        "show_in_watch": false
+      }
+    ],
+    "peppermintantennas": [
+      {
+        "sub": "main",
+        "row": "no hb",
+        "col": "4 ar",
+        "low": 20,
+        "high": 25,
+        "trend": "up",
+        "label": "4% AR",
+        "note": "Market rise",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "bar hb",
+        "col": "2 ar",
+        "low": 15,
+        "high": 18,
+        "trend": "down",
+        "label": "2% AR + BAR HB",
+        "note": "Market update",
+        "show_in_watch": false
+      }
+    ],
+    "thumbtack": [
+      {
+        "sub": "main",
+        "row": "3rba",
+        "col": "1 bee attack",
+        "low": 16,
+        "high": 18,
+        "trend": "down",
+        "label": "3 RBA + 1 BA",
+        "note": "Market update",
+        "show_in_watch": false
+      }
+    ],
+    "pinkshades": [
+      {
+        "sub": "main",
+        "row": "no scc or focus",
+        "col": "9scp",
+        "low": 75,
+        "high": 90,
+        "trend": "stable",
+        "label": "9% SCP",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "scc",
+        "col": "5scp",
+        "low": 130,
+        "high": 160,
+        "trend": "down",
+        "label": "5% SCP + SCC",
+        "note": "Rolled market drop",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "scc",
+        "col": "6scp",
+        "low": 210,
+        "high": 235,
+        "trend": "down",
+        "label": "6% SCP + SCC",
+        "note": "Rolled market drop",
         "show_in_watch": true
       }
     ]
@@ -478,7 +1243,7 @@
       {
         "sub": "main",
         "min_price": 20.0,
-        "scale": 0.50,
+        "scale": 0.56,
         "trend": "down",
         "note": "High HaH market drop"
       }
@@ -487,7 +1252,7 @@
       {
         "sub": "main",
         "min_price": 30.0,
-        "scale": 0.74,
+        "scale": 0.65,
         "trend": "down",
         "note": "Rolled market drop"
       }
@@ -505,7 +1270,7 @@
       {
         "sub": "main",
         "min_price": 6.0,
-        "scale": 0.70,
+        "scale": 0.7,
         "trend": "down",
         "note": "Rolled market drop"
       }
@@ -513,8 +1278,8 @@
     "pinkshades": [
       {
         "sub": "main",
-        "min_price": 10.0,
-        "scale": 0.65,
+        "min_price": 15.0,
+        "scale": 0.62,
         "trend": "down",
         "note": "Rolled market drop"
       }
@@ -523,7 +1288,77 @@
       {
         "sub": "main",
         "min_price": 25.0,
-        "scale": 0.88,
+        "scale": 0.68,
+        "trend": "down",
+        "note": "Market update"
+      }
+    ],
+    "pinecone": [
+      {
+        "sub": "pinecone",
+        "row_contains": "18capacity",
+        "min_price": 20.0,
+        "scale": 0.62,
+        "trend": "down",
+        "note": "Rolled market drop"
+      },
+      {
+        "sub": "pinecone",
+        "row_contains": "19capacity",
+        "min_price": 40.0,
+        "scale": 0.54,
+        "trend": "down",
+        "note": "Rolled market drop"
+      }
+    ],
+    "poinsettia": [
+      {
+        "sub": "main",
+        "min_price": 10.0,
+        "scale": 0.78,
+        "trend": "down",
+        "note": "Rolled market drop"
+      }
+    ],
+    "whistle": [
+      {
+        "sub": "melody",
+        "min_price": 20.0,
+        "scale": 0.74,
+        "trend": "down",
+        "note": "Melody market drop"
+      },
+      {
+        "sub": "main",
+        "min_price": 25.0,
+        "scale": 0.78,
+        "trend": "down",
+        "note": "Market update"
+      }
+    ],
+    "charmbracelet": [
+      {
+        "sub": "main",
+        "min_price": 20.0,
+        "scale": 0.58,
+        "trend": "down",
+        "note": "Rolled market drop"
+      }
+    ],
+    "beadlizard": [
+      {
+        "sub": "withtokenlink",
+        "min_price": 30.0,
+        "scale": 0.62,
+        "trend": "down",
+        "note": "Rolled market drop"
+      }
+    ],
+    "roseheadband": [
+      {
+        "sub": "convertamount",
+        "min_price": 15.0,
+        "scale": 0.8,
         "trend": "down",
         "note": "Market update"
       }

@@ -1,22 +1,23 @@
 {
   "schema_version": 2,
-  "app_version": "1.16",
+  "app_version": "1.17",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-16T15:16:52Z",
+  "released_at": "2026-12-16T16:15:45Z",
   "changelog": [
-    "Full 41-beequip stat & OCR expansion: fixed missing unwaxed prices across all 41 beequips with clear estimated ranges and top wax-roll hints, added full Blue Pollen & 23 additional Hive Bonus/stat/ability OCR detectors, expanded all stat dropdown labels to readable English/Russian names, fixed parser alignment for Smiley Sticker, Thumbtack, Camphor Lipbalm, Bottle Cap, Warm Scarf, Reindeer Antlers (Baby Love & Bond From Treats), and Festive Wreath (+AR bonus)."
+    "Full market price calibration across all 41 beequips and 1,044 rolled stat cells: updated live market prices and scales for Pinecone, Sweatband, Poinsettia, Whistle, Bead Lizard, Charm Bracelet, Kazoo, Pink Shades, Smiley Sticker, Camphor Lipbalm, Rose Headband, Elf Cap, Toy Drum, Toy Horn, Paper Angel, Reindeer Antlers, Snow Tiara, Autumn Sunhat, Peppermint Antennas, and Thumbtack",
+    "added smart tier estimation so every high-tier and previously TBD stat cell now displays a realistic price range."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "b7920a97d04416574b666c7e7a64eb9d29a9a8c8f726a652e2242465b417967c",
-    "size": 522203,
+    "sha256": "4400f910818061a295f6b30d911f145d2a12b4d6a84889c9ce4e6df370aa157a",
+    "size": 532924,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "7988caf4c0b742e499479a33eea55d1392fed38c484bae1a5e364a07e46226a7",
-    "size": 21510591,
+    "sha256": "f6d111e31988abb669efe270a2d966b5450d13d36049731546cc1b139eb84c67",
+    "size": 21514551,
     "url": ""
   }
 }
