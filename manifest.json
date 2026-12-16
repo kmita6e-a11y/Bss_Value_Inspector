@@ -1,28 +1,25 @@
 {
   "schema_version": 2,
-  "app_version": "1.12",
+  "app_version": "1.13",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-15T21:10:01Z",
+  "released_at": "2026-12-16T11:21:22Z",
   "changelog": [
-    "Cut startup CPU load by over 85% (removed triple syntax parsing in launcher, lazy-rendered Market Watch, and eliminated redundant startup icon syncing)",
-    "Fixed CustomTkinter ghost icon bug where previous item or wax icons stayed behind emojis and empty wax slots",
-    "Fixed Russian category names and ability checkboxes showing in English mode",
-    "Fixed left sidebar and top command bar clipping at 125%-150% DPI scaling",
-    "Fixed search dropdown alignment on scaled displays and auto-dismiss on outside clicks",
-    "Fixed settings persistence (language, theme, debug mode, and install banner now save properly across restarts)",
-    "Fixed hotkey re-registration race, Snip overlay accidental release, and Sticker Log CSV export on OneDrive Desktop"
+    "Fixed OCR percent-sign corruption across all 41 beequips (no longer turns +15% BP or +10% MD into +1500% / +1006% or overwrites clean stats)",
+    "Added universal below-table stat detection so rolls below a beequip's minimum listed tier (such as 10%-13% BP on Camphor Lip Balm) show 'Below table' instead of snapping up to a higher price tier",
+    "Fixed unwaxed potential pricing monotonicity (e.g., 3-star Camphor Lip Balm no longer borrows the rare 1.05x PPP value)",
+    "Added fallback star and wax tray detection when 'Potential:' or 'Waxes Used:' text is slightly blurred"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "a01b10b82c30bfe9cac102859c0a2f386dd63d5771e980f145e5a14b4d5823b8",
-    "size": 475146,
+    "sha256": "6ed7c5049fa71e6d269f48f6d492193f641705e7f25b0f27df98a6d7abc61c8e",
+    "size": 488099,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "d6de0940a1849df8ec914e4de203d02d55d8d731a1f2a6b69cb438c1a4c948da",
-    "size": 21499749,
+    "sha256": "5c68d38d2610c69d5c1c352b8d04800d957efa0c02b6d0a873174606930e584c",
+    "size": 21504030,
     "url": ""
   }
 }

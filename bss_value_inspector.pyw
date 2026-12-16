@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.12"
+APP_VERSION = "1.13"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -1213,12 +1213,22 @@ def extract_unwaxed_by_pot(rows, unwaxed_grid):
     if unwaxed_grid and len(unwaxed_grid) >= 2:
         for r in unwaxed_grid[1:]:
             ps = parse_pot_range(r[0]) if r else []
-            if ps and len(r) >= 2:
-                for c in r[1:]:
-                    if is_price_cell(c):
-                        for p in ps:
-                            put(p, c)
-                        break
+            # Берём ТОЛЬКО базовый столбец r[1] (первая колонка статов) — никогда не подставляем редкий стат (напр. 1.05x PPP) как обычную 3★ цену!
+            if ps and len(r) >= 2 and is_price_cell(r[1]):
+                for p in ps:
+                    put(p, r[1])
+
+    # Если у какого-то pot (напр. 3★ на Camphor Lipbalm) нет отдельной базовой ячейки, наследуем <= соседнего снизу;
+    # и гарантируем монотонность: более низкий pot не может стоить дороже более высокого базового pot (защита от подхвата редкой строки вроде 1.05x PPP)
+    for p in range(4, -1, -1):
+        if p in pots and (p + 1) in pots and pots[p][1] is not None and pots[p + 1][2] is not None:
+            if pots[p][1] > pots[p + 1][2] + 0.01:
+                pots[p] = pots[p + 1]
+    for p in range(1, 6):
+        if p not in pots and (p - 1) in pots and pots[p - 1][1] is not None:
+            has_higher = any((hp in pots and pots[hp][1] is not None) for hp in range(p + 1, 6))
+            if has_higher:
+                pots[p] = pots[p - 1]
 
     if not pots and len(rows) <= 2:
         joined = " ".join(" ".join(r) for r in rows).lower()
@@ -3823,6 +3833,56 @@ def check_required_ability(req_key, abilities):
     return req_key in abilities
 
 
+# Физические потолки статов биквипов BSS (для защиты от OCR-искажения '%' -> '00'/'06'/'30'/'90'/'96'/'0')
+STAT_MAX_SANE = {
+    "bap": 15.0, "hah": 20.0, "hft": 20.0, "hpg": 20.0, "ar": 15.0, "bar": 10.0,
+    "scp": 25.0, "scc": 25.0, "crp": 120.0, "crc": 35.0, "crah": 15.0, "cr": 25.0,
+    "ca": 120.0, "bp": 25.0, "gbp": 10.0, "gbc": 30.0, "gfc": 30.0, "fp": 15.0,
+    "wfc": 18.0, "bfc": 18.0, "rfc": 18.0, "wp": 25.0, "rp": 25.0, "bgp": 25.0,
+    "wga": 50.0, "rga": 50.0, "bga": 50.0, "md": 20.0, "atl": 15.0, "bms": 15.0,
+    "pms": 15.0, "mrt": 10.0, "rba": 10.0, "ba": 10.0, "irbc": 25.0, "irc": 25.0,
+    "ppp": 1.5, "hfic": 20.0, "mbe": 15.0, "cap": 35.0, "pol": 25.0,
+}
+
+_PCT_TAIL2 = ("00", "06", "96", "90", "30", "80", "60", "98", "36", "08", "86", "50", "20")
+_PCT_TAIL1 = ("0", "6", "9", "8")
+
+
+def _sanitize_ocr_stat_val(skey, val, raw_num_s="", has_pct=False):
+    """Убирает типичные OCR-склейки знака '%' в цифры ('15%' -> '1500', '10%' -> '1030'/'1006', '3%' -> '300'/'30', '77%' -> '770')."""
+    if val is None:
+        return None
+    if val < 0:
+        return None
+    mx = STAT_MAX_SANE.get(skey, 100.0)
+    # Особый случай множителя Pepper Patch Pollen (x1.04 / x1.05 / x1.06): OCR иногда читает '11.04' или '104'
+    if skey == "ppp":
+        if 1.0 <= val <= 1.25:
+            return round(val, 2)
+        if 10.0 <= val <= 12.5:
+            return round(val - 10.0, 2)
+        if 100.0 <= val <= 125.0:
+            return round(val / 100.0, 2)
+        return None
+    # Авто-исправление потерянной точки на мелких карточках (напр. "49% Blue Field Capacity" -> 4.9%)
+    if skey in ("bfc", "wfc", "rfc", "hft") and ("." not in raw_num_s and "," not in raw_num_s) and 10.0 <= val <= 99.0:
+        return round(val / 10.0, 2)
+    if val <= mx:
+        return round(val, 2)
+    # Если число выше физического потолка стата — пробуем отрезать склеенный хвост от '%'
+    if abs(val - round(val)) < 1e-6:
+        s_int = str(int(round(val)))
+        if len(s_int) >= 3 and s_int[-2:] in _PCT_TAIL2:
+            cand = float(s_int[:-2])
+            if 0.0 <= cand <= mx:
+                return cand
+        if len(s_int) >= 2 and s_int[-1] in _PCT_TAIL1:
+            cand = float(s_int[:-1])
+            if 0.0 <= cand <= mx:
+                return cand
+    return None
+
+
 def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
     # Support __HB__ prefix from yellow font detector (BSSTRADES / Roblox Hive Bonus)
     clean_lines = [ln[6:].strip() if ln.startswith("__HB__") else ln.strip() for ln in ocr_lines]
@@ -3841,8 +3901,8 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         vis_wax_count = detected_waxes
 
     waxes = None
-    wm = re.search(r"waxes?\s*used\s*[:\-]?\s*(\d)", full_low)
-    has_wax_parens = bool(re.search(r"\(\s*\d+(?:\.\d+)?\s*[+-]\s*\d+", full_low))
+    wm = re.search(r"waxes?\s*(?:used|usd|oset|use[a-z]?|[a-z]{2,5})\s*[:\-]?\s*([0-5il|])", full_low)
+    has_wax_parens = bool(re.search(r"\(\s*\d+(?:\.\d+)?\s*[+•.\-]\s*\d+", full_low))
     is_lf_or_offering = bool(
         re.search(r"\d+(?:\.\d+)?\s*\+\s*%|\b\d+\s*md\b", full_low)
     )
@@ -3850,13 +3910,14 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         m in full_low for m in ("level:", "color:", "limit:", "only for", "unequip", "put in storage", "discard")
     )
     if wm:
-        waxes = int(wm.group(1))
+        wch = wm.group(1)
+        waxes = 1 if wch in ("i", "l", "|") else int(wch)
     elif "unwaxed" in full_low or re.search(r"\bunw\b", full_low):
         waxes = 0
     elif "full wax" in full_low or "5/5" in full_low or is_lf_or_offering:
         waxes = 5
 
-    # Parse explicit wax types from Discord text (e.g., "1 caustic", "1/5 caustic", "2c 3h", "caustic waxed")
+    # Parse explicit wax types from text (e.g., "1 caustic", "1/5 caustic", "2c 3h", "caustic waxed")
     text_wax_types = []
     m_c_only = re.search(r"\b([1-5])\s*(?:/\s*5\s*)?caustic(?:s|\s*wax(?:es|ed)?)?\b", full_low)
     m_h_only = re.search(r"\b([1-5])\s*(?:/\s*5\s*)?hard(?:\s*wax(?:es|ed)?)?\b", full_low)
@@ -3903,6 +3964,7 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             pot = int(pm.group(1))
 
     hb_stats, base_stats, abilities, tags = {}, {}, set(), []
+    hb_conf, base_conf = {}, {}
     if waxes is not None:
         if waxes == 0:
             tags.append("0/5 unwaxed")
@@ -3919,12 +3981,15 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
     pm_pine = re.search(r"\b(1[3-9]|2[01])\s*/\s*(8|9|10|11)(?:\s*/\s*([12]))?\b", full_low)
     if pm_pine:
         base_stats["cap"] = float(pm_pine.group(1))
+        base_conf["cap"] = 3
         base_stats["pol"] = float(pm_pine.group(2))
+        base_conf["pol"] = 3
         if pm_pine.group(3):
             base_stats["ar"] = float(pm_pine.group(3))
+            base_conf["ar"] = 3
         tags.append(f"Pine {pm_pine.group(0)}")
 
-    # Объединяем перенесённые строки вида "[Hive Bonus] +1% Mark" + "Duration" с сохранением флага жёлтого цвета.
+    # Объединяем перенесённые строки вида "[Hive Bonus] +1% Mark" + "Duration" и "(0+3)" с сохранением флага жёлтого цвета.
     # ВАЖНО: никогда не приклеиваем следующую строку стата, если текущая строка УЖЕ содержит законченный стат!
     def _has_complete_stat(txt):
         tl = txt.lower()
@@ -3940,14 +4005,14 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             raw_nxt = ocr_lines[i + 1].strip()
             nxt_yellow = raw_nxt.startswith("__HB__")
             nxt = raw_nxt[6:].strip() if nxt_yellow else raw_nxt
-            is_parens_nxt = bool(nxt and re.match(r"^\(\s*\d+(?:\.\d+)?\s*[+•\-]\s*\d+(?:\.\d+)?\s*\)$", nxt))
+            is_parens_nxt = bool(nxt and re.match(r"^\(\s*\d+(?:\.\d+)?\s*[+•.\-]\s*\d+(?:\.\d+)?\s*\)$", nxt))
             nxt_words = re.sub(r"\([^)]*\)", "", nxt).split() if nxt else []
             is_wrap_tail = bool(
                 nxt
                 and not _has_complete_stat(cur)
                 and not (len(nxt_words) >= 2 and _has_complete_stat(nxt))
                 and not re.match(r"^[+\[\(0-9]", nxt)
-                and len(nxt) <= 18
+                and len(nxt) <= 22
                 and re.search(r"(duration|pollen|power|chance|rate|capacity|amount|energy|lifespan|conversion|attack|mark|link|band)", nxt, re.I)
             )
             if is_parens_nxt or is_wrap_tail:
@@ -3956,6 +4021,17 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                 continue
         merged_lines.append((cur, cur_yellow))
         i += 1
+
+    def _put_stat(target_dict, conf_dict, skey, val, conf):
+        if val is None:
+            if skey not in target_dict:
+                target_dict[skey] = 1.0
+                conf_dict[skey] = 0
+            return
+        old_c = conf_dict.get(skey, -1)
+        if conf >= old_c:
+            target_dict[skey] = val
+            conf_dict[skey] = conf
 
     pending_hb = False
     for line, is_yellow_hb in merged_lines:
@@ -3978,53 +4054,81 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         no_p = re.sub(r"\([^)]*\)", "", ll)
         # Типичная OCR-замена "10" -> "IO" / "I0" / "l0" / "1O" в начале строки на мелких карточках
         no_p = re.sub(r"^\s*[il1][o0](?=\s*[\.+%,'`\u2022]|\s+[a-z])", "10", no_p)
-        num_m = re.search(r"([+-]?\d+(?:[.,]\d+)?)\s*\+?\s*(?:%|x)?", no_p)
+        num_m = re.search(r"([+-]?\d+(?:[.,]\d+)?)\s*\+?\s*(%|x)?", no_p)
         raw_num_s = num_m.group(1) if num_m else ""
-        val = float(raw_num_s.replace(",", ".")) if raw_num_s else None
-        if val is None:
-            pm_sum = re.search(r"\(\s*(\d+(?:\.\d+)?)\s*[+•\-]\s*(\d+(?:\.\d+)?)\s*\)", ll)
-            if pm_sum:
+        has_pct = bool(num_m and num_m.group(2))
+        raw_val = float(raw_num_s.replace(",", ".")) if raw_num_s else None
+
+        # Скобочная сумма строго внутри скобок (8+2) / (0•3) / (0-5) / (13+2) / (61+16) — не путаем с "12+06" ("12+%")!
+        parens_sum = None
+        pm_sum = re.search(r"\(\s*(\d+(?:\.\d+)?)\s*[+•.\-]\s*(\d+(?:\.\d+)?)\s*\)", ll)
+        if pm_sum:
+            try:
                 a_v, b_v = float(pm_sum.group(1)), float(pm_sum.group(2))
-                val = round(a_v + b_v, 2)
-                raw_num_s = str(val)
+                if 0.0 <= a_v <= 100.0 and 0.0 <= b_v <= 50.0:
+                    parens_sum = round(a_v + b_v, 2)
+            except Exception:
+                parens_sum = None
 
         matched_full = False
         for spat, skey in STAT_PATTERNS:
             if re.search(spat, ll):
                 matched_full = True
-                # Авто-исправление потерянной точки Windows OCR на мелких карточках (напр. "49% Blue Field Capacity" -> 4.9%)
-                if val is not None and skey in ("bfc", "wfc", "rfc", "hft") and ("." not in raw_num_s and "," not in raw_num_s) and 10.0 <= abs(val) <= 99.0:
-                    val = round(val / 10.0, 2)
+                san_val = _sanitize_ocr_stat_val(skey, raw_val, raw_num_s=raw_num_s, has_pct=has_pct)
+                was_corrupted = (raw_val is not None and san_val != raw_val)
+                # Приоритет доверия:
+                # - Чистое число с '%' в пределах стата (напр. '+6.7% BFC (5+2)', '+5% BAP', '+15% BP') — conf=3 (не перезаписываем округлённым/размытым '(5+2)' или '(0+3)'!)
+                # - Если число потеряно, не имеет '%' или было искажено ('+1006 MD (8+2)', '+30. GBP (0•3)'), а скобки '(A+B)' дают адекватную сумму — берём сумму (conf=3)!
+                if san_val is not None and has_pct and not was_corrupted:
+                    val = san_val
+                    conf = 3
+                elif parens_sum is not None and parens_sum <= STAT_MAX_SANE.get(skey, 100.0):
+                    if san_val is None or was_corrupted or not has_pct:
+                        val = parens_sum
+                        conf = 3
+                    else:
+                        val = san_val
+                        conf = 2
+                else:
+                    val = san_val
+                    conf = 2 if (san_val is not None and has_pct) else (1 if san_val is not None else 0)
                 # Mark Duration >= 3% (напр. 10% MD) — всегда базовый стат, а не MD Hive Bonus (0–2%)
                 treat_as_hb = is_hb and not (skey == "md" and val is not None and val >= 3.0 and not line_has_hb)
                 if treat_as_hb:
-                    if val is not None or skey not in hb_stats:
-                        hb_stats[skey] = val if val is not None else 1.0
-                        tags.append(f"HB +{fmt_num(hb_stats[skey])}% {skey.upper()}")
+                    _put_stat(hb_stats, hb_conf, skey, val, conf)
                 elif val is not None and skey in base_stats and skey not in hb_stats and (skey != "md" or val < 3.0):
                     # Страховка для BSSTRADES.COM: если стат встретился дважды (напр. +10% MD и +1% MD),
                     # второй — это жёлтый [Hive Bonus]!
-                    hb_stats[skey] = val
-                    tags.append(f"HB +{fmt_num(val)}% {skey.upper()}")
-                elif val is not None and skey not in base_stats:
-                    base_stats[skey] = val
-                    tags.append(f"+{fmt_num(val)}% {skey.upper()}")
+                    _put_stat(hb_stats, hb_conf, skey, val, conf)
+                elif val is not None:
+                    _put_stat(base_stats, base_conf, skey, val, conf)
                 pending_hb = False
                 break
         if not matched_full and line_has_hb:
             pending_hb = True
 
-        # Короткая запись из Discord-чата / Offering ("4ar", "72 ca", "10MD", "6+rp", "2 bap", "10 hah")
+        # Короткая запись из чата / Offering ("4ar", "72 ca", "10MD", "6+rp", "2 bap", "10 hah")
         if not matched_full:
             for sm in re.finditer(r"\b(\d+(?:\.\d+)?)\s*\+?\s*(bap|hah|hft|hpg|bar|ar|scp|scc|crp|crah|cr|ca|gbp|bp|gbc|gfc|fp|wfc|bfc|rfc|wp|rp|bgp|wga|rga|bga|md|atl|bms|pms|mrt|rba|ba|irbc|irc|ppp|mbe)\b", ll):
-                sv, sk = float(sm.group(1)), sm.group(2)
+                sv_raw, sk = float(sm.group(1)), sm.group(2)
+                sv = _sanitize_ocr_stat_val(sk, sv_raw, raw_num_s=sm.group(1), has_pct=True)
+                if sv is None:
+                    continue
                 treat_as_hb = (sk in HB_ONLY_KEYS) or (is_hb and not (sk == "md" and sv >= 3.0 and not line_has_hb))
                 if treat_as_hb:
-                    hb_stats[sk] = sv
-                    tags.append(f"{fmt_num(sv)} {sk.upper()}")
+                    _put_stat(hb_stats, hb_conf, sk, sv, 2)
                 else:
-                    base_stats[sk] = sv
-                    tags.append(f"{fmt_num(sv)} {sk.upper()}")
+                    _put_stat(base_stats, base_conf, sk, sv, 2)
+
+    # Формируем чистые теги статов из итоговых очищенных словарей (без дублей и мусорных 1500%!)
+    for sk, sv in hb_stats.items():
+        if sk == "ppp":
+            tags.append(f"HB x{sv:.2f} PPP")
+        else:
+            tags.append(f"HB +{fmt_num(sv)}% {sk.upper()}")
+    for sk, sv in base_stats.items():
+        if sk not in hb_stats:
+            tags.append(f"+{fmt_num(sv)}% {sk.upper()}")
 
     if (
         waxes is None
@@ -4245,6 +4349,13 @@ def find_best_cell_for_ocr(item, info):
             sb = 45 if "blue_boost" in abs_s else -45
         elif "with hft" in tl:
             sb = 28 if hb.get("hft", 0) > 0 else -35
+        elif "ppp" in tl:
+            # Camphor Lipbalm PPP / PPP x HFIC: только если реально выбит >= 1.05x PPP (не 1.04x!)
+            has_hfic = hb.get("hfic", 0) > 0
+            if "hfic" in tl:
+                sb = 35 if (hb.get("ppp", 0) >= 1.05 and has_hfic) else -45
+            else:
+                sb = 30 if hb.get("ppp", 0) >= 1.06 else -40
         elif "convert amount" in tl:
             sb = 30 if ("ca" in base or "ca" in hb) else -10
         elif "instant red conversion" in tl:
@@ -4484,8 +4595,89 @@ def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp
     return None
 
 
+def _extract_axis_min_req(label, item_key=""):
+    """Извлекает (skey, min_val, force_hb) из заголовка оси таблицы, если минимальный порог > 0 (напр. '14 bp' -> ('bp', 14.0, False))."""
+    s = str(label or "").lower().strip()
+    if not s or "<" in s or "no " in s or "any " in s or "value" in s or "цена" in s or "базов" in s:
+        return None
+    force_hb = bool(re.search(r"\bhb\b", s))
+    skey = None
+    for abbr in sorted(ABBR_RU.keys(), key=len, reverse=True):
+        if abbr in ("hb", "hm"):
+            continue
+        if re.search(rf"(?:^|[\d\s\-<>+x]){re.escape(abbr)}(?:$|[\s%.,+])", s):
+            skey = abbr
+            break
+    if not skey:
+        for pat, sk in [(r"mark\s*duration", "md"), (r"crit\s*power", "crp"), (r"bee\s*attack", "ba"), (r"capacity", "cap")]:
+            if re.search(pat, s):
+                skey = sk
+                break
+    if not skey and item_key == "elfcap" and re.match(r"^\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?$", s):
+        skey = "crah"
+    if not skey:
+        return None
+    m_num = re.search(r"(\d+(?:\.\d+)?)", s)
+    if not m_num:
+        return None
+    min_v = float(m_num.group(1))
+    if min_v <= 0.0:
+        return None
+    return skey, min_v, force_hb
+
+
+def check_below_min_tier_for_ocr(item, sub_idx, row_idx, col_idx, bq_info):
+    """
+    Универсальная проверка для ВСЕХ 41 биквипов: если OCR реально увидел стат на карточке
+    (напр. 10% BP или 13% BP на Camphor Lip Balm, или 2% AR на Charm Bracelet), а таблица
+    цен начинается с более высокого порога (14% BP / 3% AR), возвращает dict с описанием,
+    чтобы не завышать цену до минимальной колонки таблицы!
+    """
+    if not item or not bq_info:
+        return None
+    subs = item.get("subtables", [])
+    if not (subs and 0 <= sub_idx < len(subs)):
+        return None
+    sub = subs[sub_idx]
+    if not (0 <= row_idx < len(sub["rows"]) and 0 <= col_idx < len(sub["cols"])):
+        return None
+    hb = bq_info.get("hb_stats") or {}
+    base = bq_info.get("base_stats") or {}
+    ik = item.get("key", "")
+    r_lbl = sub["rows"][row_idx][0]
+    c_lbl = sub["cols"][col_idx]
+    checks = []
+    if col_idx == 0:
+        checks.append(c_lbl)
+    if row_idx == 0:
+        checks.append(r_lbl)
+    for lbl in checks:
+        req = _extract_axis_min_req(lbl, item_key=ik)
+        if not req:
+            continue
+        skey, min_v, force_hb = req
+        # Проверяем ТОЛЬКО если OCR реально обнаружил этот стат (чтобы не срабатывало при нераспознанном стате!)
+        act = None
+        if force_hb:
+            act = hb.get(skey)
+        elif skey in BASE_FIRST_KEYS:
+            act = base.get(skey) if skey in base else hb.get(skey)
+        elif skey in HB_ONLY_KEYS:
+            act = hb.get(skey)
+        else:
+            act = hb.get(skey) if skey in hb else base.get(skey)
+        if act is not None and act < (min_v - 0.05):
+            return {
+                "skey": skey,
+                "actual": act,
+                "min_req": min_v,
+                "axis_label": expand_stat_readable(lbl),
+            }
+    return None
+
+
 def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count=None,
-                     has_req_ability=True, unw_stat_idx=0, wax_slots=None):
+                     has_req_ability=True, unw_stat_idx=0, wax_slots=None, below_min=None):
     turp_cost = get_turp_cost()
     unw_map = item.get("unwaxed_by_pot", {})
     unw_matrix = item.get("unwaxed_matrix")
@@ -4500,15 +4692,12 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
             unw_stat_lbl = expand_stat_readable(unw_stat_raw)
             unw_entry = unw_matrix["prices"].get((pot, s_idx))
         else:
-            # В режиме waxed/partial (где селектор базового unwaxed-стата скрыт) берём минимальную базовую цену
-            # для этого pot, чтобы например обычный Pinecone не брал цену godroll 15/10/AR (100-105s) как базу.
-            pot_entries = [
-                (v[1], v) for (p_k, _si), v in unw_matrix["prices"].items()
-                if p_k == pot and v and v[1] is not None
-            ]
-            if pot_entries:
-                pot_entries.sort(key=lambda x: x[0])
-                unw_entry = pot_entries[0][1]
+            # В режиме waxed/partial берём ТОЛЬКО базовый столбец (stat_idx=0) для данного pot;
+            # если для этого pot нет базовой цены (напр. Camphor 3★ имеет только 1.05x PPP в col 4),
+            # падаем в unwaxed_by_pot[pot], чтобы 3★ никогда не был дороже 4★!
+            base_e = unw_matrix["prices"].get((pot, 0))
+            if base_e and base_e[1] is not None:
+                unw_entry = base_e
     if unw_entry is None:
         unw_entry = unw_map.get(pot)
 
@@ -4605,6 +4794,20 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
             if CURRENT_LANG == "en"
             else f"Нет обязательной способности {req_short}  •  {wax_txt}, {pot}★"
         )
+    elif below_min:
+        bm_sk = below_min["skey"].upper()
+        bm_act = fmt_num(below_min["actual"])
+        bm_min = fmt_num(below_min["min_req"])
+        unit = "x" if below_min["skey"] == "ppp" else "%"
+        stat_lo, stat_hi = 0.0, 0.0
+        stat_price_str = f"Below table (<{bm_min}{unit})" if CURRENT_LANG == "en" else f"Ниже таблицы (<{bm_min}{unit})"
+        stat_color_key = "MUTED"
+        combo_str = f"{bm_act}{unit} {bm_sk} (<{bm_min}{unit})"
+        why_txt = (
+            f"Rolled {bm_act}{unit} {bm_sk} (table starts at {bm_min}{unit})  •  {wax_txt}, {pot}★"
+            if CURRENT_LANG == "en"
+            else f"Выпало {bm_act}{unit} {bm_sk} (таблица от {bm_min}{unit})  •  {wax_txt}, {pot}★"
+        )
     else:
         if req_rule and has_req_ability:
             readable_parts.append(req_rule[2])
@@ -4682,6 +4885,11 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         extra_parts.append(
             f"Enable the checkbox below if it has {req_rule[2]}." if CURRENT_LANG == "en"
             else f"Включите галочку ниже, если есть {req_rule[2]}."
+        )
+    if below_min:
+        extra_parts.append(
+            "Below listed stat tier — change dropdowns below to inspect higher tiers." if CURRENT_LANG == "en"
+            else "Ниже минимального порога в таблице — выберите стат ниже для просмотра."
         )
     extra_txt = "  •  ".join(extra_parts) if extra_parts else ("Rolled stat valuation." if CURRENT_LANG == "en" else "Оценка по статам.")
 
@@ -5978,7 +6186,10 @@ if ($null -eq $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromU
 if ($null -ne $engine) {
     $res = Await ($engine.RecognizeAsync($sbmp)) ([Windows.Media.Ocr.OcrResult])
     $potRect = $null
+    $limitRect = $null
+    $colorRect = $null
     $waxBox = $null
+    $isCardHint = $false
     foreach ($line in $res.Lines) {
         $lx1 = 99999; $ly1 = 99999; $lx2 = 0; $ly2 = 0
         foreach ($wd in $line.Words) {
@@ -5987,9 +6198,12 @@ if ($null -ne $engine) {
             if ($r.Y -lt $ly1) { $ly1 = $r.Y }
             if (($r.X + $r.Width) -gt $lx2) { $lx2 = $r.X + $r.Width }
             if (($r.Y + $r.Height) -gt $ly2) { $ly2 = $r.Y + $r.Height }
-            if ($wd.Text -match "Potent|P[do]t[ae]n|Pdnt|Poten") { $potRect = $r }
+            if ($wd.Text -match "Potent|Pote[nr]|P[do]t[ae][nr]|Pdnt") { $potRect = $r }
+            if ($wd.Text -match "^Lim[il1ug]t") { $limitRect = $r }
+            if ($wd.Text -match "^Colo[rc]") { $colorRect = $r }
         }
-        if ($line.Text -match "Waxes\s*Used") { $waxBox = @([int]($lx1 / $sc), [int]($ly1 / $sc), [int]($lx2 / $sc), [int]($ly2 / $sc)) }
+        if ($line.Text -match "Waxes?\s*[A-Za-z]{2,5}") { $waxBox = @([int]($lx1 / $sc), [int]($ly1 / $sc), [int]($lx2 / $sc), [int]($ly2 / $sc)) }
+        if ($line.Text -match "Level|Color|Limit|Hive\s*Bonus|Only\s*For|Ability") { $isCardHint = $true }
         $isY = LineHasYellow $bmp ([int]($lx1 / $sc)) ([int]($ly1 / $sc)) ([int]($lx2 / $sc)) ([int]($ly2 / $sc))
         if ($isY) { Write-Output ("__HB__" + $line.Text) } else { Write-Output $line.Text }
     }
@@ -6012,7 +6226,16 @@ if ($null -ne $engine) {
         EmitThumb $bmp "top" ([int]($bmp.Width * 0.06)) ([int]($bmp.Height * 0.02)) ([int]($bmp.Width * 0.94)) ([int]($bmp.Height * 0.42))
         EmitThumb $bmp "mid" ([int]($bmp.Width * 0.04)) ([int]($bmp.Height * 0.18)) ([int]($bmp.Width * 0.96)) ([int]($bmp.Height * 0.82))
     }
-    if ($null -ne $waxBox) {
+    if ($null -eq $waxBox -and $isCardHint -and $bmp.Width -le 560 -and $bmp.Height -ge 240) {
+        # Резервный поиск лотка восков внизу карточки (если текст "Waxes Used:" слегка размыт)
+        $fbY = [int]($bmp.Height * 0.78)
+        $wtStr = CountWaxesBox $bmp 0 $fbY ([int]($bmp.Width * 0.5)) ($fbY + [int]($bmp.Height * 0.05))
+        if ($wtStr -ne "") {
+            $wtArr = $wtStr.Split(",")
+            Write-Output ("__WAXES__:" + $wtArr.Count)
+            Write-Output ("__WAX_TYPES__:" + $wtStr)
+        }
+    } elseif ($null -ne $waxBox) {
         $wtStr = CountWaxesBox $bmp $waxBox[0] $waxBox[1] $waxBox[2] $waxBox[3]
         if ($wtStr -ne "") {
             $wtArr = $wtStr.Split(",")
@@ -6022,7 +6245,23 @@ if ($null -ne $engine) {
             Write-Output "__WAXES__:0"
         }
     }
-    if ($null -ne $potRect) {
+    if ($null -eq $potRect -and ($null -ne $limitRect -or $null -ne $colorRect)) {
+        # Резерв: если слово "Potential:" размылось, звёзды всегда на 1 строку ниже "Limit:" (или на 2 строки ниже "Color:")
+        $refR = if ($null -ne $limitRect) { $limitRect } else { $colorRect }
+        $isColRef = ($null -eq $limitRect)
+        $sBmp = $bmp
+        $divS = $sc
+        $lx = [int]($refR.X / $divS); $ly = [int]($refR.Y / $divS)
+        $lh = [int]([Math]::Max(8, $refR.Height / $divS))
+        $rx1 = [Math]::Min($sBmp.Width - 20, $lx + [int]($lh * 4.4))
+        $rx2 = [Math]::Min($sBmp.Width - 2, $rx1 + [int]($lh * 7.5))
+        $yMul1 = if ($isColRef) { 3.5 } else { 1.4 }
+        $yMul2 = if ($isColRef) { 6.2 } else { 3.6 }
+        $ry1 = [Math]::Min($sBmp.Height - 4, $ly + [int]($lh * $yMul1))
+        $ry2 = [Math]::Min($sBmp.Height, $ly + [int]($lh * $yMul2))
+        $st = CountStarsBox $sBmp $rx1 $ry1 $rx2 $ry2
+        if ($st -ge 0) { Write-Output ("__STARS__:" + $st) }
+    } elseif ($null -ne $potRect) {
         # Для крошечных карточек (коллажи Discord < 230px) считаем звёзды на увеличенном $ocrBmp
         $useHi = ($bmp.Width -lt 230 -and $sc -ge 2.0)
         $sBmp = if ($useHi) { $ocrBmp } else { $bmp }
@@ -6987,6 +7226,7 @@ class BSSPhoenixCTkApp:
         self.bq_col_idx = 0
         self.bq_unw_stat_idx = 0
         self.bq_req_ab = False
+        self.bq_below_min = None
 
         self.recent_list = []
         self.trade_give = []
@@ -8304,6 +8544,7 @@ class BSSPhoenixCTkApp:
                     self.bq_pot = bq_info["pot"] if bq_info.get("pot") is not None else 3
                     si, ri, ci = find_best_cell_for_ocr(item, bq_info)
                     self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx = si, ri, ci
+                    self.bq_below_min = check_below_min_tier_for_ocr(item, si, ri, ci, bq_info)
                     self.bq_unw_stat_idx = find_best_unwaxed_stat_for_ocr(item, bq_info)
                     self.bq_req_ab = check_required_ability(req_rule[0], bq_info["abilities"]) if req_rule else True
                 else:
@@ -8311,6 +8552,7 @@ class BSSPhoenixCTkApp:
                     self._sync_wax_mode()
                     self.bq_pot = 3
                     self.bq_sub_idx = self.bq_row_idx = self.bq_col_idx = self.bq_unw_stat_idx = 0
+                    self.bq_below_min = None
                     self.bq_req_ab = False if req_rule else True
                 self.req_ab_var.set(self.bq_req_ab)
 
@@ -8504,17 +8746,20 @@ class BSSPhoenixCTkApp:
         if val in self._sub_vals:
             self.bq_sub_idx = self._sub_vals.index(val)
             self.bq_row_idx = self.bq_col_idx = 0
+            self.bq_below_min = None
             self._populate_row_col_opts(self.current_item)
             self._recalc_beequip()
 
     def _on_row_opt(self, val):
         if val in self._row_vals:
             self.bq_row_idx = self._row_vals.index(val)
+            self.bq_below_min = None
             self._recalc_beequip()
 
     def _on_col_opt(self, val):
         if val in self._col_vals:
             self.bq_col_idx = self._col_vals.index(val)
+            self.bq_below_min = None
             self._recalc_beequip()
 
     def _on_unw_opt(self, val):
@@ -8580,6 +8825,7 @@ class BSSPhoenixCTkApp:
             self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx,
             waxes_count=self.bq_waxes_num, has_req_ability=self.req_ab_var.get(),
             unw_stat_idx=self.bq_unw_stat_idx, wax_slots=self.bq_wax_slots,
+            below_min=self.bq_below_min,
         )
         self.current_eval = ev
         col_map = {"GOLD": P["GOLD"], "GREEN": P["GREEN"], "PURPLE": P["PURPLE"], "RED": P["RED"], "TEXT": P["TEXT"], "MUTED": P["MUTED"]}
@@ -8721,6 +8967,7 @@ class BSSPhoenixCTkApp:
             self._sync_wax_mode()
             self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx = st.get("sub", 0), st.get("row", 0), st.get("col", 0)
             self.bq_unw_stat_idx = st.get("unw_stat", 0)
+            self.bq_below_min = None
             self.req_ab_var.set(bool(st.get("req_ab", False)))
             self.show_item(rec["item"], source="Recent", add_recent=False, preserve_state=True)
         else:
@@ -8909,6 +9156,7 @@ class BSSPhoenixCTkApp:
             self.bq_row_idx = preset_state.get("row", 0)
             self.bq_col_idx = preset_state.get("col", 0)
             self.bq_unw_stat_idx = preset_state.get("unw_stat", 0)
+            self.bq_below_min = None
             self.req_ab_var.set(bool(preset_state.get("req_ab", True)))
             self.show_item(item, source="Market Watch", preserve_state=True)
         else:
