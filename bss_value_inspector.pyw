@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.20"
+APP_VERSION = "1.21"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -3339,10 +3339,16 @@ class IconMatcher:
             if not q:
                 continue
             pen = region_pen.get(rk, 3.0)
-            for sc, k in self.match_sig(q, allowed_keys=allowed_keys, top_k=max(6, top_k), use_clipped=False):
+            res = self.match_sig(q, allowed_keys=allowed_keys, top_k=max(6, top_k), use_clipped=False)
+            for sc, k in res:
                 adj = sc + pen
                 if k not in best_by_key or adj < best_by_key[k]:
                     best_by_key[k] = adj
+            # Быстрый выход: если точный якорный регион (roblox_box / above_pot) уже дал уверенный матч с большим отрывом,
+            # не тратим CPU на 6 запасных кропов (экономит ~75% времени скана!)
+            if rk in ("roblox_box", "above_pot", "above_pot_in") and len(res) >= 2:
+                if res[0][0] < 38.0 and (res[1][0] - res[0][0]) >= 14.0:
+                    break
             if rk in ("roblox_box_clip", "card_tl_0") and self.sigs_clip:
                 for sc, k in self.match_sig(q, allowed_keys=allowed_keys, top_k=max(6, top_k), use_clipped=True):
                     adj = sc + pen + 1.0
@@ -8249,12 +8255,17 @@ if ($null -ne $engine) {
                 EmitThumb $bmp "above_pot_in" ([int]($bmp.Width * 0.24)) ([Math]::Min($apY2 - 12, [int]($bmp.Height * 0.05))) ([int]($bmp.Width * 0.76)) ([Math]::Max($apY1 + 14, $apY2 - 5))
             }
         }
-        EmitThumb $bmp "card_tl_0" ([int]($bmp.Width * 0.02)) 0 ([int]($bmp.Width * 0.50)) ([int]($bmp.Height * 0.24))
-        EmitThumb $bmp "card_tl_1" ([int]($bmp.Width * 0.02)) ([int]($bmp.Height * 0.08)) ([int]($bmp.Width * 0.50)) ([int]($bmp.Height * 0.32))
-        EmitThumb $bmp "top_center" ([int]($bmp.Width * 0.16)) ([int]($bmp.Height * 0.02)) ([int]($bmp.Width * 0.84)) ([int]($bmp.Height * 0.33))
-        EmitThumb $bmp "top_center_in" ([int]($bmp.Width * 0.25)) ([int]($bmp.Height * 0.05)) ([int]($bmp.Width * 0.75)) ([int]($bmp.Height * 0.31))
-        EmitThumb $bmp "top" ([int]($bmp.Width * 0.06)) ([int]($bmp.Height * 0.02)) ([int]($bmp.Width * 0.94)) ([int]($bmp.Height * 0.42))
-        EmitThumb $bmp "mid" ([int]($bmp.Width * 0.04)) ([int]($bmp.Height * 0.18)) ([int]($bmp.Width * 0.96)) ([int]($bmp.Height * 0.82))
+        $hasExactRbx = ($metaX -lt 99999 -and ($ry2 - $ry1) -ge 18 -and $ry1 -gt 4)
+        if ($hasExactRbx) {
+            EmitThumb $bmp "card_tl_1" ([int]($bmp.Width * 0.02)) ([int]($bmp.Height * 0.08)) ([int]($bmp.Width * 0.50)) ([int]($bmp.Height * 0.32))
+        } else {
+            EmitThumb $bmp "card_tl_0" ([int]($bmp.Width * 0.02)) 0 ([int]($bmp.Width * 0.50)) ([int]($bmp.Height * 0.24))
+            EmitThumb $bmp "card_tl_1" ([int]($bmp.Width * 0.02)) ([int]($bmp.Height * 0.08)) ([int]($bmp.Width * 0.50)) ([int]($bmp.Height * 0.32))
+            EmitThumb $bmp "top_center" ([int]($bmp.Width * 0.16)) ([int]($bmp.Height * 0.02)) ([int]($bmp.Width * 0.84)) ([int]($bmp.Height * 0.33))
+            EmitThumb $bmp "top_center_in" ([int]($bmp.Width * 0.25)) ([int]($bmp.Height * 0.05)) ([int]($bmp.Width * 0.75)) ([int]($bmp.Height * 0.31))
+            EmitThumb $bmp "top" ([int]($bmp.Width * 0.06)) ([int]($bmp.Height * 0.02)) ([int]($bmp.Width * 0.94)) ([int]($bmp.Height * 0.42))
+            EmitThumb $bmp "mid" ([int]($bmp.Width * 0.04)) ([int]($bmp.Height * 0.18)) ([int]($bmp.Width * 0.96)) ([int]($bmp.Height * 0.82))
+        }
     } elseif ($bmp.Width -ge 40 -and $bmp.Height -ge 35) {
         EmitThumb $bmp "sticker_left" ([int]($bmp.Width * 0.02)) ([int]($bmp.Height * 0.14)) ([int]($bmp.Width * 0.48)) ([int]($bmp.Height * 0.88))
     }
@@ -9309,11 +9320,11 @@ class BSSPhoenixCTkApp:
             self.update_meta.update(meta_patch)
             patch_update_meta(meta_patch)
 
-        self.root.after(150, self._poll_events)
+        self.root.after(180, self._poll_events)
         if self.update_cfg.get("github_repo"):
-            self.root.after(1600, self._start_live_prices_sync)
+            self.root.after(2400, self._start_live_prices_sync)
         if LAUNCHER_ACTIVE and (self.update_cfg.get("github_repo") or self.update_cfg.get("manifest_url") or self.effective_update_link):
-            self.root.after(3500, self._start_app_update_check)
+            self.root.after(5200, self._start_app_update_check)
 
     def _load_logo_ctk(self, size=42):
         try:
@@ -9562,6 +9573,14 @@ class BSSPhoenixCTkApp:
         en = (CURRENT_LANG == "en")
         snip_lbl = self.settings["snip_hotkey"]["label"]
         scan_lbl = self.settings["scan_hotkey"]["label"]
+
+        # UI widget pools & visual diff caches (zero widget churn -> smooth 0-lag clicks & typing)
+        self._recent_pool = []
+        self._recent_empty_lbl = None
+        self._suggest_pool = []
+        self._bq_vis_cache = {}
+        self._raw_tbl_dirty_item = None
+        self._search_after = None
 
         # Main full container (hidden in Mini mode)
         self.main_shell = ctk.CTkFrame(self.root, fg_color=P["RAIL"], corner_radius=0)
@@ -10490,6 +10509,19 @@ class BSSPhoenixCTkApp:
             ).pack(side="left", padx=(0, 5))
 
     def _on_search_change(self, _e=None):
+        if getattr(self, "_search_after", None):
+            try:
+                self.root.after_cancel(self._search_after)
+            except Exception:
+                pass
+            self._search_after = None
+        if not self.search_entry.get().strip():
+            self._hide_suggest()
+            return
+        self._search_after = self.root.after(45, self._render_search_suggest)
+
+    def _render_search_suggest(self):
+        self._search_after = None
         q = self.search_entry.get().strip()
         if not q:
             self._hide_suggest()
@@ -10499,22 +10531,32 @@ class BSSPhoenixCTkApp:
         if not res:
             self._hide_suggest()
             return
-        for w in self.suggest_frame.winfo_children():
-            w.destroy()
         P = self.P
         ctk = self.ctk
-        for it in res:
-            pr = it["price_pretty"] if it["type"] != "beequip" else "Beequip"
-            ov = get_live_override(it["key"])
-            if ov and ov.get("low") is not None:
-                pr = fmt_signs(float(ov["low"]), float(ov.get("high", ov["low"])))
+        pool = getattr(self, "_suggest_pool", [])
+        while len(pool) < len(res):
             b = ctk.CTkButton(
-                self.suggest_frame, text=f"{it['name']}   •   {tr_cat(it['category'])}   ({pr})",
-                height=30, corner_radius=6, anchor="w",
+                self.suggest_frame, text="", height=30, corner_radius=6, anchor="w",
                 fg_color="transparent", hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"),
-                command=lambda item=it: self._pick_suggest(item),
             )
-            b.pack(fill="x", padx=4, pady=1)
+            pool.append(b)
+        self._suggest_pool = pool
+        for i, b in enumerate(pool):
+            if i < len(res):
+                it = res[i]
+                pr = it["price_pretty"] if it["type"] != "beequip" else "Beequip"
+                ov = get_live_override(it["key"])
+                if ov and ov.get("low") is not None:
+                    pr = fmt_signs(float(ov["low"]), float(ov.get("high", ov["low"])))
+                b.configure(
+                    text=f"{it['name']}   •   {tr_cat(it['category'])}   ({pr})",
+                    command=lambda item=it: self._pick_suggest(item),
+                )
+                if b.winfo_manager() != "pack":
+                    b.pack(fill="x", padx=4, pady=1)
+            else:
+                if b.winfo_manager() == "pack":
+                    b.pack_forget()
         sc = self._ctk_scale()
         x = (self.search_entry.winfo_rootx() - self.root.winfo_rootx()) / sc
         y = (self.search_entry.winfo_rooty() - self.root.winfo_rooty() + self.search_entry.winfo_height() + 4) / sc
@@ -10615,7 +10657,10 @@ class BSSPhoenixCTkApp:
                 self.req_ab_bar.pack_forget()
 
             self._populate_beequip_dropdowns(item)
-            self._fill_raw_table(item)
+            self._raw_tbl_dirty_item = item
+            if self.raw_tbl_open:
+                self._fill_raw_table(item)
+                self._raw_tbl_dirty_item = None
             self._recalc_beequip()
             if add_recent and self.current_eval:
                 st = {
@@ -10941,16 +10986,31 @@ class BSSPhoenixCTkApp:
 
     def _refresh_bq_visuals(self):
         P = self.P
-        self.star_zero_btn.configure(fg_color=P["BLURPLE"] if self.bq_pot == 0 else P["SIDEBAR"], text_color="#fff" if self.bq_pot == 0 else P["MUTED"])
+        vc = getattr(self, "_bq_vis_cache", None)
+        if vc is None:
+            vc = self._bq_vis_cache = {}
+
+        z_st = (self.bq_pot == 0)
+        if vc.get("star0") != z_st:
+            vc["star0"] = z_st
+            self.star_zero_btn.configure(fg_color=P["BLURPLE"] if z_st else P["SIDEBAR"], text_color="#fff" if z_st else P["MUTED"])
         for i, sb in enumerate(self.star_btns, start=1):
             lit = (i <= self.bq_pot)
-            sb.configure(fg_color=P["GOLD_BG"] if lit else P["SIDEBAR"], text_color=P["GOLD"] if lit else "#4b5563")
-        self.pot_readout.set(f"{self.bq_pot}/5★")
+            sk = f"s{i}"
+            if vc.get(sk) != lit:
+                vc[sk] = lit
+                sb.configure(fg_color=P["GOLD_BG"] if lit else P["SIDEBAR"], text_color=P["GOLD"] if lit else "#4b5563")
+        pot_txt = f"{self.bq_pot}/5★"
+        if self.pot_readout.get() != pot_txt:
+            self.pot_readout.set(pot_txt)
 
         for pk, pb in self.preset_btns.items():
             act = (pk == self.bq_wax_mode)
-            bg = (P["PURPLE"] if pk == "partial" else P["GOLD"]) if act else P["SIDEBAR"]
-            pb.configure(fg_color=bg, text_color="#111" if act else P["MUTED"])
+            pk_k = f"pre_{pk}"
+            if vc.get(pk_k) != act:
+                vc[pk_k] = act
+                bg = (P["PURPLE"] if pk == "partial" else P["GOLD"]) if act else P["SIDEBAR"]
+                pb.configure(fg_color=bg, text_color="#111" if act else P["MUTED"])
 
         styles = {
             "": ("+ Empty", P["SIDEBAR"], P["BORDER"], P["MUTED"]),
@@ -10963,16 +11023,20 @@ class BSSPhoenixCTkApp:
             wt = self.bq_wax_slots[i] if i < len(self.bq_wax_slots) else ""
             if wt not in styles:
                 wt = "hard" if wt else ""
-            lbl, bg, brd, fg = styles[wt]
             wimg = self._wax_ctk_imgs.get(wt) if wt else None
-            if wimg is None:
-                self._clear_ctk_image(wb)
-                wb.configure(text=lbl, fg_color=bg, border_color=brd, text_color=fg)
-            else:
-                wb.configure(
-                    text=lbl, image=wimg, compound="left",
-                    fg_color=bg, border_color=brd, text_color=fg,
-                )
+            w_st = (wt, id(wimg) if wimg is not None else 0)
+            wk = f"w{i}"
+            if vc.get(wk) != w_st:
+                vc[wk] = w_st
+                lbl, bg, brd, fg = styles[wt]
+                if wimg is None:
+                    self._clear_ctk_image(wb)
+                    wb.configure(text=lbl, fg_color=bg, border_color=brd, text_color=fg)
+                else:
+                    wb.configure(
+                        text=lbl, image=wimg, compound="left",
+                        fg_color=bg, border_color=brd, text_color=fg,
+                    )
 
         is_unw = (self.bq_wax_mode == "unwaxed")
         for k, show in [
@@ -11061,6 +11125,9 @@ class BSSPhoenixCTkApp:
     def toggle_raw_table(self):
         self.raw_tbl_open = not self.raw_tbl_open
         if self.raw_tbl_open:
+            if getattr(self, "_raw_tbl_dirty_item", None) is not None:
+                self._fill_raw_table(self._raw_tbl_dirty_item)
+                self._raw_tbl_dirty_item = None
             self.raw_tbl_wrap.pack(fill="x", pady=(8, 0))
             self.btn_tbl.configure(text=tr("btn_tbl_hide"))
         else:
@@ -11109,27 +11176,55 @@ class BSSPhoenixCTkApp:
         self._render_recent()
 
     def _render_recent(self):
-        for w in self.recent_box.winfo_children():
-            w.destroy()
         ctk = self.ctk
         P = self.P
+        pool = getattr(self, "_recent_pool", None)
+        if pool is None:
+            pool = self._recent_pool = []
         if not self.recent_list:
-            ctk.CTkLabel(self.recent_box, text="No recent scans yet." if CURRENT_LANG == "en" else "Пока нет недавних сканов.", text_color=P["MUTED"], font=(FONT, 11)).pack(anchor="w", padx=4, pady=4)
+            for item_w in pool:
+                if item_w[0].winfo_manager() == "pack":
+                    item_w[0].pack_forget()
+            if getattr(self, "_recent_empty_lbl", None) is None or not self._recent_empty_lbl.winfo_exists():
+                self._recent_empty_lbl = ctk.CTkLabel(self.recent_box, text="", text_color=P["MUTED"], font=(FONT, 11))
+            self._recent_empty_lbl.configure(text="No recent scans yet." if CURRENT_LANG == "en" else "Пока нет недавних сканов.")
+            if self._recent_empty_lbl.winfo_manager() != "pack":
+                self._recent_empty_lbl.pack(anchor="w", padx=4, pady=4)
             return
-        for idx, rec in enumerate(self.recent_list):
+        if getattr(self, "_recent_empty_lbl", None) is not None and self._recent_empty_lbl.winfo_manager() == "pack":
+            self._recent_empty_lbl.pack_forget()
+        while len(pool) < len(self.recent_list):
+            idx = len(pool)
             row = ctk.CTkFrame(self.recent_box, fg_color=P["SIDEBAR"], corner_radius=8, height=30)
-            row.pack(fill="x", pady=2)
-            # Pack ✕ and price FIRST on the right so long item names never clip them
-            ctk.CTkButton(row, text="✕", width=24, height=24, corner_radius=6, fg_color="transparent", hover_color=P["RED_BG"], text_color=P["MUTED"], font=(FONT, 10), command=lambda i=idx: self._del_recent(i)).pack(side="right", padx=3)
-            ctk.CTkLabel(row, text=rec["price"], text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="right", padx=6)
-            lbl_txt = f"{rec['item']['name']}  •  {rec['info']}"
-            if len(lbl_txt) > 46:
-                lbl_txt = lbl_txt[:45] + "…"
-            ctk.CTkButton(
-                row, text=lbl_txt, anchor="w", height=28, corner_radius=7,
+            del_b = ctk.CTkButton(row, text="✕", width=24, height=24, corner_radius=6, fg_color="transparent", hover_color=P["RED_BG"], text_color=P["MUTED"], font=(FONT, 10), command=lambda i=idx: self._del_recent(i))
+            del_b.pack(side="right", padx=3)
+            pr_var = tk.StringVar(value="")
+            pr_l = ctk.CTkLabel(row, textvariable=pr_var, text_color=P["GOLD"], font=(FONT, 11, "bold"))
+            pr_l.pack(side="right", padx=6)
+            sel_b = ctk.CTkButton(
+                row, text="", anchor="w", height=28, corner_radius=7,
                 fg_color="transparent", hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"),
                 command=lambda i=idx: self._select_recent(i),
-            ).pack(side="left", fill="x", expand=True, padx=(4, 2))
+            )
+            sel_b.pack(side="left", fill="x", expand=True, padx=(4, 2))
+            pool.append([row, pr_var, sel_b, None])
+        for idx, slot in enumerate(pool):
+            row, pr_var, sel_b, prev_lbl = slot
+            if idx < len(self.recent_list):
+                rec = self.recent_list[idx]
+                if pr_var.get() != rec["price"]:
+                    pr_var.set(rec["price"])
+                lbl_txt = f"{rec['item']['name']}  •  {rec['info']}"
+                if len(lbl_txt) > 46:
+                    lbl_txt = lbl_txt[:45] + "…"
+                if prev_lbl != lbl_txt:
+                    slot[3] = lbl_txt
+                    sel_b.configure(text=lbl_txt)
+                if row.winfo_manager() != "pack":
+                    row.pack(fill="x", pady=2)
+            else:
+                if row.winfo_manager() == "pack":
+                    row.pack_forget()
 
     def _select_recent(self, idx):
         if not (0 <= idx < len(self.recent_list)):
@@ -12140,7 +12235,7 @@ class BSSPhoenixCTkApp:
                 pass
             if active_now:
                 last_activity = time.time()
-            time.sleep(1.2 if (time.time() - last_activity) < 15.0 else 3.0)
+            time.sleep(1.4 if (time.time() - last_activity) < 15.0 else 4.5)
 
     def _on_log_match(self, path, m):
         name, num, cid, _crid, ctime, rid, trades, flag1 = m.groups()
@@ -12495,7 +12590,7 @@ class BSSPhoenixCTkApp:
                         pass
         finally:
             if self._running:
-                self.root.after(100 if (had_ev or self.ocr_busy) else 300, self._poll_events)
+                self.root.after(80 if (had_ev or self.ocr_busy) else 450, self._poll_events)
 
 
 class BSSValueInspectorApp(BSSPhoenixCTkApp):

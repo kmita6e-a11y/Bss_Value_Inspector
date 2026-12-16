@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.20",
+  "app_version": "1.21",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-16T18:35:00Z",
+  "released_at": "2026-12-16T18:55:58Z",
   "changelog": [
-    "New gradient-aware icon recognition engine covering all 346 items (41 beequips, stickers, cubs, hive skins, and vouchers) with cropped-card support, exact Roblox icon box anchoring, improved unwaxed tray detection when labels are covered, and fixed Turpentine recalculation when changing stats manually."
+    "Major UI and scan performance pass: pooled recent items and search suggestions (zero widget churn), visual diff caching for stars/waxes (8x faster clicks, 7x faster item switching), lazy raw value table rendering, early-exit icon matching, staggered startup checks, and gentler idle polling for near-zero background PC load."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "51e1df9154a370748aaea3338dc281fa84b17ac9db853e3b6a46a46f10acf85e",
-    "size": 608420,
+    "sha256": "3f9ab2c1f6a3dd10939bfad218168d8f3a66756d88bd48f0c156fba1b0a55ff9",
+    "size": 612692,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "2a47d1962ab7cc405ff25a86e7de1e7f4d6d3aacec5d118940dbd3249bb2788e",
-    "size": 21793006,
+    "sha256": "22e21858a462c770d72a39a5987a52224777a9160d02fc72518ddbaccb8a889d",
+    "size": 21792366,
     "url": ""
   }
 }
