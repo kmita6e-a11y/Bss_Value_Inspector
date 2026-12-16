@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.15"
+APP_VERSION = "1.16"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -732,6 +732,7 @@ ABBR_RU = {
     "rfc": "Red Field Capacity (вместимость красных полей)",
     "wp": "White Pollen (белая пыльца)",
     "rp": "Red Pollen (красная пыльца)",
+    "blp": "Blue Pollen (синяя пыльца)",
     "bgp": "Bee Gather Pollen (сбор пыльцы пчёлами)",
     "wga": "White Gather Amount",
     "rga": "Red Gather Amount",
@@ -746,9 +747,27 @@ ABBR_RU = {
     "ba": "Bee Attack (атака пчёл)",
     "irbc": "Instant Red Bomb Conv.",
     "irc": "Instant Red Conversion",
+    "ic": "Instant Conversion (мгновенная конвертация)",
     "ppp": "Pepper Patch Pollen",
+    "pfp": "Pollen From Planters (пыльца с плантеров)",
+    "pfb": "Pollen From Bees (пыльца с пчёл)",
+    "pft": "Pollen From Tools (пыльца с инструментов)",
     "hfic": "Honey From Instant Conv.",
     "mbe": "Max Bee Energy (энергия пчёл)",
+    "bft": "Bond From Treats (опыт от лакомств)",
+    "tc": "Ticket Chance (шанс тикетов)",
+    "ll": "Loot Luck (удача дропа)",
+    "rfp": "Rose Field Pollen (пыльца Rose Field)",
+    "gp": "Gather Pollen (сбор пыльцы)",
+    "rbp": "Red Bomb Pollen (пыльца красных бомб)",
+    "bbp": "Blue Bomb Pollen (пыльца синих бомб)",
+    "bzbp": "Buzz Bomb Pollen (пыльца жужж. бомб)",
+    "bmp": "Bomb Pollen (пыльца бомб)",
+    "gpol": "Gather Pollinate (опыление)",
+    "en": "Energy (энергия)",
+    "ms": "Movespeed (скорость)",
+    "atk": "Attack (атака)",
+    "ga": "Gather Amount (объём сбора)",
     "tl": "Token Link",
     "hb": "Hive Bonus",
     "cap": "Capacity (вместимость)",
@@ -779,6 +798,7 @@ ABBR_SHORT = {
     "rfc": "Red Field Capacity [HB]",
     "wp": "White Pollen [HB]",
     "rp": "Red Pollen [HB]",
+    "blp": "Blue Pollen [HB]",
     "bgp": "Bee Gather Pollen [HB]",
     "wga": "White Gather Amount",
     "rga": "Red Gather Amount",
@@ -793,9 +813,27 @@ ABBR_SHORT = {
     "ba": "Bee Attack [HB]",
     "irbc": "Instant Red Bomb Conv.",
     "irc": "Instant Red Conversion [HB]",
+    "ic": "Instant Conversion [HB]",
     "ppp": "Pepper Patch Pollen [HB]",
+    "pfp": "Pollen From Planters [HB]",
+    "pfb": "Pollen From Bees [HB]",
+    "pft": "Pollen From Tools [HB]",
     "hfic": "Honey From Instant Conv.",
     "mbe": "Max Bee Energy [HB]",
+    "bft": "Bond From Treats [HB]",
+    "tc": "Ticket Chance [HB]",
+    "ll": "Loot Luck [HB]",
+    "rfp": "Rose Field Pollen [HB]",
+    "gp": "Gather Pollen [HB]",
+    "rbp": "Red Bomb Pollen [HB]",
+    "bbp": "Blue Bomb Pollen [HB]",
+    "bzbp": "Buzz Bomb Pollen [HB]",
+    "bmp": "Bomb Pollen [HB]",
+    "gpol": "Gather Pollinate",
+    "en": "Energy",
+    "ms": "Movespeed",
+    "atk": "Attack",
+    "ga": "Gather Amount",
     "tl": "Token Link",
     "cap": "Capacity",
     "pol": "Pollen",
@@ -823,7 +861,15 @@ STAT_PATTERNS = [
     (r"red\s*(?:[fh][il1e]{1,3}ld\s*)?capacity", "rfc"),
     (r"white\s*pollen", "wp"),
     (r"red\s*pollen", "rp"),
+    (r"blue\s*pollen", "blp"),
+    (r"red\s*bomb\s*pollen", "rbp"),
+    (r"blue\s*bomb\s*pollen", "bbp"),
+    (r"buzz\s*bomb\s*pollen", "bzbp"),
+    (r"bomb\s*pollen", "bmp"),
+    (r"rose\s*field\s*pollen", "rfp"),
     (r"bee\s*gather\s*pollen", "bgp"),
+    (r"gather\s*pollen", "gp"),
+    (r"gather\s*pollinate", "gpol"),
     (r"white\s*gather\s*amount", "wga"),
     (r"red\s*gather\s*amount", "rga"),
     (r"blue\s*gather\s*amount", "bga"),
@@ -836,14 +882,27 @@ STAT_PATTERNS = [
     (r"bee\s*attack", "ba"),
     (r"instant\s*red\s*bomb\s*conversion", "irbc"),
     (r"instant\s*red\s*conversion", "irc"),
+    (r"honey\s*from\s*instant\s*conversion", "hfic"),
+    (r"instant\s*conversion", "ic"),
     (r"honey\s*from\s*tokens", "hft"),
     (r"honey\s*per\s*goo", "hpg"),
     (r"pepper\s*patch\s*pollen", "ppp"),
-    (r"honey\s*from\s*instant\s*conversion", "hfic"),
+    (r"pollen\s*from\s*planters", "pfp"),
+    (r"pollen\s*from\s*bees", "pfb"),
+    (r"pollen\s*from\s*tools", "pft"),
+    (r"bond\s*from\s*treats", "bft"),
+    (r"ticket\s*chance", "tc"),
+    (r"loot\s*luck", "ll"),
     (r"max\s*bee\s*energy", "mbe"),
     (r"pine\s*tree\s*forest\s*capacity", "cap"),
     (r"pine\s*tree\s*forest\s*pollen", "pol"),
+    (r"rose\s*field\s*capacity", "rfc"),
     (r"\bcapacity\b", "cap"),
+    (r"\bpollen\b", "pol"),
+    (r"\bgather\s*amount\b", "ga"),
+    (r"\benergy\b", "en"),
+    (r"\bmovespeed\b", "ms"),
+    (r"\battack\b", "atk"),
 ]
 
 ABILITY_PATTERNS = [
@@ -863,16 +922,21 @@ ABILITY_PATTERNS = [
     (r"baby\s*love", "baby_love"),
     (r"ticket\s*chance", "ticket_chance"),
     (r"\bhaste\b", "haste"),
+    (r"\bimpale\b", "impale"),
+    (r"\bpollinate\b", "pollinate"),
+    (r"\bsnowstorm\b", "snowstorm"),
+    (r"festive\s*mark", "festive_mark"),
 ]
 
 HB_ONLY_KEYS = {
     "scp", "scc", "bap", "hah", "hft", "hpg", "bar", "crp", "crah", "cr",
-    "bp", "gbp", "fp", "wfc", "bfc", "rfc", "wp", "rp", "bgp", "atl",
-    "bms", "pms", "mrt", "rba", "ba", "irc", "ppp", "hfic", "mbe",
+    "bp", "gbp", "fp", "wfc", "bfc", "rfc", "wp", "rp", "blp", "bgp", "atl",
+    "bms", "pms", "mrt", "rba", "ba", "irc", "ic", "ppp", "pfp", "pfb", "pft",
+    "hfic", "mbe", "bft", "tc", "ll", "rfp", "gp", "rbp", "bbp", "bzbp", "bmp",
 }
 
 # Статы, которые в таблицах (если нет слова HB) берутся из базовых статов
-BASE_FIRST_KEYS = {"md", "cap", "pol", "ca", "wga", "rga", "bga", "gbc", "gfc", "irbc", "ar"}
+BASE_FIRST_KEYS = {"md", "cap", "pol", "ca", "wga", "rga", "bga", "gbc", "gfc", "irbc", "ar", "en", "ms", "atk", "ga", "gpol"}
 
 CLASSIC_FIELDS = [
     ("sticker_name", "Sticker", "Стикер"),
@@ -1052,9 +1116,10 @@ def parse_price_info(raw):
     return clean_num, lo, hi, demand, False
 
 
-def expand_stat_readable(lbl):
+def expand_stat_readable(lbl, item_key=""):
     s = " ".join(str(lbl).split()).strip()
     is_en = (CURRENT_LANG == "en")
+    ik = str(item_key or "").lower().strip()
     if not s:
         return "Base" if is_en else "Базовый"
     low = s.lower()
@@ -1063,7 +1128,7 @@ def expand_stat_readable(lbl):
             "value": "Base value",
             "value:": "Base value",
             "базовая цена": "Base value",
-            "no scc or focus": "No SCC or Focus",
+            "no scc or focus": "No Super-Crit Chance or Focus",
             "scc+focus": "+Super-Crit Chance [HB] & +Focus",
             "scc": "+Super-Crit Chance [HB]",
             "focus": "+Focus (ability)",
@@ -1076,20 +1141,30 @@ def expand_stat_readable(lbl):
             "bms+pms": "+Bee & Player Movespeed [HB]",
             "hah": "+Honey At Hive [HB]",
             "hft": "+Honey From Tokens [HB]",
-            "hah+hft": "+HAH & +HFT [HB]",
+            "hah+hft": "+Honey At Hive & +Honey From Tokens [HB]",
             "0 cr": "No Convert Rate",
             "with cr": "With Convert Rate",
-            "ticket chance": "+Ticket Chance",
+            "ticket chance": "+Ticket Chance [HB]",
             "0 md hb with hm": "0% Mark Duration [HB] + Honey Mark",
             "1 md hb with hm": "+1% Mark Duration [HB] + Honey Mark",
             ">12 bp": "≤12% Bubble Pollen",
+            "any md": "Any Mark Duration",
+            "any wfc": "Any White Field Capacity",
+            "any rfc": "Any Red Field Capacity",
+            "baby love": "+Ability: Baby Love",
+            "bond from treats": "+Bond From Treats [HB]",
+            "buzz bomb": "+Ability: Buzz Bomb",
+            "blue boost": "+Ability: Blue Boost",
+            "red boost": "+Ability: Red Boost",
+            "melody": "+Ability: Melody",
+            "inferno": "+Ability: Inferno",
         }
     else:
         exact_map = {
             "value": "Базовая цена",
             "value:": "Базовая цена",
             "базовая цена": "Базовая цена",
-            "no scc or focus": "Без SCC и без Focus",
+            "no scc or focus": "Без Super-Crit Chance и Focus",
             "scc+focus": "+Super-Crit Chance [HB] и +Focus",
             "scc": "+Super-Crit Chance [HB]",
             "focus": "+Focus (способность)",
@@ -1102,22 +1177,87 @@ def expand_stat_readable(lbl):
             "bms+pms": "+Bee и Player Movespeed [HB]",
             "hah": "+Honey At Hive [HB]",
             "hft": "+Honey From Tokens [HB]",
-            "hah+hft": "+HAH и +HFT [HB]",
+            "hah+hft": "+Honey At Hive и +Honey From Tokens [HB]",
             "0 cr": "Без Convert Rate",
             "with cr": "С Convert Rate",
-            "ticket chance": "+Ticket Chance",
+            "ticket chance": "+Ticket Chance [HB]",
             "0 md hb with hm": "0% Mark Duration [HB] + Honey Mark",
             "1 md hb with hm": "+1% Mark Duration [HB] + Honey Mark",
             ">12 bp": "≤12% Bubble Pollen",
+            "any md": "Любой Mark Duration",
+            "any wfc": "Любой White Field Capacity",
+            "any rfc": "Любой Red Field Capacity",
+            "baby love": "+Способность: Baby Love",
+            "bond from treats": "+Bond From Treats [HB]",
+            "buzz bomb": "+Способность: Buzz Bomb",
+            "blue boost": "+Способность: Blue Boost",
+            "red boost": "+Способность: Red Boost",
+            "melody": "+Способность: Melody",
+            "inferno": "+Способность: Inferno",
         }
     if low in exact_map:
         return exact_map[low]
 
-    m = re.match(r"^([<>~]?\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\+?)\s*([a-z]{2,5})\.?$", low)
-    if m and m.group(2) in ABBR_SHORT:
-        num, ab = m.group(1), m.group(2)
-        unit = "" if ab in ("ca", "md", "mbe", "ba", "rba") else "%"
-        return f"{num}{unit} {ABBR_SHORT[ab]}"
+    def _abbr_name(ab, force_hb=False):
+        if ab == "bp" and (ik == "sweatband" or force_hb):
+            # На Sweatband '0bp HB' / '1bp HB' — это Blue Pollen [HB]!
+            return "Blue Pollen [HB]"
+        nm = ABBR_SHORT.get(ab, ab.upper())
+        if force_hb and "[HB]" not in nm:
+            nm = f"{nm} [HB]"
+        return nm
+
+    # 1) Комбинированные строки вида "1bp + 1bap" (Bead Lizard)
+    m_comb = re.match(r"^(\d+(?:\.\d+)?)\s*([a-z]{2,4})\s*\+\s*(\d+(?:\.\d+)?)\s*([a-z]{2,4})$", low)
+    if m_comb and m_comb.group(2) in ABBR_SHORT and m_comb.group(4) in ABBR_SHORT:
+        n1, a1, n2, a2 = m_comb.groups()
+        nm1 = ABBR_SHORT[a1].replace(" [HB]", "")
+        nm2 = ABBR_SHORT[a2].replace(" [HB]", "")
+        return f"{n1}% {nm1} + {n2}% {nm2} [HB]"
+
+    # 2) Множители вида "1.06x ppp x HFIC", "1.06x ppp", "1.01x crah"
+    m_mult_hfic = re.match(r"^(\d+(?:\.\d+)?)x\s*ppp\s*x\s*hfic$", low)
+    if m_mult_hfic:
+        return f"{m_mult_hfic.group(1)}x Pepper Patch Pollen + HFIC [HB]"
+    m_mult = re.match(r"^(\d+(?:\.\d+)?)x\s*([a-z]{2,5})$", low)
+    if m_mult and m_mult.group(2) in ABBR_SHORT:
+        return f"{m_mult.group(1)}x {ABBR_SHORT[m_mult.group(2)]}"
+
+    # 3) Pinecone колонки "8% Pollen / no AR", "10% Pollen / AR", "11% Pollen / 2 AR"
+    m_pine = re.match(r"^(\d+%\s*pollen)\s*/\s*(no ar|ar|2 ar)$", low)
+    if m_pine:
+        pol_p = m_pine.group(1).title()
+        ar_p = m_pine.group(2)
+        if ar_p == "no ar":
+            ar_s = "no Ability Rate" if is_en else "без Ability Rate"
+        elif ar_p == "2 ar":
+            ar_s = "+2% Ability Rate"
+        else:
+            ar_s = "+1% Ability Rate"
+        return f"{pol_p} ({ar_s})"
+
+    # 4) Festive Wreath строки "1 hah (no ar)", "2 hah (with ar)", "3md (no ar)", "3md (with ar)"
+    m_fw = re.match(r"^(\d+(?:\.\d+)?)\s*(hah|md)\s*\(\s*(no ar|with ar)\s*\)$", low)
+    if m_fw:
+        n_v, ab_v, ar_flag = m_fw.groups()
+        nm = ABBR_SHORT[ab_v]
+        ar_txt = ("no AR" if is_en else "без AR") if ar_flag == "no ar" else "+Ability Rate"
+        unit = "%" if ab_v == "hah" else ""
+        return f"{n_v}{unit} {nm} ({ar_txt})"
+
+    # 5) Warm Scarf "1% Capacity HB", "2+% Capacity HB"
+    m_wcap = re.match(r"^(\d+\+?%)\s*capacity\s*hb$", low)
+    if m_wcap:
+        return f"{m_wcap.group(1)} Capacity [HB]"
+
+    # 6) Строки со значком '%' и/или 'HB': "0wp HB", "1rp HB", "1bp HB", "0% BA HB", "2% IRC", "0-1 FP%", "0 md HB", "2md HB"
+    m_hb = re.match(r"^([<>~]?\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\+?)\s*%?\s*([a-z]{2,5})\s*%?(?:\s+hb)?\.?$", low)
+    if m_hb and m_hb.group(2) in ABBR_SHORT:
+        num, ab = m_hb.group(1).replace("-", "–"), m_hb.group(2)
+        has_hb = low.endswith(" hb") or low.endswith(" hb.")
+        has_pct_src = "%" in low
+        unit = "%" if (has_pct_src or ab not in ("ca", "md", "mbe", "ba", "rba") or (ab == "md" and has_hb)) else ""
+        return f"{num}{unit} {_abbr_name(ab, force_hb=has_hb)}"
     return s
 
 
@@ -1285,6 +1425,11 @@ def extract_unwaxed_matrix(rows, unwaxed_grid, tab_name):
         if lo is not None and not ips:
             prices[(p, sidx)] = (c, lo, hi)
 
+    # Особый случай 0: Smiley Sticker имеет обычную 1-строчную Unwaxed таблицу по звёздам (0..5★),
+    # а правее/ниже лежит waxed-ветка "No HM" (0 mbe / 1 mbe), которую нельзя смешивать с Unwaxed!
+    if low_name == "smiley sticker":
+        return None
+
     # Особый случай 1: Festive Wreath (unwaxed | 3md..8md, rows: no ar / with ar, +1 sign for 5 pot)
     if low_name == "festive wreath":
         for r_idx, r in enumerate(rows):
@@ -1348,9 +1493,22 @@ def extract_unwaxed_matrix(rows, unwaxed_grid, tab_name):
                 pot_headers[r_idx] = pcols
         if pot_headers:
             cur_pcols = []
+            cur_shift = 0
             for r_idx, r in enumerate(unwaxed_grid):
                 if r_idx in pot_headers:
                     cur_pcols = pot_headers[r_idx]
+                    # Авто-детекция сдвига колонок влево (напр. Thumbtack: '0-4 pot','5 pot' в cols 2..3, а цены в cols 1..2)
+                    cur_shift = 0
+                    for nxt in unwaxed_grid[r_idx + 1:r_idx + 5]:
+                        if not nxt or not nxt[0].strip():
+                            continue
+                        d_hits = sum(1 for ci, _ in cur_pcols if ci < len(nxt) and (is_price_cell(nxt[ci]) or "wax it" in nxt[ci].lower()))
+                        s_hits = sum(1 for ci, _ in cur_pcols if 1 <= ci - 1 < len(nxt) and (is_price_cell(nxt[ci - 1]) or "wax it" in nxt[ci - 1].lower()))
+                        if s_hits > d_hits and d_hits < len(cur_pcols):
+                            cur_shift = -1
+                            break
+                        if d_hits > 0:
+                            break
                     continue
                 if not cur_pcols or not r or not r[0].strip():
                     continue
@@ -1358,16 +1516,29 @@ def extract_unwaxed_matrix(rows, unwaxed_grid, tab_name):
                 if r0.lower() in ("value", "value:", "legend") or len(r0) > 24:
                     continue
                 row_has_price = any(
-                    ci < len(r) and (is_price_cell(r[ci]) or ("," in r[ci] and re.match(r"^\d", r[ci].strip())))
+                    0 <= (ci + cur_shift) < len(r)
+                    and (is_price_cell(r[ci + cur_shift]) or "wax it" in r[ci + cur_shift].lower() or ("," in r[ci + cur_shift] and re.match(r"^\d", r[ci + cur_shift].strip())))
                     for ci, _ in cur_pcols
                 )
                 if not row_has_price:
                     continue
                 si = add_stat(r0)
                 for ci, ps in cur_pcols:
-                    if ci < len(r) and r[ci].strip():
+                    vi = ci + cur_shift
+                    if 0 <= vi < len(r) and r[vi].strip():
                         for p in ps:
-                            set_price(p, si, r[ci])
+                            set_price(p, si, r[vi])
+            # Camphor Lipbalm: в текстовой ячейке есть '0-2 Pot: 1' — дополняем матрицу для 0..2★
+            if low_name == "camphor lipbalm" and stats:
+                for rw in rows:
+                    for cell in rw:
+                        m_c02 = re.search(r"0\s*[-–]\s*2\s*pot\s*:\s*([0-9.\-+~]+)", str(cell), re.I)
+                        if m_c02:
+                            for sidx_c, sl_c in enumerate(stats):
+                                if "ppp" not in sl_c.lower():
+                                    for p in (0, 1, 2):
+                                        if (p, sidx_c) not in prices:
+                                            set_price(p, sidx_c, m_c02.group(1))
             if len(stats) >= 2:
                 return {"stats": stats, "prices": prices}
 
@@ -1490,7 +1661,10 @@ def build_waxed_subtables(grid, tab_name):
     low_name = tab_name.lower().strip()
 
     if len(grid) == 1:
-        for c in grid[0]:
+        r0 = [c.strip() for c in grid[0] if c.strip()]
+        if len(r0) >= 2 and (not is_price_cell(r0[0])) and is_price_cell(r0[1]):
+            return [{"title": "Main", "cols": ["Value"], "rows": [(r0[0], [r0[1]])]}]
+        for c in r0:
             if is_price_cell(c):
                 return [{"title": "Main", "cols": ["Value"], "rows": [("Any stats", [c])]}]
         return []
@@ -1606,6 +1780,30 @@ def build_waxed_subtables(grid, tab_name):
             if any(is_price_cell(v) or "pot-dependant" in v.lower() for v in vals):
                 cur_rows.append((r_lbl, vals))
     flush()
+    # Festive Wreath: разворачиваем строки вида "2 hah (Add +3-5 if ar)" в чистые пары "(no ar)" и "(with ar)" с прибавкой
+    if low_name == "festive wreath" and subtables:
+        for sub in subtables:
+            exp_rows = []
+            for r_lbl, vals in sub.get("rows", []):
+                m_add = re.match(r"^(\d+\s*hah)\s*\(\s*add\s*\+?(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?\s*if\s*ar\s*\)$", r_lbl.strip(), re.I)
+                if m_add:
+                    base_lbl = m_add.group(1).strip()
+                    add_lo = float(m_add.group(2))
+                    add_hi = float(m_add.group(3)) if m_add.group(3) else add_lo
+                    exp_rows.append((f"{base_lbl} (no ar)", vals))
+                    ar_vals = []
+                    for v in vals:
+                        _, vlo, vhi, _, ips = parse_price_info(v)
+                        if vlo is not None and not ips:
+                            nlo = vlo + add_lo
+                            nhi = (vhi if vhi is not None else vlo) + add_hi
+                            ar_vals.append(f"{fmt_num(nlo)}-{fmt_num(nhi)}" if abs(nhi - nlo) > 1e-6 else fmt_num(nlo))
+                        else:
+                            ar_vals.append(v)
+                    exp_rows.append((f"{base_lbl} (with ar)", ar_vals))
+                else:
+                    exp_rows.append((r_lbl, vals))
+            sub["rows"] = exp_rows
     return subtables
 
 
@@ -1709,8 +1907,31 @@ def extract_extra_subtables(rows, tab_name):
                             if any(is_price_cell(v) for v in vals):
                                 sub_rows.append((nxt[ci].strip(), vals))
                     if cols and sub_rows:
-                        extras.append({"title": "BGA Values", "cols": cols, "rows": sub_rows})
+                        extras.append({"title": "Blue Gather (BGA Values)", "cols": cols, "rows": sub_rows})
                         return extras
+
+    elif low == "warm scarf":
+        cap_rows = []
+        for r in rows:
+            for cell in r:
+                cs = cell.strip()
+                m_c = re.match(r"^(\d+\+?%)\s*:\s*([0-9.\-+~]+|TBD)$", cs, re.I)
+                if m_c:
+                    cap_rows.append((f"{m_c.group(1)} Capacity HB", [m_c.group(2)]))
+        if cap_rows:
+            extras.append({"title": "Capacity [HB]", "cols": ["Value"], "rows": cap_rows})
+
+    elif low == "reindeer antlers":
+        rare_rows = []
+        joined = " ".join(" ".join(r) for r in rows)
+        m_bl = re.search(r"baby\s*love\s*(?:is|=|:)\s*([0-9.\-+~]+)", joined, re.I)
+        m_bft = re.search(r"bft\s*(?:is|=|:)\s*([~0-9.\-+]+)", joined, re.I)
+        if m_bl:
+            rare_rows.append(("Baby Love", [m_bl.group(1)]))
+        if m_bft:
+            rare_rows.append(("Bond From Treats", [m_bft.group(1)]))
+        if rare_rows:
+            extras.append({"title": "Rare Wax Rolls", "cols": ["Value"], "rows": rare_rows})
 
     return extras
 
@@ -1823,7 +2044,16 @@ def split_beequip_sections(rows, tab_name):
     elif low_tab == "candy ring" and subtables:
         subtables[0]["title"] = "HAH (Honey At Hive)"
     elif low_tab == "sweatband" and subtables:
-        subtables[0]["title"] = "WGA Values"
+        subtables[0]["title"] = "White Gather (WGA Values)"
+        for _st in subtables[1:]:
+            if _st.get("title", "").lower() == "rga values":
+                _st["title"] = "Red Gather (RGA Values)"
+    elif low_tab == "autumn sunhat" and subtables:
+        if subtables[0].get("title", "").lower() == "main":
+            subtables[0]["title"] = "White Field Capacity (WFC)"
+        for _st in subtables[1:]:
+            if _st.get("title", "").lower() == "wp values":
+                _st["title"] = "White Pollen (WP Values)"
     subtables.extend(extract_extra_subtables(rows, tab_name))
 
     all_text = " ".join(" ".join(r) for r in rows).lower()
@@ -3917,10 +4147,14 @@ STAT_MAX_SANE = {
     "bap": 15.0, "hah": 20.0, "hft": 20.0, "hpg": 20.0, "ar": 15.0, "bar": 10.0,
     "scp": 25.0, "scc": 25.0, "crp": 120.0, "crc": 35.0, "crah": 15.0, "cr": 25.0,
     "ca": 120.0, "bp": 25.0, "gbp": 10.0, "gbc": 30.0, "gfc": 30.0, "fp": 15.0,
-    "wfc": 18.0, "bfc": 18.0, "rfc": 18.0, "wp": 25.0, "rp": 25.0, "bgp": 25.0,
+    "wfc": 18.0, "bfc": 18.0, "rfc": 18.0, "wp": 25.0, "rp": 25.0, "blp": 25.0, "bgp": 25.0,
     "wga": 50.0, "rga": 50.0, "bga": 50.0, "md": 20.0, "atl": 15.0, "bms": 15.0,
-    "pms": 15.0, "mrt": 10.0, "rba": 10.0, "ba": 10.0, "irbc": 25.0, "irc": 25.0,
-    "ppp": 1.5, "hfic": 20.0, "mbe": 15.0, "cap": 35.0, "pol": 25.0,
+    "pms": 15.0, "mrt": 10.0, "rba": 10.0, "ba": 10.0, "irbc": 25.0, "irc": 25.0, "ic": 25.0,
+    "ppp": 1.5, "pfp": 1.5, "pfb": 25.0, "pft": 25.0, "hfic": 20.0, "mbe": 15.0,
+    "bft": 25.0, "tc": 10.0, "ll": 20.0, "rfp": 30.0, "gp": 25.0,
+    "rbp": 25.0, "bbp": 25.0, "bzbp": 25.0, "bmp": 25.0, "gpol": 25.0,
+    "en": 60.0, "ms": 30.0, "atk": 30.0, "ga": 80.0,
+    "cap": 35.0, "pol": 25.0,
 }
 
 _PCT_TAIL2 = ("00", "06", "96", "90", "30", "80", "60", "98", "36", "08", "86", "50", "20")
@@ -3934,8 +4168,8 @@ def _sanitize_ocr_stat_val(skey, val, raw_num_s="", has_pct=False):
     if val < 0:
         return None
     mx = STAT_MAX_SANE.get(skey, 100.0)
-    # Особый случай множителя Pepper Patch Pollen (x1.04 / x1.05 / x1.06): OCR иногда читает '11.04' или '104'
-    if skey == "ppp":
+    # Особый случай множителей Pepper Patch Pollen / Pollen From Planters (x1.04 / x1.05 / x1.06): OCR иногда читает '11.04' или '104'
+    if skey in ("ppp", "pfp"):
         if 1.0 <= val <= 1.25:
             return round(val, 2)
         if 10.0 <= val <= 12.5:
@@ -4129,7 +4363,7 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         is_hb = line_has_hb or pending_hb or is_yellow_hb
 
         # Способности
-        if not re.search(r"\d+\s*%", ll) or "ability" in ll or "mel" in ll:
+        if not re.search(r"\d+\s*%", ll) or "ability" in ll or "mel" in ll or "ticket" in ll or "baby" in ll:
             for apat, akey in ABILITY_PATTERNS:
                 if re.search(apat, ll):
                     abilities.add(akey)
@@ -4220,7 +4454,7 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
 
         # Короткая запись из чата / Offering ("4ar", "72 ca", "10MD", "6+rp", "2 bap", "10 hah")
         if not matched_full:
-            for sm in re.finditer(r"\b(\d+(?:\.\d+)?)\s*\+?\s*(bap|hah|hft|hpg|bar|ar|scp|scc|crp|crah|cr|ca|gbp|bp|gbc|gfc|fp|wfc|bfc|rfc|wp|rp|bgp|wga|rga|bga|md|atl|bms|pms|mrt|rba|ba|irbc|irc|ppp|mbe)\b", ll):
+            for sm in re.finditer(r"\b(\d+(?:\.\d+)?)\s*\+?\s*(bap|hah|hft|hpg|bar|ar|scp|scc|crp|crah|cr|ca|gbp|bp|gbc|gfc|fp|wfc|bfc|rfc|wp|rp|blp|bgp|wga|rga|bga|md|atl|bms|pms|mrt|rba|ba|irbc|irc|ic|ppp|pfp|mbe|bft|tc|rfp)\b", ll):
                 sv_raw, sk = float(sm.group(1)), sm.group(2)
                 sv = _sanitize_ocr_stat_val(sk, sv_raw, raw_num_s=sm.group(1), has_pct=True)
                 if sv is None:
@@ -4233,8 +4467,8 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
 
     # Формируем чистые теги статов из итоговых очищенных словарей (без дублей и мусорных 1500%!)
     for sk, sv in hb_stats.items():
-        if sk == "ppp":
-            tags.append(f"HB x{sv:.2f} PPP")
+        if sk in ("ppp", "pfp"):
+            tags.append(f"HB x{sv:.2f} {sk.upper()}")
         else:
             tags.append(f"HB +{fmt_num(sv)}% {sk.upper()}")
     for sk, sv in base_stats.items():
@@ -4363,10 +4597,12 @@ def _score_axis(label, info, item_key=""):
         ("blue_bomb_plus", "blue bomb+"), ("red_bomb_plus", "red bomb+"),
         ("buzz_bomb_plus", "buzz bomb+"), ("blue_boost", "blue boost"),
         ("red_boost", "red boost"), ("ticket_chance", "ticket chance"),
-        ("inferno", "inferno"),
+        ("inferno", "inferno"), ("baby_love", "baby love"),
     ]:
         if word in s:
             score += 22 if akey in abs_s else -18
+    if "bond from treats" in s:
+        return 30 if (hb.get("bft", 0) > 0 or base.get("bft", 0) > 0) else -18
     # Обычные бомбы (без '+') для Bang Snap и Smiley Sticker (Blue Bomb)
     for akey, word in [("blue_bomb", "blue bomb"), ("red_bomb", "red bomb"), ("buzz_bomb", "buzz bomb")]:
         if word in s and (word + "+") not in s:
@@ -4418,7 +4654,9 @@ def _score_axis(label, info, item_key=""):
             continue
         if re.search(rf"(?:^|[\d\s\-<>+]){re.escape(abbr)}(?:$|[\s%.,+])", s):
             matched_stat = True
-            act = gval(abbr, force_hb=force_hb)
+            # На Sweatband '0bp HB' / '1bp HB' означает Blue Pollen ('blp'), а не Bubble Pollen ('bp')!
+            eff_abbr = "blp" if (abbr == "bp" and item_key == "sweatband") else abbr
+            act = gval(eff_abbr, force_hb=force_hb)
             score += (26 if act > 0 else 14) if _match_num_cond(s, act) else -10
             if "(no ar)" in s:
                 ar_v = hb.get("ar", base.get("ar", 0))
@@ -4510,9 +4748,13 @@ def find_best_cell_for_ocr(item, info):
         elif "rga values" in tl:
             sb = 25 if ("rga" in base or "rp" in hb) else -12
         elif "bga values" in tl:
-            sb = 25 if ("bga" in base or "bp" in hb) else -12
+            sb = 25 if ("bga" in base or "blp" in hb) else -12
         elif "wga values" in tl:
             sb = 20 if ("wga" in base or "wp" in hb) else 0
+        elif "rare wax rolls" in tl:
+            sb = 55 if ("baby_love" in abs_s or hb.get("bft", 0) > 0) else -50
+        elif ik == "warmscarf" and "capacity" in tl:
+            sb = 35 if hb.get("cap", 0) > 0 else -20
 
         for ri, (r_lbl, vals) in enumerate(sub["rows"]):
             rs = _score_axis(r_lbl, info, ik)
@@ -4818,7 +5060,7 @@ def check_below_min_tier_for_ocr(item, sub_idx, row_idx, col_idx, bq_info):
                 "skey": skey,
                 "actual": act,
                 "min_req": min_v,
-                "axis_label": expand_stat_readable(lbl),
+                "axis_label": expand_stat_readable(lbl, item_key=ik),
             }
     return None
 
@@ -4877,6 +5119,64 @@ def _wax_roll_rarity_note(item_key, wax_deltas):
     return ""
 
 
+# Ориентировочные оценки Unwaxed (0/5) для биквипов/звёзд, где в базовой таблице стоит пропуск или TBD
+UNWAXED_FALLBACK_ESTIMATES = {
+    "sweatband":          {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.1, 0.25), 5: (0.25, 0.5)},
+    "autumnsunhat":       {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.1, 0.25), 5: (0.25, 0.5)},
+    "bandage":            {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.0, 0.0),  5: (0.1, 0.25)},
+    "peppermintantennas": {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.25, 0.5), 5: (0.5, 1.0)},
+    "roseheadband":       {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.15, 0.33), 5: (0.33, 0.75)},
+    "warmscarf":          {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.0, 0.0),  5: (0.0, 0.0)},
+    "beadlizard":         {5: (8.0, 12.0)},
+    "charmbracelet":      {4: (3.0, 4.5), 5: (6.0, 9.0)},
+    "reindeerantlers":    {4: (5.0, 8.0)},
+    "snowtiara":          {0: (1.0, 1.5), 1: (1.0, 1.5), 2: (1.0, 1.5), 3: (1.0, 1.5)},
+    "kazoo":              {0: (0.25, 0.5), 1: (0.25, 0.5), 2: (0.25, 0.5)},
+    "pinecone":           {0: (0.25, 0.5), 1: (0.25, 0.5), 2: (0.25, 0.5), 3: (0.25, 0.5), 4: (1.0, 3.0)},
+    "lei":                {0: (0.0, 0.0), 1: (0.0, 0.0), 2: (0.0, 0.0), 3: (0.0, 0.0), 4: (0.2, 0.33)},
+}
+
+
+def _summarize_top_wax_rolls(item, max_items=3):
+    """Формирует краткую сводку лучших восковых статов и Hive Bonus биквипа для подсказки в 0/5 Unwaxed."""
+    ik = item.get("key", "")
+    subs = item.get("subtables") or []
+    best_per_sub = []
+    for sub in subs:
+        stitle = sub.get("title", "")
+        cols = sub.get("cols", [])
+        top_c = None
+        for r_lbl, vals in sub.get("rows", []):
+            for ci, cell in enumerate(vals):
+                _, lo, hi, _, is_ps = parse_price_info(cell)
+                if lo is None or is_ps:
+                    continue
+                c_lbl = cols[ci] if ci < len(cols) else ""
+                adj = get_waxed_adjustment(ik, stitle, r_lbl, c_lbl, lo, hi)
+                if adj:
+                    lo, hi = adj["low"], adj["high"]
+                hi = lo if hi is None else hi
+                mid = (lo + hi) / 2.0
+                if mid <= 0.01:
+                    continue
+                if top_c is None or mid > top_c[0]:
+                    parts = []
+                    for raw_p in (c_lbl, r_lbl):
+                        ex = expand_stat_readable(raw_p, item_key=ik)
+                        if ex and ex not in ("Base value", "Базовая цена", "Value", "Цена", "Any stats", "Любые статы", "Base", "Базовый", "Rose Headband"):
+                            parts.append(ex)
+                    desc = " + ".join(dict.fromkeys(parts)) or stitle or "Top roll"
+                    top_c = (mid, desc, _short_range(lo, hi))
+        if top_c:
+            best_per_sub.append(top_c)
+    if not best_per_sub:
+        return ""
+    best_per_sub.sort(key=lambda x: -x[0])
+    chosen = best_per_sub[:max_items]
+    lbl = "Top wax rolls: " if CURRENT_LANG == "en" else "Лучшие восковые роллы: "
+    return lbl + "  •  ".join(f"{d} ({pr}s)" for _, d, pr in chosen)
+
+
 def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count=None,
                      has_req_ability=True, unw_stat_idx=0, wax_slots=None, below_min=None,
                      prewax_unw_idx=None, wax_deltas=None):
@@ -4887,12 +5187,13 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     unw_stat_lbl = ""
     unw_stat_raw = ""
     turp_reason = ""
+    unw_is_est = False
 
     if unw_matrix and unw_matrix.get("stats"):
         if wax_mode == "unwaxed":
             s_idx = max(0, min(unw_stat_idx, len(unw_matrix["stats"]) - 1))
             unw_stat_raw = unw_matrix["stats"][s_idx]
-            unw_stat_lbl = expand_stat_readable(unw_stat_raw)
+            unw_stat_lbl = expand_stat_readable(unw_stat_raw, item_key=item["key"])
             unw_entry = unw_matrix["prices"].get((pot, s_idx))
         else:
             # Для waxed/partial используем реальную исходную (до вощения) базу из (base+wax), если OCR её определил!
@@ -4902,7 +5203,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                 turp_reason = "snowtiara_hi_base"
             elif isinstance(prewax_unw_idx, int) and 0 <= prewax_unw_idx < len(unw_matrix["stats"]):
                 unw_stat_raw = unw_matrix["stats"][prewax_unw_idx]
-                unw_stat_lbl = expand_stat_readable(unw_stat_raw)
+                unw_stat_lbl = expand_stat_readable(unw_stat_raw, item_key=item["key"])
                 unw_entry = unw_matrix["prices"].get((pot, prewax_unw_idx))
                 if unw_entry is None and item["key"] == "pinecone":
                     turp_reason = "base_dep"
@@ -4938,6 +5239,14 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
             else f"Живой рынок" + (f" ({u_note})" if u_note else "") + (f" • было {sheet_unw_str}" if sheet_unw_str else "")
         )
 
+    # Ориентировочная оценка (~), если в таблице нет Unwaxed-цены или стоит TBD (Sweatband, Autumn Sunhat, Bead Lizard 5★ и т.д.)
+    if unw_lo is None and turp_reason not in ("low_base", "base_dep", "snowtiara_hi_base"):
+        est_pair = UNWAXED_FALLBACK_ESTIMATES.get(item["key"], {}).get(pot)
+        if est_pair is not None:
+            unw_lo, unw_hi = float(est_pair[0]), float(est_pair[1])
+            unw_is_est = True
+            unw_entry = (fmt_signs(unw_lo, unw_hi), unw_lo, unw_hi)
+
     if unw_lo is not None:
         turp_lo = max(0.0, round(unw_lo - turp_cost, 2))
         turp_hi = max(0.0, round(unw_hi - turp_cost, 2))
@@ -4945,13 +5254,49 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     # ── Unwaxed (0/5) ──
     if wax_mode == "unwaxed":
         stat_suffix = f" • {unw_stat_lbl}" if unw_stat_lbl else ""
+        top_rolls_hint = _summarize_top_wax_rolls(item)
         if unw_entry and unw_entry[1] is not None:
+            if unw_is_est:
+                if unw_lo == 0.0 and unw_hi == 0.0:
+                    p_str = "~0 signs (wax it)" if CURRENT_LANG == "en" else "~0 signs (под воски)"
+                else:
+                    p_str = f"~{fmt_signs(unw_lo, unw_hi)}"
+                ck = price_color_key(unw_lo, unw_hi)
+                est_sub = (
+                    "Estimated • switch to 5/5 Waxed to check Hive Bonuses"
+                    if CURRENT_LANG == "en"
+                    else "Ориентир • переключите на 5/5 Waxed для просмотра Hive Bonus"
+                )
+                why_s = (
+                    f"{tr('unwaxed_title')} • {pot}★{stat_suffix} (est. — wax it for best value)"
+                    if CURRENT_LANG == "en"
+                    else f"Без воска (0/5) • {pot}★{stat_suffix} (ориентир — лучше вощить)"
+                )
+                extra_s = top_rolls_hint or ("Switch to 5/5 Waxed below to explore all rolled stats & Hive Bonuses." if CURRENT_LANG == "en" else "Переключите на 5/5 Waxed ниже, чтобы посмотреть все восковые статы и Hive Bonus.")
+                return {
+                    "stat_title": (tr("unwaxed_title") + (" • EST." if CURRENT_LANG == "en" else " • ОРИЕНТИР")),
+                    "stat_sub": est_sub,
+                    "stat_price_str": p_str, "stat_lo": unw_lo, "stat_hi": unw_hi, "stat_color_key": ck,
+                    "show_turp": False, "turp_title": "", "turp_price_str": "",
+                    "turp_lo": None, "turp_hi": None, "turp_color_key": "MUTED", "turp_better": False,
+                    "wax_ev": None,
+                    "price_str": p_str, "lo": unw_lo, "hi": unw_hi, "color_key": ck,
+                    "mini_price": p_str, "trade_disp": p_str,
+                    "why": why_s,
+                    "extra": extra_s,
+                    "label": f"Unwaxed {pot}★{stat_suffix}"[:34],
+                }
             p_str = fmt_signs(unw_lo, unw_hi) if unw_live_note else pretty_price(unw_entry[0], unw_lo, unw_hi)
             ck = price_color_key(unw_lo, unw_hi)
             unw_sub = (
                 (f"was {sheet_unw_str}" if CURRENT_LANG == "en" else f"было {sheet_unw_str}")
                 if (unw_live_note and sheet_unw_str and sheet_unw_str != p_str) else ""
             )
+            unw_extra_parts = []
+            if unw_live_note:
+                unw_extra_parts.append(unw_live_note)
+            if top_rolls_hint:
+                unw_extra_parts.append(top_rolls_hint)
             return {
                 "stat_title": (tr("unwaxed_title") + (" • LIVE" if unw_live_note else "")),
                 "stat_sub": unw_sub,
@@ -4962,7 +5307,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                 "price_str": p_str, "lo": unw_lo, "hi": unw_hi, "color_key": ck,
                 "mini_price": p_str, "trade_disp": p_str,
                 "why": f"{tr('unwaxed_title')} • {pot}★{stat_suffix}",
-                "extra": unw_live_note or ("Clean unwaxed beequip ready for waxing." if CURRENT_LANG == "en" else "Чистый предмет под вощение."),
+                "extra": "  •  ".join(unw_extra_parts) if unw_extra_parts else ("Clean unwaxed beequip ready for waxing." if CURRENT_LANG == "en" else "Чистый предмет под вощение."),
                 "label": f"Unwaxed {pot}★{stat_suffix}"[:34],
             }
         return {
@@ -4975,7 +5320,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
             "price_str": tr("tbd"), "lo": None, "hi": None, "color_key": "MUTED",
             "mini_price": "TBD", "trade_disp": "TBD",
             "why": f"{tr('unwaxed_title')} • {pot}★{stat_suffix} — no listed unwaxed price." if CURRENT_LANG == "en" else f"Без воска (0/5) • {pot}★{stat_suffix} — нет отдельной цены.",
-            "extra": "Try another base stat or adjacent star rating below." if CURRENT_LANG == "en" else "Попробуйте выбрать другой базовый стат ниже или соседние звёзды.",
+            "extra": top_rolls_hint or ("Try another base stat or switch to 5/5 Waxed below." if CURRENT_LANG == "en" else "Попробуйте выбрать другой базовый стат или переключить на 5/5 Waxed."),
             "label": f"Unwaxed {pot}★",
         }
 
@@ -5057,7 +5402,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                 c_lbl = sub["cols"][col_idx] if 0 <= col_idx < len(sub["cols"]) else ""
                 r_lbl_cur, c_lbl_cur = r_lbl, c_lbl
                 raw_cell = vals[col_idx] if 0 <= col_idx < len(vals) else "TBD"
-                for part in (expand_stat_readable(c_lbl), expand_stat_readable(r_lbl)):
+                for part in (expand_stat_readable(c_lbl, item_key=item["key"]), expand_stat_readable(r_lbl, item_key=item["key"])):
                     if part and part not in ("Базовая цена", "Base value", "Цена", "Value", "Любые статы", "Any stats", "Базовый", "Rose Headband"):
                         readable_parts.append(part)
                 stat_raw, stat_lo, stat_hi, _, _ = parse_price_info(raw_cell)
@@ -8961,7 +9306,8 @@ class BSSPhoenixCTkApp:
             self.bq_sub_idx = 0
         self._populate_row_col_opts(item)
         um = item.get("unwaxed_matrix")
-        self._unw_vals = [expand_stat_readable(s) for s in um["stats"]] if (um and um.get("stats")) else []
+        ik = item.get("key", "")
+        self._unw_vals = [expand_stat_readable(s, item_key=ik) for s in um["stats"]] if (um and um.get("stats")) else []
         if self._unw_vals:
             self.bq_unw_stat_idx = min(self.bq_unw_stat_idx, len(self._unw_vals) - 1)
             self.opt_rows["unw"][1].configure(values=self._unw_vals)
@@ -8969,11 +9315,12 @@ class BSSPhoenixCTkApp:
 
     def _populate_row_col_opts(self, item):
         subs = item.get("subtables", [])
+        ik = item.get("key", "")
         self._row_vals, self._col_vals = [], []
         if subs:
             sub = subs[min(self.bq_sub_idx, len(subs) - 1)]
-            self._row_vals = [expand_stat_readable(r[0]) for r in sub["rows"]]
-            self._col_vals = [expand_stat_readable(c) for c in sub["cols"]]
+            self._row_vals = [expand_stat_readable(r[0], item_key=ik) for r in sub["rows"]]
+            self._col_vals = [expand_stat_readable(c, item_key=ik) for c in sub["cols"]]
             if len(self._row_vals) > 1:
                 self.bq_row_idx = min(self.bq_row_idx, len(self._row_vals) - 1)
                 self.opt_rows["row"][1].configure(values=self._row_vals)
@@ -10343,221 +10690,4 @@ class BSSPhoenixCTkApp:
     def _on_upd_ready(self, info):
         self.pending_update_info = info
         self.update_dismissed = False
-        ver = info.get("version") or ""
-        self.btn_ver_pill.configure(text=f"⬆ v{ver}", fg_color=self.P["GREEN_BG"], text_color="#4ade80")
-        en = (CURRENT_LANG == "en")
-        self.update_msg_var.set(
-            f"Update available: v{APP_VERSION} → v{ver}" if en
-            else f"Доступно обновление: v{APP_VERSION} → v{ver}"
-        )
-        # Показываем плашку и ЖДЁМ клика пользователя — никакого авто-рестарта!
-        self._show_update_banner()
-
-    def _show_update_banner(self):
-        if self.update_banner.winfo_manager() != "pack":
-            self.update_banner.pack(side="top", fill="x", before=self.status_bar)
-
-    def _pause_upd_open_details(self):
-        self.open_settings_modal("updates")
-
-    def _defer_update(self):
-        self.update_dismissed = True
-        self.update_banner.pack_forget()
-
-    def _start_download_and_install_update(self):
-        """Вызывается ТОЛЬКО когда пользователь сам нажал кнопку «Update»."""
-        if getattr(self, "_update_downloading", False):
-            return
-        info = self.pending_update_info or {}
-        if info.get("update_type") == "exe_manual" or info.get("kind") == "exe_manual":
-            if info.get("release_url"):
-                webbrowser.open(info["release_url"])
-            return
-        self._update_downloading = True
-        ver = info.get("version") or ""
-        en = (CURRENT_LANG == "en")
-        self.update_msg_var.set(f"Downloading v{ver}…" if en else f"Скачиваю v{ver}…")
-        try:
-            self.btn_upd_now.configure(state="disabled", text="…" if en else "…")
-        except Exception:
-            pass
-        if self.settings_win and self.settings_win.winfo_exists():
-            try:
-                self.btn_m_inst.configure(state="disabled", text="Downloading…" if en else "Скачиваю…")
-            except Exception:
-                pass
-
-        cfg = dict(self.update_cfg)
-        bad = list(load_update_meta().get("bad_versions", []))
-
-        def worker():
-            try:
-                res = check_and_stage_update(cfg, APP_VERSION, LAUNCHER_VERSION, CORE_PATH, BACKUP_PATH, STAGING_DIR, bad_versions=bad)
-            except Exception as err:
-                res = {"kind": "error", "source": str(err)}
-            self.ev_queue.put(("upd_apply_done", res))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_upd_apply_done(self, res):
-        self._update_downloading = False
-        en = (CURRENT_LANG == "en")
-        if res and res.get("kind") in ("core", "exe"):
-            self.pending_update_info = res
-            self._restart_now_for_update()
-            return
-        if res and res.get("kind") == "exe_manual" and res.get("release_url"):
-            webbrowser.open(res["release_url"])
-        # Если не удалось — возвращаем кнопку Update в рабочее состояние
-        ver = (self.pending_update_info or {}).get("version", "")
-        self.update_msg_var.set(
-            f"Update available: v{APP_VERSION} → v{ver}" if en
-            else f"Доступно обновление: v{APP_VERSION} → v{ver}"
-        )
-        try:
-            self.btn_upd_now.configure(state="normal", text="Update" if en else "Обновить")
-        except Exception:
-            pass
-        if self.settings_win and self.settings_win.winfo_exists():
-            try:
-                self.btn_m_inst.configure(state="normal", text="Update" if en else "Обновить")
-            except Exception:
-                pass
-        self._set_status("Update download failed — try again" if en else "Не удалось скачать обновление")
-
-    def _restart_now_for_update(self):
-        info = self.pending_update_info or {}
-        if info.get("kind") == "exe_manual":
-            if info.get("release_url"):
-                webbrowser.open(info["release_url"])
-            return
-        try:
-            if info.get("kind") == "exe" and info.get("staged_path"):
-                apply_staged_exe_update_and_restart(info["staged_path"], target_version=info.get("version", ""))
-            else:
-                restart_current_process()
-        except Exception as err:
-            self._set_status(f"Restart manually ({err})")
-            return
-        self._on_close()
-
-    def _set_status(self, extra=""):
-        en = (CURRENT_LANG == "en")
-        parts = [f"{len(self.db.items)} items" if en else f"{len(self.db.items)} предметов"]
-        lv = get_live_override_count()
-        if lv:
-            parts.append(f"Live: {lv}")
-        hk = self.settings["snip_hotkey"]["label"]
-        parts.append(f"Hotkey: {hk}" if en else f"Клавиша: {hk}")
-        if extra:
-            parts.append(extra)
-        self.status_var.set("  •  ".join(parts))
-
-    def _poll_events(self):
-        had_ev = False
-        try:
-            while True:
-                try:
-                    kind, payload = self.ev_queue.get_nowait()
-                except queue.Empty:
-                    break
-                had_ev = True
-                try:
-                    if kind == "status":
-                        self.status_var.set(payload)
-                        if self.is_mini and payload:
-                            self._set_mini_info(sub=payload)
-                    elif kind == "hotkey":
-                        if payload == "SNIP":
-                            self.start_snip_scan()
-                        else:
-                            self.trigger_scan("Hotkey")
-                    elif kind == "icon_img_ready":
-                        ikey, pil_im = payload
-                        cimg = self.ctk.CTkImage(light_image=pil_im, dark_image=pil_im, size=(46, 46))
-                        if len(self._img_cache_order) >= 25:
-                            old_k = self._img_cache_order.popleft()
-                            self._img_cache.pop(old_k, None)
-                        self._img_cache[ikey] = cimg
-                        self._img_cache_order.append(ikey)
-                        if self.current_item and self.current_item["key"] == ikey:
-                            self._apply_hero_img(cimg)
-                    elif kind == "db_loaded":
-                        data, auto = payload
-                        self.db.load_from_dict(data)
-                        self._render_quick_items()
-                        self._market_dirty = True
-                        if self.active_tab == "market":
-                            self._render_market_watch()
-                        if self.current_item and self.current_item["key"] in self.db.items:
-                            self.show_item(
-                                self.db.items[self.current_item["key"]],
-                                source=self.current_source or "Updated",
-                                log_meta=self.current_log_meta,
-                                bq_info=self.last_ocr_bq_info,
-                                add_recent=False, preserve_state=True,
-                                candidates=self.inferred_candidates,
-                            )
-                        self._set_status("Values updated!" if not auto else "Values auto-updated")
-                    elif kind == "live_synced":
-                        ok, changed, is_manual = payload
-                        if ok and changed:
-                            self._market_dirty = True
-                            if self.active_tab == "market":
-                                self._render_market_watch()
-                            if self.current_item:
-                                self.show_item(
-                                    self.current_item,
-                                    source=self.current_source or "Live",
-                                    log_meta=self.current_log_meta,
-                                    bq_info=self.last_ocr_bq_info,
-                                    add_recent=False, preserve_state=True,
-                                    candidates=self.inferred_candidates,
-                                )
-                        if is_manual:
-                            self._set_status("Live market synced!" if ok else "Live sync failed")
-                        else:
-                            self._set_status()
-                    elif kind == "refresh_done":
-                        self._set_status()
-                    elif kind == "upd_ready":
-                        self._on_upd_ready(payload)
-                    elif kind == "upd_manual":
-                        self._refresh_upd_modal(payload)
-                    elif kind == "upd_apply_done":
-                        self._on_upd_apply_done(payload)
-                    elif kind == "ocr_match":
-                        it, src, bq, co, cands = payload
-                        self.switch_tab("inspector")
-                        self.show_item(it, source=src, bq_info=bq, card_open=co, candidates=cands)
-                        self._set_status(f"{src}: {it['name']}")
-                    elif kind == "log_sticker":
-                        self.classic_history.insert(0, payload)
-                        self.classic_history = self.classic_history[:250]
-                        self._render_log_table()
-                        it = self.db.find_exact_or_fuzzy(payload["sticker_name"], min_score=0.68)
-                        if it:
-                            self.show_item(it, source="Roblox Log", log_meta=payload)
-                except Exception as e:
-                    try:
-                        self._set_status(f"Error: {e}")
-                    except Exception:
-                        pass
-        finally:
-            if self._running:
-                self.root.after(100 if (had_ev or self.ocr_busy) else 300, self._poll_events)
-
-
-class BSSValueInspectorApp(BSSPhoenixCTkApp):
-    """Compatibility alias for v4.x launchers checking class BSSValueInspectorApp."""
-
-
-def run_best_ui():
-    import customtkinter as ctk
-    root = ctk.CTk()
-    BSSPhoenixCTkApp(root)
-    root.mainloop()
-
-
-if __name__ == "__main__":
-    run_best_ui()
+... [truncated for diff preview]
