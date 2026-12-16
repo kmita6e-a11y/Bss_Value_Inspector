@@ -1,25 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.13",
+  "app_version": "1.14",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-16T11:21:22Z",
+  "released_at": "2026-12-16T11:53:40Z",
   "changelog": [
-    "Fixed OCR percent-sign corruption across all 41 beequips (no longer turns +15% BP or +10% MD into +1500% / +1006% or overwrites clean stats)",
-    "Added universal below-table stat detection so rolls below a beequip's minimum listed tier (such as 10%-13% BP on Camphor Lip Balm) show 'Below table' instead of snapping up to a higher price tier",
-    "Fixed unwaxed potential pricing monotonicity (e.g., 3-star Camphor Lip Balm no longer borrows the rare 1.05x PPP value)",
-    "Added fallback star and wax tray detection when 'Potential:' or 'Waxes Used:' text is slightly blurred"
+    "Fixed Pinecone Hive Bonus Pollen matching (10%/11% Pollen no longer falls back to 8%), added pre-wax base stat detection from (base+wax) for accurate Turpentine valuation on Pinecone and multi-base beequips, added Pinecone wax-roll rarity / average Turpentine notes (+3% to +5% Capacity), improved 3-line wrapped stat OCR, and restored full Pinecone rolled pricing."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "6ed7c5049fa71e6d269f48f6d492193f641705e7f25b0f27df98a6d7abc61c8e",
-    "size": 488099,
+    "sha256": "5d69cc747648dafc8aa11c8d4e0d003266cddbe5c3dcd31cbb1ad7526d4d6ea3",
+    "size": 497491,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "5c68d38d2610c69d5c1c352b8d04800d957efa0c02b6d0a873174606930e584c",
-    "size": 21504030,
+    "sha256": "c0ebbb3025abd139e6809a7c59515dd8ebf5eba17553636705dac4dfeca9f9a0",
+    "size": 21503364,
     "url": ""
   }
 }

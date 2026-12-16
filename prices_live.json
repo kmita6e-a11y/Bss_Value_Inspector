@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "updated_at": "2026-12-15T15:40:00Z",
+  "updated_at": "2026-12-16T11:45:00Z",
   "turp_cost": 1.5,
   "wax_ev_config": {
     "caustic_survive_chance": 0.25,
@@ -517,15 +517,6 @@
         "scale": 0.65,
         "trend": "down",
         "note": "Rolled market drop"
-      }
-    ],
-    "pinecone": [
-      {
-        "sub": "pinecone",
-        "min_price": 25.0,
-        "scale": 0.88,
-        "trend": "down",
-        "note": "Market update"
       }
     ],
     "toyhorn": [

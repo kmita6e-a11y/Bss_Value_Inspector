@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.13"
+APP_VERSION = "1.14"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -1402,7 +1402,63 @@ def find_best_unwaxed_stat_for_ocr(item, info):
         sc = _score_axis(slbl, info, ik)
         if sc > best_sc:
             best_sc, best_i = sc, idx
+    # Для Pinecone матрица отсортирована от лучшего (15% Cap = 100-105s) к худшему (13% Cap):
+    # если ни одна база не совпала (напр. 12% Cap), не возвращаем col 0 (15% god-roll)!
+    if ik == "pinecone" and best_sc < 0:
+        return len(um["stats"]) - 1
     return best_i
+
+
+def find_prewax_unwaxed_stat_for_ocr(item, info):
+    """Определяет исходную (до вощения) базу предмета из (base+wax) для точного расчёта Turpentine.
+    Возвращает:
+      - int: точный индекс в unwaxed_matrix;
+      - 'below': OCR подтвердил, что исходная база ниже таблицы (Turp невыгоден);
+      - None: исходная база неизвестна (напр. нет скобок (A+B) на скрине).
+    """
+    um = item.get("unwaxed_matrix")
+    if not um or not um.get("stats") or not info:
+        return None
+    ik = item["key"]
+    pw_hb = info.get("prewax_hb") or {}
+    pw_base = info.get("prewax_base") or {}
+    exact_keys = info.get("exact_prewax_keys") or set()
+    has_parens = bool(info.get("has_parens_breakdown"))
+    waxes = info.get("waxes")
+
+    if ik == "pinecone":
+        cap_v = pw_hb.get("cap", pw_base.get("cap"))
+        # На Pinecone макс. базовая Capacity = 15%. Если текущая Cap > 15% и скобок (A+B) для Cap не было,
+        # мы НЕ можем угадать исходную базу (15+3 vs 14+4 vs 13+5) — возвращаем None!
+        if cap_v is None:
+            return None
+        if cap_v > 15.05:
+            return None
+        if waxes and waxes > 0 and ("cap" not in exact_keys) and not has_parens:
+            return None
+        if cap_v < 12.95:
+            return "below"
+        pw_info = {"hb_stats": pw_hb, "base_stats": pw_base, "abilities": info.get("abilities") or set()}
+        best_sc, best_i = -999, 0
+        for idx, slbl in enumerate(um["stats"]):
+            sc = _score_axis(slbl, pw_info, ik)
+            if sc > best_sc:
+                best_sc, best_i = sc, idx
+        if best_sc < 10:
+            return "below"
+        return best_i
+
+    if not has_parens:
+        return None
+    pw_info = {"hb_stats": pw_hb, "base_stats": pw_base, "abilities": info.get("abilities") or set()}
+    best_sc, best_i = -999, 0
+    for idx, slbl in enumerate(um["stats"]):
+        sc = _score_axis(slbl, pw_info, ik)
+        if sc > best_sc:
+            best_sc, best_i = sc, idx
+    if best_sc >= 15:
+        return best_i
+    return None
 
 
 def build_waxed_subtables(grid, tab_name):
@@ -3965,6 +4021,9 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
 
     hb_stats, base_stats, abilities, tags = {}, {}, set(), []
     hb_conf, base_conf = {}, {}
+    prewax_hb, prewax_base, wax_deltas = {}, {}, {}
+    exact_prewax_keys = set()
+    has_parens_breakdown = False
     if waxes is not None:
         if waxes == 0:
             tags.append("0/5 unwaxed")
@@ -4001,11 +4060,15 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         raw_cur = ocr_lines[i].strip()
         cur_yellow = raw_cur.startswith("__HB__")
         cur = raw_cur[6:].strip() if cur_yellow else raw_cur
-        if i + 1 < len(ocr_lines):
-            raw_nxt = ocr_lines[i + 1].strip()
+        i += 1
+        # Поглощаем до 2 перенесённых строк (напр. "[Hive Bonus] +18% Pine Tree Forest" + "Capacity" + "(14+4)")
+        for _ in range(2):
+            if i >= len(ocr_lines):
+                break
+            raw_nxt = ocr_lines[i].strip()
             nxt_yellow = raw_nxt.startswith("__HB__")
             nxt = raw_nxt[6:].strip() if nxt_yellow else raw_nxt
-            is_parens_nxt = bool(nxt and re.match(r"^\(\s*\d+(?:\.\d+)?\s*[+•.\-]\s*\d+(?:\.\d+)?\s*\)$", nxt))
+            is_parens_nxt = bool(nxt and re.match(r"^\(\s*\d+(?:\.\d+)?\s*[+•.\-]\s*\d+(?:\.\d+)?\s*[\)\]]$", nxt))
             nxt_words = re.sub(r"\([^)]*\)", "", nxt).split() if nxt else []
             is_wrap_tail = bool(
                 nxt
@@ -4016,11 +4079,12 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                 and re.search(r"(duration|pollen|power|chance|rate|capacity|amount|energy|lifespan|conversion|attack|mark|link|band)", nxt, re.I)
             )
             if is_parens_nxt or is_wrap_tail:
-                merged_lines.append((cur + " " + nxt, cur_yellow or nxt_yellow))
-                i += 2
-                continue
+                cur = cur + " " + nxt
+                cur_yellow = cur_yellow or nxt_yellow
+                i += 1
+            else:
+                break
         merged_lines.append((cur, cur_yellow))
-        i += 1
 
     def _put_stat(target_dict, conf_dict, skey, val, conf):
         if val is None:
@@ -4059,16 +4123,20 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         has_pct = bool(num_m and num_m.group(2))
         raw_val = float(raw_num_s.replace(",", ".")) if raw_num_s else None
 
-        # Скобочная сумма строго внутри скобок (8+2) / (0•3) / (0-5) / (13+2) / (61+16) — не путаем с "12+06" ("12+%")!
+        # Скобочная сумма строго внутри скобок (8+2) / (0•3) / (0-5) / (14+4) / (61+16) — не путаем с "12+06" ("12+%")!
         parens_sum = None
-        pm_sum = re.search(r"\(\s*(\d+(?:\.\d+)?)\s*[+•.\-]\s*(\d+(?:\.\d+)?)\s*\)", ll)
+        parens_ab = None
+        pm_sum = re.search(r"\(\s*(\d+(?:\.\d+)?)\s*([+•.\-])\s*(\d+(?:\.\d+)?)\s*[\)\]]", ll)
         if pm_sum:
             try:
-                a_v, b_v = float(pm_sum.group(1)), float(pm_sum.group(2))
+                a_v, sep_ch, b_v = float(pm_sum.group(1)), pm_sum.group(2), float(pm_sum.group(3))
                 if 0.0 <= a_v <= 100.0 and 0.0 <= b_v <= 50.0:
                     parens_sum = round(a_v + b_v, 2)
+                    parens_ab = (a_v, sep_ch, b_v)
+                    has_parens_breakdown = True
             except Exception:
                 parens_sum = None
+                parens_ab = None
 
         matched_full = False
         for spat, skey in STAT_PATTERNS:
@@ -4094,6 +4162,7 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                     conf = 2 if (san_val is not None and has_pct) else (1 if san_val is not None else 0)
                 # Mark Duration >= 3% (напр. 10% MD) — всегда базовый стат, а не MD Hive Bonus (0–2%)
                 treat_as_hb = is_hb and not (skey == "md" and val is not None and val >= 3.0 and not line_has_hb)
+                dst_is_hb = treat_as_hb or (val is not None and skey in base_stats and skey not in hb_stats and (skey != "md" or val < 3.0))
                 if treat_as_hb:
                     _put_stat(hb_stats, hb_conf, skey, val, conf)
                 elif val is not None and skey in base_stats and skey not in hb_stats and (skey != "md" or val < 3.0):
@@ -4102,6 +4171,24 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                     _put_stat(hb_stats, hb_conf, skey, val, conf)
                 elif val is not None:
                     _put_stat(base_stats, base_conf, skey, val, conf)
+                # Извлекаем исходную базу (до вощения) и прирост воска из скобок (base+wax)
+                if val is not None:
+                    pw_dst = prewax_hb if dst_is_hb else prewax_base
+                    if parens_ab is not None:
+                        a_v, sep_ch, b_v = parens_ab
+                        if abs((a_v + b_v) - val) <= 0.15:
+                            pw_dst[skey] = a_v
+                            wax_deltas[skey] = b_v
+                            exact_prewax_keys.add(skey)
+                        elif sep_ch == "-" and abs((a_v - b_v) - val) <= 0.15:
+                            pw_dst[skey] = a_v
+                            wax_deltas[skey] = -b_v
+                            exact_prewax_keys.add(skey)
+                        elif abs((a_v + b_v) - val) <= 0.65:
+                            # Округлённые десятичные в Roblox вроде '+6.7% BFC (5+2)': фиксируем дельту, базу не завышаем
+                            wax_deltas[skey] = b_v
+                    elif conf >= 2 and skey not in exact_prewax_keys and skey not in pw_dst:
+                        pw_dst[skey] = val
                 pending_hb = False
                 break
         if not matched_full and line_has_hb:
@@ -4154,6 +4241,9 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
     return {
         "waxes": waxes, "wax_types": wax_types, "pot": pot,
         "hb_stats": hb_stats, "base_stats": base_stats,
+        "prewax_hb": prewax_hb, "prewax_base": prewax_base,
+        "wax_deltas": wax_deltas, "exact_prewax_keys": exact_prewax_keys,
+        "has_parens_breakdown": has_parens_breakdown,
         "abilities": abilities, "tags": uniq[:6],
     }
 
@@ -4259,8 +4349,8 @@ def _score_axis(label, info, item_key=""):
 
     if "pollen" in s and "/" in s:
         p_part, ar_part = s.split("/", 1)
-        if _match_num_cond(p_part, base.get("pol", 0)):
-            score += 20
+        pol_val = hb.get("pol", base.get("pol", 0))
+        score += 20 if _match_num_cond(p_part, pol_val) else -12
         ar_val = hb.get("ar", base.get("ar", 0))
         if "no ar" in ar_part:
             score += 15 if ar_val == 0 else -10
@@ -4268,6 +4358,27 @@ def _score_axis(label, info, item_key=""):
             score += 15 if ar_val >= 2 else -10
         elif "ar" in ar_part:
             score += 15 if 0.5 <= ar_val < 2 else -10
+        return score
+
+    if "cap" in s and "pol" in s and "/" in s:
+        parts = [p.strip() for p in s.split("/")]
+        cap_val = hb.get("cap", base.get("cap", 0))
+        pol_val = hb.get("pol", base.get("pol", 0))
+        ar_val = hb.get("ar", base.get("ar", 0))
+        if len(parts) >= 2:
+            score += 25 if _match_num_cond(parts[0], cap_val) else -45
+            score += 20 if _match_num_cond(parts[1], pol_val) else -15
+        if len(parts) >= 3:
+            if "no ar" in parts[2]:
+                score += 15 if ar_val == 0 else -12
+            elif "ar" in parts[2]:
+                score += 15 if ar_val >= 0.5 else -12
+        return score
+
+    if "bp" in s and "bap" in s and "+" in s:
+        p1, p2 = s.split("+", 1)
+        score += 22 if _match_num_cond(p1, gval("bp")) else -14
+        score += 22 if _match_num_cond(p2, gval("bap")) else -14
         return score
 
     force_hb = bool(re.search(r"\bhb\b", s))
@@ -4279,6 +4390,12 @@ def _score_axis(label, info, item_key=""):
             matched_stat = True
             act = gval(abbr, force_hb=force_hb)
             score += (26 if act > 0 else 14) if _match_num_cond(s, act) else -10
+            if "(no ar)" in s:
+                ar_v = hb.get("ar", base.get("ar", 0))
+                score += 12 if ar_v == 0 else -12
+            elif "(with ar)" in s:
+                ar_v = hb.get("ar", base.get("ar", 0))
+                score += 12 if ar_v >= 0.5 else -12
             break
 
     if not matched_stat:
@@ -4677,13 +4794,15 @@ def check_below_min_tier_for_ocr(item, sub_idx, row_idx, col_idx, bq_info):
 
 
 def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count=None,
-                     has_req_ability=True, unw_stat_idx=0, wax_slots=None, below_min=None):
+                     has_req_ability=True, unw_stat_idx=0, wax_slots=None, below_min=None,
+                     prewax_unw_idx=None, wax_deltas=None):
     turp_cost = get_turp_cost()
     unw_map = item.get("unwaxed_by_pot", {})
     unw_matrix = item.get("unwaxed_matrix")
     unw_entry = None
     unw_stat_lbl = ""
     unw_stat_raw = ""
+    turp_reason = ""
 
     if unw_matrix and unw_matrix.get("stats"):
         if wax_mode == "unwaxed":
@@ -4692,13 +4811,25 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
             unw_stat_lbl = expand_stat_readable(unw_stat_raw)
             unw_entry = unw_matrix["prices"].get((pot, s_idx))
         else:
-            # В режиме waxed/partial берём ТОЛЬКО базовый столбец (stat_idx=0) для данного pot;
-            # если для этого pot нет базовой цены (напр. Camphor 3★ имеет только 1.05x PPP в col 4),
-            # падаем в unwaxed_by_pot[pot], чтобы 3★ никогда не был дороже 4★!
-            base_e = unw_matrix["prices"].get((pot, 0))
-            if base_e and base_e[1] is not None:
-                unw_entry = base_e
-    if unw_entry is None:
+            # Для waxed/partial используем реальную исходную (до вощения) базу из (base+wax), если OCR её определил!
+            if prewax_unw_idx == "below":
+                turp_reason = "low_base"
+            elif isinstance(prewax_unw_idx, int) and 0 <= prewax_unw_idx < len(unw_matrix["stats"]):
+                unw_stat_raw = unw_matrix["stats"][prewax_unw_idx]
+                unw_stat_lbl = expand_stat_readable(unw_stat_raw)
+                unw_entry = unw_matrix["prices"].get((pot, prewax_unw_idx))
+                if unw_entry is None and item["key"] == "pinecone":
+                    turp_reason = "base_dep"
+            elif item["key"] == "pinecone":
+                # У Pinecone col 0 — сверхредкий год-ролл 15% Cap / 10% Pol / AR (100–105s).
+                # Если исходная база неизвестна (нет скобок (A+B) или ручной ввод), НИКОГДА не подставляем 100–105s!
+                turp_reason = "base_dep"
+            else:
+                # У остальных матриц (Snow Tiara, Camphor, Kazoo, Candy Ring...) col 0 — минимальная/обычная база.
+                base_e = unw_matrix["prices"].get((pot, 0))
+                if base_e and base_e[1] is not None:
+                    unw_entry = base_e
+    if unw_entry is None and turp_reason not in ("low_base", "base_dep"):
         unw_entry = unw_map.get(pot)
 
     unw_lo = unw_hi = turp_lo = turp_hi = None
@@ -4769,9 +4900,22 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         wax_txt = f"{waxes_count}/5 восков" if (wax_mode == "partial" and waxes_count) else ("1–4 воска" if wax_mode == "partial" else "5/5 восков")
     req_rule = REQUIRED_ABILITY_RULES.get(item["key"])
 
+    turp_sub = f"Turp: {fmt_num(turp_cost)}s"
     if unw_lo is not None:
-        turp_formula = f"Unwaxed {pot}★ ({fmt_signs(unw_lo, unw_hi)}) − {fmt_num(turp_cost)} Turp"
+        if unw_stat_lbl:
+            turp_formula = f"Unwaxed {pot}★ ({unw_stat_lbl}: {fmt_signs(unw_lo, unw_hi)}) − {fmt_num(turp_cost)} Turp"
+            turp_sub = f"{unw_stat_lbl} • Turp: {fmt_num(turp_cost)}s"
+        else:
+            turp_formula = f"Unwaxed {pot}★ ({fmt_signs(unw_lo, unw_hi)}) − {fmt_num(turp_cost)} Turp"
         turp_price_str = fmt_signs(turp_lo, turp_hi) if turp_hi > 0 else tr("turp_unprof")
+    elif turp_reason == "low_base":
+        turp_formula = ""
+        turp_price_str = tr("turp_unprof")
+        turp_sub = "Base <13% Cap" if CURRENT_LANG == "en" else "База <13% Cap"
+    elif turp_reason == "base_dep":
+        turp_formula = ""
+        turp_price_str = "Depends on base" if CURRENT_LANG == "en" else "Зависит от базы"
+        turp_sub = "Check 0/5 Unwaxed" if CURRENT_LANG == "en" else "Проверьте базу в 0/5"
     else:
         turp_formula = ""
         turp_price_str = "—"
@@ -4881,6 +5025,23 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
             f"Open wax slots: {rem} (overpay upside ↑)" if CURRENT_LANG == "en"
             else f"Осталось восков: {rem} (аукцион ↑)"
         )
+    if item["key"] == "pinecone" and wax_deltas:
+        cap_d = float(wax_deltas.get("cap") or 0.0)
+        if cap_d >= 5.0:
+            extra_parts.append(
+                f"Wax roll: +{fmt_num(cap_d)}% Cap (80+ Turps avg • ultra rare)" if CURRENT_LANG == "en"
+                else f"Ролл восков: +{fmt_num(cap_d)}% Cap (80+ Turp в среднем • ультра-редкий)"
+            )
+        elif cap_d >= 4.0:
+            extra_parts.append(
+                f"Wax roll: +{fmt_num(cap_d)}% Cap (~25–45 Turps avg • rare)" if CURRENT_LANG == "en"
+                else f"Ролл восков: +{fmt_num(cap_d)}% Cap (~25–45 Turp в среднем • редкий)"
+            )
+        elif cap_d >= 3.0:
+            extra_parts.append(
+                f"Wax roll: +{fmt_num(cap_d)}% Cap (~8–15 Turps avg)" if CURRENT_LANG == "en"
+                else f"Ролл восков: +{fmt_num(cap_d)}% Cap (~8–15 Turp в среднем)"
+            )
     if missing_req:
         extra_parts.append(
             f"Enable the checkbox below if it has {req_rule[2]}." if CURRENT_LANG == "en"
@@ -4921,7 +5082,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         "stat_title": (tr("stats_title") + (" • LIVE" if waxed_live else "")),
         "stat_sub": waxed_live_sub,
         "stat_price_str": stat_price_str, "stat_lo": stat_lo, "stat_hi": stat_hi, "stat_color_key": stat_color_key,
-        "show_turp": True, "turp_title": turp_title, "turp_price_str": turp_price_str,
+        "show_turp": True, "turp_title": turp_title, "turp_price_str": turp_price_str, "turp_sub": turp_sub,
         "turp_lo": turp_lo, "turp_hi": turp_hi, "turp_color_key": turp_color_key, "turp_better": turp_better,
         "wax_ev": wax_ev,
         "price_str": recent_price, "lo": best_lo, "hi": best_hi, "color_key": best_color,
@@ -7225,6 +7386,8 @@ class BSSPhoenixCTkApp:
         self.bq_row_idx = 0
         self.bq_col_idx = 0
         self.bq_unw_stat_idx = 0
+        self.bq_prewax_unw_idx = None
+        self.bq_wax_deltas = {}
         self.bq_req_ab = False
         self.bq_below_min = None
 
@@ -8546,12 +8709,16 @@ class BSSPhoenixCTkApp:
                     self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx = si, ri, ci
                     self.bq_below_min = check_below_min_tier_for_ocr(item, si, ri, ci, bq_info)
                     self.bq_unw_stat_idx = find_best_unwaxed_stat_for_ocr(item, bq_info)
+                    self.bq_prewax_unw_idx = find_prewax_unwaxed_stat_for_ocr(item, bq_info)
+                    self.bq_wax_deltas = dict(bq_info.get("wax_deltas") or {})
                     self.bq_req_ab = check_required_ability(req_rule[0], bq_info["abilities"]) if req_rule else True
                 else:
                     self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
                     self._sync_wax_mode()
                     self.bq_pot = 3
                     self.bq_sub_idx = self.bq_row_idx = self.bq_col_idx = self.bq_unw_stat_idx = 0
+                    self.bq_prewax_unw_idx = None
+                    self.bq_wax_deltas = {}
                     self.bq_below_min = None
                     self.bq_req_ab = False if req_rule else True
                 self.req_ab_var.set(self.bq_req_ab)
@@ -8571,6 +8738,7 @@ class BSSPhoenixCTkApp:
                     "pot": self.bq_pot, "wax_slots": list(self.bq_wax_slots),
                     "sub": self.bq_sub_idx, "row": self.bq_row_idx, "col": self.bq_col_idx,
                     "unw_stat": self.bq_unw_stat_idx, "req_ab": self.req_ab_var.get(),
+                    "prewax_unw": self.bq_prewax_unw_idx, "wax_deltas": dict(self.bq_wax_deltas),
                 }
                 self._push_recent(item, self.current_eval["price_str"], self.current_eval["label"], st)
         else:
@@ -8747,6 +8915,7 @@ class BSSPhoenixCTkApp:
             self.bq_sub_idx = self._sub_vals.index(val)
             self.bq_row_idx = self.bq_col_idx = 0
             self.bq_below_min = None
+            self.bq_wax_deltas = {}
             self._populate_row_col_opts(self.current_item)
             self._recalc_beequip()
 
@@ -8754,12 +8923,14 @@ class BSSPhoenixCTkApp:
         if val in self._row_vals:
             self.bq_row_idx = self._row_vals.index(val)
             self.bq_below_min = None
+            self.bq_wax_deltas = {}
             self._recalc_beequip()
 
     def _on_col_opt(self, val):
         if val in self._col_vals:
             self.bq_col_idx = self._col_vals.index(val)
             self.bq_below_min = None
+            self.bq_wax_deltas = {}
             self._recalc_beequip()
 
     def _on_unw_opt(self, val):
@@ -8826,6 +8997,7 @@ class BSSPhoenixCTkApp:
             waxes_count=self.bq_waxes_num, has_req_ability=self.req_ab_var.get(),
             unw_stat_idx=self.bq_unw_stat_idx, wax_slots=self.bq_wax_slots,
             below_min=self.bq_below_min,
+            prewax_unw_idx=self.bq_prewax_unw_idx, wax_deltas=self.bq_wax_deltas,
         )
         self.current_eval = ev
         col_map = {"GOLD": P["GOLD"], "GREEN": P["GREEN"], "PURPLE": P["PURPLE"], "RED": P["RED"], "TEXT": P["TEXT"], "MUTED": P["MUTED"]}
@@ -8850,7 +9022,7 @@ class BSSPhoenixCTkApp:
             self.t2_lbl.configure(text_color=P["GREEN"] if ev["turp_better"] else P["MUTED"])
             self.t2_val_var.set(ev["turp_price_str"])
             self.t2_val_lbl.configure(text_color=col_map.get(ev["turp_color_key"], P["MUTED"]))
-            self.t2_sub_var.set(f"Turp: {fmt_num(get_turp_cost())}s")
+            self.t2_sub_var.set(ev.get("turp_sub") or f"Turp: {fmt_num(get_turp_cost())}s")
         else:
             self.tile2.grid_forget()
 
@@ -8967,6 +9139,8 @@ class BSSPhoenixCTkApp:
             self._sync_wax_mode()
             self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx = st.get("sub", 0), st.get("row", 0), st.get("col", 0)
             self.bq_unw_stat_idx = st.get("unw_stat", 0)
+            self.bq_prewax_unw_idx = st.get("prewax_unw", None)
+            self.bq_wax_deltas = dict(st.get("wax_deltas") or {})
             self.bq_below_min = None
             self.req_ab_var.set(bool(st.get("req_ab", False)))
             self.show_item(rec["item"], source="Recent", add_recent=False, preserve_state=True)
