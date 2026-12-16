@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.21"
+APP_VERSION = "1.22"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -4550,7 +4550,7 @@ STAT_MAX_SANE = {
     "bft": 25.0, "tc": 10.0, "ll": 20.0, "rfp": 30.0, "gp": 25.0,
     "rbp": 25.0, "bbp": 25.0, "bzbp": 25.0, "bmp": 25.0, "gpol": 25.0,
     "en": 60.0, "ms": 30.0, "atk": 30.0, "ga": 80.0,
-    "cap": 35.0, "pol": 25.0,
+    "cap": 35.0, "cap_flat": 250000.0, "pol": 25.0,
 }
 
 _PCT_TAIL2 = ("00", "06", "04", "96", "90", "30", "80", "60", "98", "36", "08", "86", "50", "20", "40")
@@ -4760,6 +4760,8 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             conf_dict[skey] = conf
 
     pending_hb = False
+    flat_hb_keys = set()
+    flat_base_keys = set()
     for line, is_yellow_hb in merged_lines:
         ll = line.lower().strip()
         if not ll:
@@ -4776,16 +4778,20 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                     if lbl not in tags:
                         tags.append(lbl)
 
-        # Полные названия статов (как в Roblox и на карточках BSSTRADES / Discord, включая 6+% и 5+% и 4,9% и x1.01)
+        # Полные названия статов (как в Roblox и на карточках BSSTRADES, включая +14,000 Capacity, 6+%, 4,9%, x1.01)
         no_p = re.sub(r"[\(\{\[]\s*\d+(?:\.\d+)?\s*[+•.\-]\s*\d+(?:\.\d+)?\s*[\)\}\]]", "", ll)
         no_p = re.sub(r"\([^)]*\)", "", no_p)
         # Типичные OCR-замены цифр в начале чисел: "IO" -> "10", "i6%" -> "16%", "l5%" -> "15%"
         no_p = re.sub(r"^\s*[il1][o0](?=\s*[\.+%,'`\u2022]|\s+[a-z])", "10", no_p)
         no_p = re.sub(r"(?:^|(?<=[\s+\-\]]))[il|](\d)(?=\s*(?:%|x|[.,]\d|\s+[a-z]))", r"1\1", no_p)
-        num_m = re.search(r"(?:^|[\s\[:'\"•*.,])(x)?\s*([+-]?\d+(?:[.,]\d+)?)\s*\+?\s*(%|x)?", no_p)
+        num_m = re.search(r"(?:^|[\s\[:'\"•*.,])(x)?\s*([+-]?\d{1,3}(?:,\d{3})+|[+-]?\d+(?:[.,]\d+)?)\s*\+?\s*(%|x)?", no_p)
         raw_num_s = num_m.group(2) if num_m else ""
         has_pct = bool(num_m and (num_m.group(1) or num_m.group(3)))
-        raw_val = float(raw_num_s.replace(",", ".")) if raw_num_s else None
+        is_thousands_flat = bool(re.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+", raw_num_s)) and not has_pct
+        if is_thousands_flat:
+            raw_val = float(raw_num_s.replace(",", ""))
+        else:
+            raw_val = float(raw_num_s.replace(",", ".")) if raw_num_s else None
 
         # Скобочная сумма строго внутри скобок (8+2) / {18+6) / (0•3) / (0-5) / (14+4) — не путаем с "12+06" ("12+%")!
         parens_sum = None
@@ -4806,6 +4812,10 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         for spat, skey in STAT_PATTERNS:
             if re.search(spat, ll):
                 matched_full = True
+                # Плоская ёмкость (+14,000 / +25,000 / +2,500 / +500 Capacity без '%') НЕ должна путаться с '% Capacity'
+                if skey == "cap" and raw_val is not None and (is_thousands_flat or (not has_pct and abs(raw_val) >= 100.0)):
+                    skey = "cap_flat"
+                is_flat_stat = (skey == "cap_flat") or (not has_pct and skey in ("ga", "ca", "atk", "en"))
                 san_val = _sanitize_ocr_stat_val(skey, raw_val, raw_num_s=raw_num_s, has_pct=has_pct)
                 was_corrupted = (raw_val is not None and san_val != raw_val)
                 # Приоритет доверия:
@@ -4841,12 +4851,18 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                 if treat_as_hb:
                     if val is not None or skey in ("ar", "bar", "bft", "tc", "ba", "scc", "rp", "wp", "blp"):
                         _put_stat(hb_stats, hb_conf, skey, val, conf)
+                        if is_flat_stat:
+                            flat_hb_keys.add(skey)
                 elif _is_distinct_second_hb:
                     # Страховка для BSSTRADES.COM: если стат встретился дважды с РАЗНЫМ меньшим значением (напр. +10% MD и +1% MD),
                     # второй — это жёлтый [Hive Bonus]!
                     _put_stat(hb_stats, hb_conf, skey, val, conf)
+                    if is_flat_stat:
+                        flat_hb_keys.add(skey)
                 elif val is not None:
                     _put_stat(base_stats, base_conf, skey, val, conf)
+                    if is_flat_stat:
+                        flat_base_keys.add(skey)
                 elif skey in ("ar", "bar"):
                     # Напр. "+1% Ability Rate" на Festive Wreath / Pinecone когда OCR потерял "+1%"
                     _put_stat(base_stats, base_conf, skey, None, 0)
@@ -4887,15 +4903,24 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                 else:
                     _put_stat(base_stats, base_conf, sk, sv, 2)
 
-    # Формируем чистые теги статов из итоговых очищенных словарей (без дублей и мусорных 1500%!)
+    # Формируем чистые теги статов из итоговых очищенных словарей (без дублей и ложных '%' на плоских статах!)
     for sk, sv in hb_stats.items():
-        if sk in ("ppp", "pfp"):
+        if sk == "cap_flat":
+            tags.append(f"HB +{int(round(sv)):,} CAP")
+        elif sk in ("ppp", "pfp"):
             tags.append(f"HB x{sv:.2f} {sk.upper()}")
+        elif sk in flat_hb_keys:
+            tags.append(f"HB +{fmt_num(sv)} {sk.upper()}")
         else:
             tags.append(f"HB +{fmt_num(sv)}% {sk.upper()}")
     for sk, sv in base_stats.items():
         if sk not in hb_stats:
-            tags.append(f"+{fmt_num(sv)}% {sk.upper()}")
+            if sk == "cap_flat":
+                tags.append(f"+{int(round(sv)):,} CAP")
+            elif sk in flat_base_keys:
+                tags.append(f"+{fmt_num(sv)} {sk.upper()}")
+            else:
+                tags.append(f"+{fmt_num(sv)}% {sk.upper()}")
 
     if (
         waxes is None
@@ -5226,15 +5251,98 @@ def _get_item_top_waxed_target(item):
     return lo, hi
 
 
-def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp_lo, turp_hi, missing_req=False):
+# Реальные шансы безопасного апгрейда ключевого стата за 1 очко воска (Hard/Soft) на 5★ из данных BSS:
+# item_key -> (p_safe_per_pt_at_5star, avg_table_col_jump)
+WAX_SAFE_UPGRADE_ODDS = {
+    "poinsettia": (0.045, 2),
+    "festivewreath": (0.045, 1),
+    "pinecone": (0.214, 1),
+    "elfcap": (0.130, 1),
+    "pinkshades": (0.091, 2),
+    "toydrum": (0.054, 1),
+    "toyhorn": (0.065, 1),
+    "camphorlipbalm": (0.180, 1),
+    "candyring": (0.120, 1),
+    "beadlizard": (0.168, 1),
+    "sweatband": (0.180, 1),
+    "kazoo": (0.048, 1),
+    "reindeerantlers": (0.048, 1),
+    "singlemitten": (0.075, 2),
+    "snowtiara": (0.120, 1),
+    "beesmastreehat": (0.055, 1),
+    "paperclip": (0.060, 1),
+    "paperangel": (0.050, 1),
+    "smileysticker": (0.058, 1),
+    "roseheadband": (0.110, 1),
+    "autumnsunhat": (0.090, 1),
+    "whistle": (0.0, 1),
+    "charmbracelet": (0.025, 1),
+}
+
+
+def _get_next_tier_mid(item, sub_idx, row_idx, col_idx, stat_mid, col_step=1):
+    """Ищет ближайшую более дорогую соседнюю ячейку в таблице биквипа (+1/+2 шага стата) для расчёта EV открытых слотов."""
+    if not item or stat_mid is None or stat_mid <= 0:
+        return None
+    subs = item.get("subtables", [])
+    if not (subs and 0 <= sub_idx < len(subs)):
+        return None
+    sub = subs[sub_idx]
+    rows = sub.get("rows", [])
+    cols = sub.get("cols", [])
+    if not (rows and 0 <= row_idx < len(rows)):
+        return None
+    n_r, n_c = len(rows), len(cols)
+    sub_title = sub.get("title", "")
+
+    def _cell_mid(ri, ci):
+        if not (0 <= ri < n_r and 0 <= ci < n_c):
+            return None
+        r_lbl, vals = rows[ri]
+        if ci >= len(vals):
+            return None
+        _, lo, hi, _, _ = parse_price_info(vals[ci])
+        c_lbl = cols[ci]
+        w_adj = get_waxed_adjustment(item["key"], sub_title, r_lbl, c_lbl, lo, hi)
+        if w_adj:
+            lo, hi = w_adj["low"], w_adj["high"]
+        elif lo is None:
+            est = estimate_tbd_cell(item, sub_idx, ri, ci)
+            if est:
+                lo, hi = est
+        if lo is None:
+            return None
+        return (lo + (hi if hi is not None else lo)) / 2.0
+
+    # Проверяем шаги вверх по колонкам и строкам (учитывая и восходящие, и нисходящие таблицы)
+    cands = []
+    for d_c in (col_step, 1, -1):
+        m = _cell_mid(row_idx, col_idx + d_c)
+        if m is not None and m > stat_mid * 1.06:
+            cands.append(m)
+            break
+    for d_r in (1, -1):
+        m = _cell_mid(row_idx + d_r, col_idx)
+        if m is not None and m > stat_mid * 1.06:
+            cands.append(m)
+            break
+    if not cands:
+        return None
+    return min(stat_mid * 3.2, max(cands))
+
+
+def estimate_wax_ev(
+    item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp_lo, turp_hi,
+    missing_req=False, sub_idx=0, row_idx=0, col_idx=0,
+):
     """
-    Реалистичная рыночная оценка Caustic-биквипов, жёстко привязанная к себестоимости крафта
-    (Replacement Cost) по цене Unwaxed из Tabby V Value List:
-      - 1 Caustic Wax выживает с шансом 25% (в среднем 4 попытки → 4× Unwaxed + 4× Caustic).
-      - 2 Caustic подряд: 6.25% (в среднем 16 попыток → 16× Unwaxed + 20× Caustic).
-      - Покупатель НИКОГДА не заплатит дороже себестоимости крафта с нуля, а при промахе
-        нужного стата (например Smiley без Honey Mark) платит рыночную долю от себестоимости
-        с учётом звёзд (0–5★), оставшихся слотов под Swirled Wax и потолка предмета в таблице.
+    Реалистичная рыночная оценка частично провощенных биквипов (1–4 воска):
+      1. Сильный стат УЖЕ выпал + 1–3 воска (осталось 2–4 свободных слота, ЛЮБЫЕ воски: Hard/Soft/Swirled/Caustic):
+         считает вероятностную вилку апсайда по реальным шансам BSS на текущих звёздах (0–5★),
+         числу оставшихся слотов и следующей ступеньке в таблице цен этого биквипа.
+      2. Слабый/пустой стат после Caustic (Replacement Cost):
+         привязан к себестоимости крафта (4× Unwaxed + 4× Caustic для 1 Caustic, 16× для 2 Caustic)
+         с учётом звёзд (0–5★) и оставшихся слотов под Swirled Wax.
     """
     slots = [str(s or "").lower() for s in (wax_slots or [])[:5]]
     used = sum(1 for s in slots if s)
@@ -5250,39 +5358,121 @@ def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp
     cfg = get_wax_ev_config()
     caustic_cost = float(cfg.get("caustic_cost_signs", 0.30))
 
-    # Проверяем ручной рыночный оверрайд из prices_live.json (для 1/5 Caustic)
-    if caustics == 1 and used == 1:
-        co = get_caustic_override(item["key"], pot)
-        if co and co.get("low") is not None:
-            clo = float(co["low"])
-            chi = float(co.get("high", clo))
-            note = str(co.get("note") or "")
-            return {
-                "is_caustic": True,
-                "caustics": caustics,
-                "used": used,
-                "rem": rem,
-                "upgrade_pts": upgrade_pts,
-                "hit_pct": int(round((rem / 4.0) * 100)),
-                "ev_lo": clo,
-                "ev_hi": chi,
-                "ev_str": fmt_signs(clo, chi),
-                "badge": f"🟣 1/5 Caustic ({rem} slots left)" if CURRENT_LANG == "en" else f"🟣 1/5 Caustic (осталось {rem} сл.)",
-                "detail": note or (
-                    f"Live 1-Caustic market override • {pot}★ • {rem} open slots for Swirl"
-                    if CURRENT_LANG == "en"
-                    else f"Живой рынок 1 Caustic • {pot}★ • осталось {rem} слот. под Swirl"
-                ),
-            }
-
-    if caustics == 0:
-        return None
-
     target_lo, target_hi = _get_item_top_waxed_target(item)
     target_mid = ((target_lo + target_hi) / 2.0) if target_lo is not None else 0.0
     unw_mid = ((unw_lo + unw_hi) / 2.0) if unw_lo is not None else 0.0
     stat_mid = ((stat_lo + stat_hi) / 2.0) if stat_lo is not None else 0.0
     turp_mid = ((turp_lo + turp_hi) / 2.0) if (turp_lo is not None and turp_hi and turp_hi > 0) else 0.0
+
+    # Проверяем ручной рыночный оверрайд из prices_live.json (только если не выпал ещё более дорогой стат)
+    if caustics == 1 and used == 1:
+        co = get_caustic_override(item["key"], pot)
+        if co and co.get("low") is not None:
+            clo = float(co["low"])
+            chi = float(co.get("high", clo))
+            if missing_req or stat_lo is None or stat_mid < chi * 0.90:
+                note = str(co.get("note") or "")
+                return {
+                    "is_caustic": True,
+                    "caustics": caustics,
+                    "used": used,
+                    "rem": rem,
+                    "upgrade_pts": upgrade_pts,
+                    "hit_pct": int(round((rem / 4.0) * 100)),
+                    "ev_lo": clo,
+                    "ev_hi": chi,
+                    "ev_str": fmt_signs(clo, chi),
+                    "badge": f"🟣 1/5 Caustic ({rem} slots left)" if CURRENT_LANG == "en" else f"🟣 1/5 Caustic (осталось {rem} сл.)",
+                    "detail": note or (
+                        f"Live 1-Caustic market override • {pot}★ • {rem} open slots for Swirl"
+                        if CURRENT_LANG == "en"
+                        else f"Живой рынок 1 Caustic • {pot}★ • осталось {rem} слот. под Swirl"
+                    ),
+                }
+
+    # Сценарий Б (приоритетный): сильный стат УЖЕ выпал + 1–3 воска (осталось 2–4 открытых слота!)
+    # Работает для ВСЕХ восков (Hard / Soft / Swirled / Caustic), если текущий стат уже дороже Unwaxed и >= 2 signs.
+    has_strong_roll = (
+        (not missing_req)
+        and (stat_lo is not None)
+        and (stat_mid >= 2.0)
+        and (stat_mid >= max(2.0, unw_mid * 1.15))
+    )
+    if has_strong_roll and used <= 3:
+        pot_scale = {0: 0.35, 1: 0.45, 2: 0.58, 3: 0.72, 4: 0.86, 5: 1.00}.get(pot, 0.72)
+        p_safe_5, col_step = WAX_SAFE_UPGRADE_ODDS.get(item["key"], (0.055, 1))
+        # Ожидаемое число успешных очков апгрейда от безопасного докрута Hard Wax в оставшихся слотах (60% × 2 = 1.2 очк./слот)
+        exp_pts = rem * 1.20
+        p_safe_eff = p_safe_5 * (0.25 + 0.75 * pot_scale)
+        p_safe_hit = (1.0 - (1.0 - p_safe_eff) ** exp_pts) if p_safe_eff > 0 else 0.0
+
+        next_mid = _get_next_tier_mid(item, sub_idx, row_idx, col_idx, stat_mid, col_step=col_step)
+        jump = min(2.2, max(0.25, (next_mid / stat_mid) - 1.0)) if next_mid else 0.45
+
+        # Рыночно дисконтированный EV-прирост от безопасного докрута + аукционная наценка за свободные слоты
+        safe_upside = p_safe_hit * jump * 0.68
+        slot_base = 0.032 * rem * (0.55 + 0.45 * pot_scale)
+        rem_cap = rem / 4.0
+        lo_gain = min(0.32 * rem_cap, max(0.024 * rem, slot_base * 0.78 + safe_upside * 0.52))
+        hi_gain = min(0.60 * rem_cap, max(lo_gain + 0.05 * rem_cap + 0.03, slot_base * 1.38 + safe_upside * 1.05))
+
+        s_lo = float(stat_lo)
+        s_hi = float(stat_hi if stat_hi is not None else stat_lo)
+        raw_lo = s_lo * (1.0 + lo_gain)
+        raw_hi = max(raw_lo * 1.08, s_hi * (1.0 + hi_gain))
+        if raw_lo >= 15.0:
+            ev_lo = float(round(raw_lo))
+            ev_hi = float(max(ev_lo + 1.0, round(raw_hi)))
+        elif raw_lo >= 5.0:
+            ev_lo = round(raw_lo * 2.0) / 2.0
+            ev_hi = max(ev_lo + 0.5, round(raw_hi * 2.0) / 2.0)
+        else:
+            ev_lo = round(raw_lo * 4.0) / 4.0
+            ev_hi = max(ev_lo + 0.25, round(raw_hi * 4.0) / 4.0)
+
+        hit_pct = int(round(max(5, min(95, p_safe_hit * 100)))) if p_safe_5 > 0 else min(92, 48 + rem * 10)
+        if caustics > 0:
+            badge = (
+                f"🟣 {caustics}/{used} Caustic + {rem} open slots ↑"
+                if CURRENT_LANG == "en"
+                else f"🟣 {caustics}/{used} Caustic + {rem} своб. сл. ↑"
+            )
+        else:
+            badge = (
+                f"🟣 {used}/5 Wax + {rem} open slots ↑"
+                if CURRENT_LANG == "en"
+                else f"🟣 {used}/5 воск + {rem} своб. сл. ↑"
+            )
+        if p_safe_5 > 0:
+            detail = (
+                f"~{hit_pct}% safe Hard-wax upgrade chance across {rem} open slots ({pot}★)"
+                if CURRENT_LANG == "en"
+                else f"~{hit_pct}% шанс докрутить стат за {rem} своб. сл. Hard Wax ({pot}★)"
+            )
+        else:
+            detail = (
+                f"Strong roll already landed • {rem} open slots left to stack stats ({pot}★)"
+                if CURRENT_LANG == "en"
+                else f"Сильный стат уже выпал • осталось {rem} своб. сл. для усиления ({pot}★)"
+            )
+        return {
+            "is_caustic": caustics > 0,
+            "is_open_slots": True,
+            "caustics": caustics,
+            "used": used,
+            "rem": rem,
+            "upgrade_pts": upgrade_pts,
+            "hit_pct": hit_pct,
+            "ev_lo": ev_lo,
+            "ev_hi": ev_hi,
+            "ev_str": f"~{fmt_signs(ev_lo, ev_hi)}",
+            "badge": badge,
+            "detail": detail,
+        }
+
+    # Если стат слабый/не выпал и нет Caustic — никакой фейковой переплаты не рисуем
+    if caustics == 0:
+        return None
 
     # Пол цены — предмет не стоит дешевле текущих статов или Turpentine
     floor_val = max(stat_mid, turp_mid, 0.0)
@@ -5312,7 +5502,7 @@ def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp
         slot_frac = {2: 0.24, 1: 0.12}.get(rem, 0.12)
         surv_odds_txt = "1.56%"
 
-    # Фактор спроса: есть ли смысл крутить Swirled на этом предмете (по потолку из Tabby V)
+    # Фактор спроса: есть ли смысл крутить Swirled на этом предмете
     if target_mid >= 100.0:
         upside = 1.00
     elif target_mid >= 25.0 or (unw_mid >= 2.0 and target_mid < unw_mid * 2.0):
@@ -5325,7 +5515,7 @@ def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp
     # Сценарий А: целевой стат/способность ЕЩЁ НЕ выпали (как Smiley 1/5 Caustic без Honey Mark!)
     if missing_req or (target_mid > 0 and stat_mid < target_mid * 0.35) or stat_mid < 0.5:
         est_mid = craft_cost * pot_frac * slot_frac * upside
-        # Жёсткие рыночные потолки: никогда не дороже крафта с нуля и не выше 45% от лучшего waxed-ролла (если он не TBD)
+        # Жёсткие рыночные потолки: никогда не дороже крафта с нуля и не выше 45% от лучшего waxed-ролла
         if craft_cost > 0:
             est_mid = min(est_mid, craft_cost * 0.92)
         if target_hi is not None and target_hi >= max(8.0, unw_mid * 3.0):
@@ -5372,31 +5562,6 @@ def estimate_wax_ev(item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp
             "upgrade_pts": upgrade_pts,
             "hit_pct": bar_pct,
             "craft_cost": round(craft_cost, 2),
-            "ev_lo": ev_lo,
-            "ev_hi": ev_hi,
-            "ev_str": fmt_signs(ev_lo, ev_hi),
-            "badge": badge,
-            "detail": detail,
-        }
-
-    # Сценарий Б: уже выпал сильный стат/способность + ещё остались свободные слоты после Caustic (премиум сверху!)
-    if stat_lo is not None and stat_mid >= 0.5:
-        bonus_mult = 1.0 + (0.06 * rem * (0.6 + 0.4 * pot_frac))
-        ev_lo = round(stat_lo * (1.0 + 0.03 * rem), 1 if stat_lo >= 5 else 2)
-        ev_hi = round((stat_hi if stat_hi is not None else stat_lo) * bonus_mult, 1 if stat_lo >= 5 else 2)
-        if CURRENT_LANG == "en":
-            badge = f"🟣 {caustics}/{used} Caustic + {rem} open slots ↑"
-            detail = f"Strong roll already landed with {rem} free slots left to stack more stats ({pot}★)"
-        else:
-            badge = f"🟣 {caustics}/{used} Caustic + {rem} своб. слот. ↑"
-            detail = f"Сильный стат уже выпал, осталось {rem} свободных слотов для усиления ({pot}★)"
-        return {
-            "is_caustic": True,
-            "caustics": caustics,
-            "used": used,
-            "rem": rem,
-            "upgrade_pts": upgrade_pts,
-            "hit_pct": min(95, 55 + rem * 10),
             "ev_lo": ev_lo,
             "ev_hi": ev_hi,
             "ev_str": fmt_signs(ev_lo, ev_hi),
@@ -5820,42 +5985,42 @@ def estimate_tbd_cell(item, sub_idx, row_idx, col_idx):
 # ложноположительно не блокировать реальные игровые роллы, но 100% отсекать невозможные).
 WAX_STAT_PHYSICS = {
     "pinecone": {"cap": (15.0, 1.0), "pol": (10.0, 1.0), "ar": (1.0, 1.0)},
-    "toydrum": {"bap": (0.0, 1.0)},
+    "toydrum": {"bap": (0.0, 2.0)},
     "toyhorn": {"bap": (0.0, 1.0), "cr": (0.0, 1.0)},
-    "pinkshades": {"scp": (0.0, 1.0), "scc": (0.0, 1.0)},
-    "poinsettia": {"rp": (2.0, 1.5), "bgp": (2.0, 1.5)},
-    "elfcap": {"hah": (0.0, 1.0), "crah": (3.0, 0.65)},
-    "snowtiara": {"bfc": (5.0, 0.36), "wfc": (5.0, 0.36), "hft": (5.0, 0.45)},
-    "camphorlipbalm": {"bp": (15.0, 1.0), "gbp": (0.0, 1.0), "ppp": (1.03, 0.01), "hfic": (0.0, 1.0)},
-    "sweatband": {"wga": (20.0, 1.7), "rga": (20.0, 1.7), "bga": (20.0, 1.7), "wp": (0.0, 1.0), "rp": (0.0, 1.0), "blp": (0.0, 1.0), "pol": (0.0, 1.0)},
-    "whistle": {"scp": (0.0, 1.0), "bms": (0.0, 1.0), "pms": (0.0, 1.0)},
-    "smileysticker": {"md": (10.0, 1.0), "md_hb": (0.0, 1.0), "mbe": (0.0, 1.0)},
-    "reindeerantlers": {"cap": (0.0, 1.0), "bft": (0.0, 1.0)},
-    "beadlizard": {"gbc": (12.0, 1.0), "gfc": (12.0, 1.0), "bp": (0.0, 1.0), "fp": (0.0, 1.0), "bap": (0.0, 1.0)},
+    "pinkshades": {"scp": (0.0, 3.0), "scc": (0.0, 1.0)},
+    "poinsettia": {"rp": (0.0, 5.0), "bgp": (1.0, 3.0)},
+    "elfcap": {"hah": (0.0, 2.0), "crah": (3.0, 2.0)},
+    "snowtiara": {"bfc": (5.0, 1.0), "wfc": (5.0, 1.0), "hft": (5.0, 1.0)},
+    "camphorlipbalm": {"bp": (15.0, 1.0), "gbp": (0.0, 3.0), "ppp": (1.03, 0.01), "hfic": (0.0, 1.0)},
+    "sweatband": {"wga": (20.0, 2.0), "rga": (20.0, 2.0), "bga": (20.0, 2.0), "wp": (1.0, 1.0), "rp": (1.0, 1.0), "blp": (1.0, 1.0), "pol": (0.0, 1.0)},
+    "whistle": {"scp": (0.0, 2.0), "bms": (0.0, 1.0), "pms": (0.0, 1.0)},
+    "smileysticker": {"md": (10.0, 1.0), "md_hb": (1.0, 1.0), "mbe": (0.0, 1.0)},
+    "reindeerantlers": {"cap": (0.0, 2.0), "bft": (0.0, 1.0)},
+    "beadlizard": {"gbc": (12.0, 2.0), "gfc": (12.0, 2.0), "bp": (0.0, 1.0), "fp": (0.0, 1.0), "bap": (0.0, 1.0)},
     "paperangel": {"bap": (0.0, 1.0), "atl": (0.0, 1.0), "ic": (0.0, 1.0), "bar": (0.0, 1.0)},
-    "paperclip": {"atl": (3.0, 1.0), "bap": (0.0, 1.0)},
+    "paperclip": {"atl": (3.0, 2.0), "bap": (0.0, 1.0)},
     "kazoo": {"crp": (5.0, 1.0), "scp": (0.0, 1.0)},
-    "candyring": {"hah": (5.0, 1.0), "hpg": (1.0, 1.0), "hft": (0.0, 1.0)},
-    "charmbracelet": {"ar": (2.0, 1.0), "hah": (0.0, 1.0), "hft": (0.0, 1.0)},
-    "festivewreath": {"md": (5.0, 1.0), "hah": (0.0, 1.0), "ar": (0.0, 1.0), "tc": (0.0, 1.0)},
-    "roseheadband": {"ca": (60.0, 3.5), "ba": (0.0, 1.0), "irc": (0.0, 1.0)},
+    "candyring": {"hah": (5.0, 2.0), "hpg": (1.0, 1.0), "hft": (0.0, 1.0)},
+    "charmbracelet": {"ar": (2.0, 1.0), "hah": (1.0, 1.0), "hft": (1.0, 1.0)},
+    "festivewreath": {"md": (5.0, 1.0), "hah": (0.0, 1.0), "ar": (0.0, 2.0), "tc": (0.0, 1.0)},
+    "roseheadband": {"ca": (60.0, 4.0), "ba": (0.0, 1.0), "irc": (0.0, 1.0)},
     "autumnsunhat": {"wfc": (10.0, 1.0), "wp": (0.0, 1.0)},
-    "beesmastreehat": {"crah": (5.0, 0.5), "cap": (0.0, 1.0)},
+    "beesmastreehat": {"crah": (5.0, 1.0), "cap": (0.0, 1.0)},
     "beesmastop": {"crp": (5.0, 1.0)},
     "beret": {"bfc": (0.0, 1.0), "cap": (0.0, 1.0)},
-    "bubblelight": {"bp": (0.0, 1.0), "bms": (0.0, 1.0)},
+    "bubblelight": {"bp": (1.0, 1.0), "bms": (0.0, 1.0)},
     "camobandana": {"scp": (0.0, 1.0)},
     "demontalisman": {"scp": (0.0, 1.0), "irbc": (12.0, 1.0)},
-    "electriccandle": {"fp": (0.0, 1.0)},
+    "electriccandle": {"fp": (1.0, 1.0)},
     "icicles": {"mrt": (0.0, 1.0)},
     "peppermintantennas": {"ar": (1.0, 1.0), "bar": (0.0, 1.0)},
-    "singlemitten": {"rp": (3.0, 1.0), "wp": (0.0, 1.0), "blp": (0.0, 1.0)},
+    "singlemitten": {"rp": (3.0, 3.0), "wp": (0.0, 1.0), "blp": (0.0, 1.0)},
     "thimble": {"cr": (2.0, 1.0), "crah": (1.0, 0.01)},
-    "thumbtack": {"rba": (0.0, 1.0), "ba": (0.0, 1.0)},
+    "thumbtack": {"rba": (3.0, 1.0), "ba": (0.0, 1.0)},
     "warmscarf": {"cap": (0.0, 1.0)},
     "bandage": {"ba": (1.0, 0.01)},
     "bangsnap": {},
-    "bottlecap": {},
+    "bottlecap": {"crp": (0.0, 3.0)},
     "lei": {},
     "lumpofcoal": {},
     "pinkeraser": {},
@@ -5981,11 +6146,16 @@ def _calc_cell_upgrade_requirements(item_key, sub_title, row_lbl, col_lbl, extra
     if item_key == "whistle":
         for p in (rl, cl):
             if "scp" in p:
-                req_pts += _pts_for_stat(item_key, "scp", _extract_low_bound(p))
+                scp_pts = _pts_for_stat(item_key, "scp", _extract_low_bound(p))
+                if scp_pts > 0:
+                    req_pts += scp_pts
+                    needs_caustic = True
             elif p == "bms+pms":
                 req_pts += 2
+                needs_caustic = True
             elif p == "bms":
                 req_pts += 1
+                needs_caustic = True
         return req_pts, needs_caustic
 
     if item_key == "smileysticker":
@@ -6014,16 +6184,19 @@ def _calc_cell_upgrade_requirements(item_key, sub_title, row_lbl, col_lbl, extra
         req_pts += _pts_for_stat(item_key, "md", _extract_low_bound(cl))
         if "ticket" in rl:
             req_pts += 1
-            needs_caustic = True
         elif "hah" in rl:
-            req_pts += _pts_for_stat(item_key, "hah", _extract_low_bound(rl))
+            hah_pts = _pts_for_stat(item_key, "hah", _extract_low_bound(rl))
+            if hah_pts > 0:
+                req_pts += hah_pts
+                needs_caustic = True
             if "(with ar)" in rl:
                 req_pts += 1
+                needs_caustic = True
         elif rl == "ar no hb":
             req_pts += 1
+            needs_caustic = True
         if extra_hb_id == "tc":
             req_pts += 1
-            needs_caustic = True
         return req_pts, needs_caustic
 
     if item_key == "charmbracelet":
@@ -6037,6 +6210,7 @@ def _calc_cell_upgrade_requirements(item_key, sub_title, row_lbl, col_lbl, extra
     if item_key == "candyring":
         if "with hft" in st:
             req_pts += 1
+            needs_caustic = True
             req_pts += _pts_for_stat(item_key, "hpg", _extract_low_bound(cl))
         elif "hpg" in st:
             req_pts += _pts_for_stat(item_key, "hpg", _extract_low_bound(cl))
@@ -6044,6 +6218,7 @@ def _calc_cell_upgrade_requirements(item_key, sub_title, row_lbl, col_lbl, extra
             req_pts += _pts_for_stat(item_key, "hah", _extract_low_bound(cl))
         if extra_hb_id in ("hft2", "hft4"):
             req_pts += 1
+            needs_caustic = True
         return req_pts, needs_caustic
 
     if item_key == "camphorlipbalm":
@@ -6051,15 +6226,20 @@ def _calc_cell_upgrade_requirements(item_key, sub_title, row_lbl, col_lbl, extra
             req_pts += _pts_for_stat(item_key, "ppp", _extract_low_bound(cl))
             if "hfic" in st or "hfic" in cl:
                 req_pts += 1
+                needs_caustic = True
         else:
             req_pts += _pts_for_stat(item_key, "bp", _extract_low_bound(cl))
-            req_pts += _pts_for_stat(item_key, "gbp", _extract_low_bound(rl))
+            gbp_pts = _pts_for_stat(item_key, "gbp", _extract_low_bound(rl))
+            if gbp_pts > 0:
+                req_pts += gbp_pts
+                needs_caustic = True
         if extra_hb_id == "ppp6":
             req_pts += 3
         elif extra_hb_id == "ppp7":
             req_pts += 4
         elif extra_hb_id == "hfic":
             req_pts += 1
+            needs_caustic = True
         return req_pts, needs_caustic
 
     if item_key == "elfcap":
@@ -6833,7 +7013,8 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
 
     # Расчёт вероятностного EV для Caustic / частичного вощения (НИКОГДА не рисуем EV для невозможного ролла!)
     wax_ev = estimate_wax_ev(
-        item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp_lo, turp_hi, missing_req=missing_req,
+        item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp_lo, turp_hi,
+        missing_req=missing_req, sub_idx=sub_idx, row_idx=row_idx, col_idx=col_idx,
     ) if (wax_mode == "partial" and not wax_impossible) else None
 
     stat_mid = ((stat_lo + stat_hi) / 2.0) if stat_lo is not None else -1.0
@@ -6885,9 +7066,14 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         best_lo, best_hi = wax_ev["ev_lo"], wax_ev["ev_hi"]
         trade_disp = wax_ev["ev_str"]
         best_color = "PURPLE"
-        label = f"{pot}★ ({wax_ev['caustics']}/{wax_ev['used']} Caustic)"
-        recent_price = f"{trade_disp} (Caustic)"
-        mini_price = f"{_short_range(best_lo, best_hi)} (Caustic)"
+        if wax_ev.get("caustics", 0) > 0:
+            label = f"{pot}★ ({wax_ev['caustics']}/{wax_ev['used']} Caustic)"
+            recent_price = f"{trade_disp} (Caustic)"
+            mini_price = f"{_short_range(best_lo, best_hi)} (Caustic)"
+        else:
+            label = f"{pot}★ ({wax_ev['used']}/5 Wax)"
+            recent_price = f"{trade_disp} ({wax_ev['used']}/5)"
+            mini_price = f"{_short_range(best_lo, best_hi)} ({wax_ev['used']}/5)"
     elif turp_better:
         best_lo, best_hi = turp_lo, turp_hi
         trade_disp = fmt_signs(turp_lo, turp_hi)
