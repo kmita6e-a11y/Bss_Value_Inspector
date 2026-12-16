@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.18",
+  "app_version": "1.19",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-16T16:46:48Z",
+  "released_at": "2026-12-16T17:32:52Z",
   "changelog": [
-    "Added 2nd Hive Bonus selector and auto-detection for multi-HB beequips (Sweatband, Snow Tiara, Autumn Sunhat, Rose Headband, Candy Ring, Beesmas Tree Hat, Camphor, etc.), fixed 14 OCR edge cases across all 41 beequips (Gathering Bubbles/Flames Chance, wrapped Convert Rate At Hive, Autumn Sunhat WFC, Icicles negative MRT, Ability Pollen vs BAP, Pink Shades duplicate-pass HB guard), and refreshed live prices for top stickers, cubs, hive skins, and vouchers."
+    "Added a full 41-beequip wax physics engine preventing impossible partial-wax valuations (e.g. 20-21% Cap Pinecone or 5-8% BAP Toy Drum with 1/5 Caustic), automatic clamp to the highest achievable roll when switching to 1-4 waxes, ⛔ markers on unreachable dropdown stats, and non-blocking Caustic requirement notes on 5/5 Waxed rolls."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "6fed6e732bb34e40b611a2a6b34ae5025371ba278de1604ade590ede50ebf10f",
-    "size": 557272,
+    "sha256": "40d074e1b87f7247d4629598f0ffb0c4500cbecfee7a2edf9ee0bb69be77480b",
+    "size": 583337,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "aef071d4796a9acd6a117251dd4501f366b1361e03d9cbac6f81d458128e4cfb",
-    "size": 21518173,
+    "sha256": "353878db3f69c985819dd5b1c1f833d71ae3dca6fa6175bcec08dec5c0dece7c",
+    "size": 21525088,
     "url": ""
   }
 }

@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.18"
+APP_VERSION = "1.19"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -5421,6 +5421,428 @@ def estimate_tbd_cell(item, sub_idx, row_idx, col_idx):
     return (lo, max(lo, hi))
 
 
+# ───────────── Физический движок лимитов восков BSS (все 41 биквип) ─────────────
+# В Bee Swarm Simulator каждый воск даёт строгий максимум очков апгрейда:
+#   Soft = 1 очко, Hard = 2 очка, Caustic = 4 очка, Swirled = 0 новых очков (реролл).
+# Формат записи: stat_key -> (max_unwaxed_base_at_5star, max_gain_per_1_upgrade_pt)
+# Значения откалиброваны по реальным потолкам базы 0/5 в BSS (с запасом, чтобы никогда не
+# ложноположительно не блокировать реальные игровые роллы, но 100% отсекать невозможные).
+WAX_STAT_PHYSICS = {
+    "pinecone": {"cap": (15.0, 1.0), "pol": (10.0, 1.0), "ar": (1.0, 1.0)},
+    "toydrum": {"bap": (0.0, 1.0)},
+    "toyhorn": {"bap": (0.0, 1.0), "cr": (0.0, 1.0)},
+    "pinkshades": {"scp": (0.0, 1.0), "scc": (0.0, 1.0)},
+    "poinsettia": {"rp": (2.0, 1.5), "bgp": (2.0, 1.5)},
+    "elfcap": {"hah": (0.0, 1.0), "crah": (3.0, 0.65)},
+    "snowtiara": {"bfc": (5.0, 0.36), "wfc": (5.0, 0.36), "hft": (5.0, 0.45)},
+    "camphorlipbalm": {"bp": (15.0, 1.0), "gbp": (0.0, 1.0), "ppp": (1.03, 0.01), "hfic": (0.0, 1.0)},
+    "sweatband": {"wga": (20.0, 1.7), "rga": (20.0, 1.7), "bga": (20.0, 1.7), "wp": (0.0, 1.0), "rp": (0.0, 1.0), "blp": (0.0, 1.0), "pol": (0.0, 1.0)},
+    "whistle": {"scp": (0.0, 1.0), "bms": (0.0, 1.0), "pms": (0.0, 1.0)},
+    "smileysticker": {"md": (10.0, 1.0), "md_hb": (0.0, 1.0), "mbe": (0.0, 1.0)},
+    "reindeerantlers": {"cap": (0.0, 1.0), "bft": (0.0, 1.0)},
+    "beadlizard": {"gbc": (12.0, 1.0), "gfc": (12.0, 1.0), "bp": (0.0, 1.0), "fp": (0.0, 1.0), "bap": (0.0, 1.0)},
+    "paperangel": {"bap": (0.0, 1.0), "atl": (0.0, 1.0), "ic": (0.0, 1.0), "bar": (0.0, 1.0)},
+    "paperclip": {"atl": (3.0, 1.0), "bap": (0.0, 1.0)},
+    "kazoo": {"crp": (5.0, 1.0), "scp": (0.0, 1.0)},
+    "candyring": {"hah": (5.0, 1.0), "hpg": (1.0, 1.0), "hft": (0.0, 1.0)},
+    "charmbracelet": {"ar": (2.0, 1.0), "hah": (0.0, 1.0), "hft": (0.0, 1.0)},
+    "festivewreath": {"md": (5.0, 1.0), "hah": (0.0, 1.0), "ar": (0.0, 1.0), "tc": (0.0, 1.0)},
+    "roseheadband": {"ca": (60.0, 3.5), "ba": (0.0, 1.0), "irc": (0.0, 1.0)},
+    "autumnsunhat": {"wfc": (10.0, 1.0), "wp": (0.0, 1.0)},
+    "beesmastreehat": {"crah": (5.0, 0.5), "cap": (0.0, 1.0)},
+    "beesmastop": {"crp": (5.0, 1.0)},
+    "beret": {"bfc": (0.0, 1.0), "cap": (0.0, 1.0)},
+    "bubblelight": {"bp": (0.0, 1.0), "bms": (0.0, 1.0)},
+    "camobandana": {"scp": (0.0, 1.0)},
+    "demontalisman": {"scp": (0.0, 1.0), "irbc": (12.0, 1.0)},
+    "electriccandle": {"fp": (0.0, 1.0)},
+    "icicles": {"mrt": (0.0, 1.0)},
+    "peppermintantennas": {"ar": (1.0, 1.0), "bar": (0.0, 1.0)},
+    "singlemitten": {"rp": (3.0, 1.0), "wp": (0.0, 1.0), "blp": (0.0, 1.0)},
+    "thimble": {"cr": (2.0, 1.0), "crah": (1.0, 0.01)},
+    "thumbtack": {"rba": (0.0, 1.0), "ba": (0.0, 1.0)},
+    "warmscarf": {"cap": (0.0, 1.0)},
+    "bandage": {"ba": (1.0, 0.01)},
+    "bangsnap": {},
+    "bottlecap": {},
+    "lei": {},
+    "lumpofcoal": {},
+    "pinkeraser": {},
+    "snowglobe": {},
+}
+
+# Caustic-only способности / супер-редкие роллы (недостижимы одними Soft/Hard без Caustic)
+_CAUSTIC_ONLY_KEYS = {
+    ("smileysticker", "hm"),
+    ("smileysticker", "blue_bomb"),
+    ("whistle", "melody"),
+    ("charmbracelet", "melody"),
+    ("beadlizard", "tl"),
+    ("paperclip", "tl"),
+    ("pinkshades", "scc"),
+    ("pinkshades", "focus"),
+    ("reindeerantlers", "baby_love"),
+    ("reindeerantlers", "bft"),
+    ("demontalisman", "inferno"),
+    ("festivewreath", "tc"),
+    ("beret", "blue_boost"),
+    ("bottlecap", "buzz_bomb"),
+    ("bangsnap", "bomb_plus"),
+    ("lei", "boost"),
+}
+
+
+def _extract_low_bound(txt):
+    """Извлекает минимально необходимое числовое значение из подписи ячейки (напр. '5.6-6.5' -> 5.6, '21% Capacity' -> 21.0)."""
+    s = str(txt or "").lower().strip()
+    if "<" in s:
+        return None
+    m_rng = re.search(r"(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)", s)
+    if m_rng:
+        return float(m_rng.group(1))
+    m_num = re.search(r"(\d+(?:\.\d+)?)", s)
+    return float(m_num.group(1)) if m_num else None
+
+
+def _pts_for_stat(item_key, skey, target_val):
+    """Сколько минимум очков апгрейда нужно для достижения target_val стата skey на биквипе item_key."""
+    if target_val is None:
+        return 0
+    phys = WAX_STAT_PHYSICS.get(item_key, {})
+    spec = phys.get(skey)
+    if not spec:
+        return 0
+    base_max, step = spec
+    diff = float(target_val) - float(base_max)
+    if diff <= 1e-6:
+        return 0
+    return int(math.ceil((diff - 1e-6) / max(0.001, float(step))))
+
+
+def _calc_cell_upgrade_requirements(item_key, sub_title, row_lbl, col_lbl, extra_hb_id="none", has_req_ability=True):
+    """
+    Возвращает (min_upgrade_pts_needed, needs_caustic_bool) для конкретной комбинации
+    (sub_title, row_lbl, col_lbl, extra_hb_id, has_req_ability).
+    """
+    import math as _m
+    req_pts = 0
+    needs_caustic = False
+    st = (sub_title or "").lower().strip()
+    rl = (row_lbl or "").lower().strip()
+    cl = (col_lbl or "").lower().strip()
+    parts = [st, rl, cl]
+
+    # 1. Проверка обязательных Caustic-способностей (по чекбоксу или заголовку)
+    if has_req_ability:
+        if item_key == "charmbracelet" and (item_key, "melody") in _CAUSTIC_ONLY_KEYS:
+            req_pts += 1
+            needs_caustic = True
+        elif item_key == "smileysticker" and "with hm" in st:
+            req_pts += 1
+            needs_caustic = True
+        elif item_key == "whistle" and "melody" in st:
+            req_pts += 1
+            needs_caustic = True
+        elif item_key in ("beadlizard", "paperclip") and "token link" in st:
+            req_pts += 1
+            needs_caustic = True
+        elif item_key == "demontalisman" and "inferno" in rl:
+            req_pts += 1
+            needs_caustic = True
+        elif item_key == "beret" and "blue boost" in st:
+            req_pts += 1
+            needs_caustic = True
+        elif item_key == "bottlecap" and "buzz bomb" in rl:
+            req_pts += 1
+            needs_caustic = True
+        elif item_key == "bangsnap" and "bomb+" in rl:
+            req_pts += 1
+            needs_caustic = True
+        elif item_key == "lei" and ("boost" in cl or "boost" in rl):
+            req_pts += 1
+            needs_caustic = True
+        elif item_key == "smileysticker" and "blue bomb" in st:
+            req_pts += 1
+            needs_caustic = True
+
+    # 2. Специальные строковые правила по биквипам
+    if item_key == "pinecone":
+        # row: "21% Capacity", col: "11% Pollen / 2 AR"
+        cap_v = _extract_low_bound(rl)
+        req_pts += _pts_for_stat(item_key, "cap", cap_v)
+        if "/" in cl:
+            p_p, a_p = cl.split("/", 1)
+            req_pts += _pts_for_stat(item_key, "pol", _extract_low_bound(p_p))
+            if "2 ar" in a_p:
+                req_pts += _pts_for_stat(item_key, "ar", 2.0)
+        return req_pts, needs_caustic
+
+    if item_key == "pinkshades":
+        req_pts += _pts_for_stat(item_key, "scp", _extract_low_bound(cl))
+        if rl == "scc+focus":
+            req_pts += 2
+            needs_caustic = True
+        elif rl in ("scc", "focus"):
+            req_pts += 1
+            needs_caustic = True
+        return req_pts, needs_caustic
+
+    if item_key == "whistle":
+        for p in (rl, cl):
+            if "scp" in p:
+                req_pts += _pts_for_stat(item_key, "scp", _extract_low_bound(p))
+            elif p == "bms+pms":
+                req_pts += 2
+            elif p == "bms":
+                req_pts += 1
+        return req_pts, needs_caustic
+
+    if item_key == "smileysticker":
+        if "with hm" in st:
+            req_pts += _pts_for_stat(item_key, "md", _extract_low_bound(rl))
+            if "1 md hb" in cl:
+                req_pts += 1
+        elif "no hm" in st:
+            req_pts += _pts_for_stat(item_key, "md_hb", _extract_low_bound(cl))
+            req_pts += _pts_for_stat(item_key, "mbe", _extract_low_bound(rl))
+        return req_pts, needs_caustic
+
+    if item_key == "reindeerantlers":
+        if "rare" in st:
+            if "baby love" in rl:
+                req_pts += 1
+                needs_caustic = True
+            elif "bond" in rl:
+                req_pts += 1
+                needs_caustic = True
+        else:
+            req_pts += _pts_for_stat(item_key, "cap", _extract_low_bound(cl))
+        return req_pts, needs_caustic
+
+    if item_key == "festivewreath":
+        req_pts += _pts_for_stat(item_key, "md", _extract_low_bound(cl))
+        if "ticket" in rl:
+            req_pts += 1
+            needs_caustic = True
+        elif "hah" in rl:
+            req_pts += _pts_for_stat(item_key, "hah", _extract_low_bound(rl))
+            if "(with ar)" in rl:
+                req_pts += 1
+        elif rl == "ar no hb":
+            req_pts += 1
+        if extra_hb_id == "tc":
+            req_pts += 1
+            needs_caustic = True
+        return req_pts, needs_caustic
+
+    if item_key == "charmbracelet":
+        req_pts += _pts_for_stat(item_key, "ar", _extract_low_bound(cl))
+        if rl == "hah+hft":
+            req_pts += 2
+        elif rl in ("hah", "hft"):
+            req_pts += 1
+        return req_pts, needs_caustic
+
+    if item_key == "candyring":
+        if "with hft" in st:
+            req_pts += 1
+            req_pts += _pts_for_stat(item_key, "hpg", _extract_low_bound(cl))
+        elif "hpg" in st:
+            req_pts += _pts_for_stat(item_key, "hpg", _extract_low_bound(cl))
+        else:
+            req_pts += _pts_for_stat(item_key, "hah", _extract_low_bound(cl))
+        if extra_hb_id in ("hft2", "hft4"):
+            req_pts += 1
+        return req_pts, needs_caustic
+
+    if item_key == "camphorlipbalm":
+        if "ppp" in st:
+            req_pts += _pts_for_stat(item_key, "ppp", _extract_low_bound(cl))
+            if "hfic" in st or "hfic" in cl:
+                req_pts += 1
+        else:
+            req_pts += _pts_for_stat(item_key, "bp", _extract_low_bound(cl))
+            req_pts += _pts_for_stat(item_key, "gbp", _extract_low_bound(rl))
+        if extra_hb_id == "ppp6":
+            req_pts += 3
+        elif extra_hb_id == "ppp7":
+            req_pts += 4
+        elif extra_hb_id == "hfic":
+            req_pts += 1
+        return req_pts, needs_caustic
+
+    if item_key == "elfcap":
+        req_pts += _pts_for_stat(item_key, "hah", _extract_low_bound(rl))
+        req_pts += _pts_for_stat(item_key, "crah", _extract_low_bound(cl))
+        return req_pts, needs_caustic
+
+    if item_key == "toyhorn":
+        req_pts += _pts_for_stat(item_key, "bap", _extract_low_bound(rl))
+        if "with cr" in cl:
+            req_pts += 1
+        return req_pts, needs_caustic
+
+    if item_key == "peppermintantennas":
+        req_pts += _pts_for_stat(item_key, "ar", _extract_low_bound(cl))
+        if "bar hb" in rl:
+            req_pts += 1
+        return req_pts, needs_caustic
+
+    if item_key == "thimble":
+        req_pts += _pts_for_stat(item_key, "cr", _extract_low_bound(cl))
+        if "1.01" in rl:
+            req_pts += 1
+        return req_pts, needs_caustic
+
+    if item_key == "beadlizard":
+        if "bp" in rl and "bap" in rl and "+" in rl:
+            p1, p2 = rl.split("+", 1)
+            req_pts += _pts_for_stat(item_key, "bp", _extract_low_bound(p1))
+            req_pts += _pts_for_stat(item_key, "bap", _extract_low_bound(p2))
+        else:
+            for p in (rl, cl):
+                for sk in ("gbc", "gfc", "bap", "bp", "fp"):
+                    if sk in p:
+                        req_pts += _pts_for_stat(item_key, sk, _extract_low_bound(p))
+                        break
+        if extra_hb_id == "fp1":
+            req_pts += 1
+        elif extra_hb_id == "fp2":
+            req_pts += 2
+        return req_pts, needs_caustic
+
+    if item_key == "sweatband":
+        for p in (rl, cl):
+            if "wga" in p:
+                req_pts += _pts_for_stat(item_key, "wga", _extract_low_bound(p))
+            elif "rga" in p:
+                req_pts += _pts_for_stat(item_key, "rga", _extract_low_bound(p))
+            elif "bga" in p:
+                req_pts += _pts_for_stat(item_key, "bga", _extract_low_bound(p))
+            elif "wp" in p:
+                req_pts += _pts_for_stat(item_key, "wp", _extract_low_bound(p))
+            elif "rp" in p:
+                req_pts += _pts_for_stat(item_key, "rp", _extract_low_bound(p))
+            elif "bp" in p:
+                req_pts += _pts_for_stat(item_key, "blp", _extract_low_bound(p))
+        if extra_hb_id in ("wp1", "rp1", "blp1", "pol1"):
+            req_pts += 1
+        elif extra_hb_id in ("wp_blp", "rp_blp", "rp_wp"):
+            req_pts += 2
+        return req_pts, needs_caustic
+
+    # 3. Универсальный разбор для всех остальных биквипов по таблице WAX_STAT_PHYSICS
+    phys = WAX_STAT_PHYSICS.get(item_key, {})
+    for p in (rl, cl):
+        if not p or p in ("value", "value:", "any stats", "rose headband", "base value", "any wfc", "any rfc"):
+            continue
+        matched_any = False
+        for sk in sorted(phys.keys(), key=len, reverse=True):
+            if re.search(rf"(?:^|[\d\s\-<>+x]){re.escape(sk)}(?:$|[\s%.,+])", p):
+                req_pts += _pts_for_stat(item_key, sk, _extract_low_bound(p))
+                matched_any = True
+                break
+        if not matched_any:
+            for full_pat, sk in [
+                (r"crit\s*power", "crp"), (r"bee\s*attack", "ba"),
+                (r"capacity", "cap"), (r"bap", "bap"), (r"crah", "crah"),
+            ]:
+                if sk in phys and re.search(full_pat, p):
+                    req_pts += _pts_for_stat(item_key, sk, _extract_low_bound(p))
+                    break
+
+    # 4. Учитываем 2-й Hive Bonus (extra_hb_id) для оставшихся биквипов
+    _ehb_extra_pts = {
+        "wp1": 1, "wp2": 2, "wp3": 3, "wfc11": 1, "wfc13": 3,
+        "hft3": 0, "hft5": 1,
+        "ba2": 2, "ba3": 3, "irc2": 2, "irc3": 3, "ba_irc": 4,
+        "cap1": 1, "cap2": 2, "blp1": 1, "ic1": 1, "bar1": 1,
+        "irbc15": 3, "irbc16": 4,
+    }
+    if extra_hb_id and extra_hb_id != "none":
+        req_pts += _ehb_extra_pts.get(extra_hb_id, 0)
+
+    return req_pts, needs_caustic
+
+
+def check_wax_stat_feasibility(item, wax_slots, sub_idx, row_idx, col_idx, extra_hb_idx=0, has_req_ability=True):
+    """
+    Проверяет физическую достижимость выбранного стата с текущими восками.
+    Возвращает:
+      - None — стат полностью достижим;
+      - {"level": "impossible", ...} — при 1–4 восках физически НЕВОЗМОЖНО получить такой стат;
+      - {"level": "note", ...} — при 5/5 Waxed (где по умолчанию стоят 5× Hard = 10 очк.)
+        не блокирует цену, но подсказывает, что для этого ролла нужны Caustic-воски.
+    """
+    if not item or item.get("type") != "beequip":
+        return None
+    slots = [str(s or "").lower() for s in (wax_slots or [])[:5]]
+    used = sum(1 for s in slots if s)
+    if used <= 0:
+        return None
+
+    caustics = sum(1 for s in slots if s == "caustic")
+    hards = sum(1 for s in slots if s == "hard")
+    softs = sum(1 for s in slots if s == "soft")
+    avail_pts = caustics * 4 + hards * 2 + softs * 1
+
+    subs = item.get("subtables", [])
+    if not subs or not (0 <= sub_idx < len(subs)):
+        return None
+    sub = subs[sub_idx]
+    if not sub.get("rows") or not (0 <= row_idx < len(sub["rows"])):
+        return None
+    r_lbl = sub["rows"][row_idx][0]
+    c_lbl = sub["cols"][col_idx] if (sub.get("cols") and 0 <= col_idx < len(sub["cols"])) else ""
+    ehb_opts = get_extra_hb_options(item["key"], sub.get("title", ""))
+    ehb_id = ehb_opts[extra_hb_idx]["id"] if (ehb_opts and 0 <= extra_hb_idx < len(ehb_opts)) else "none"
+
+    req_pts, needs_caustic = _calc_cell_upgrade_requirements(
+        item["key"], sub.get("title", ""), r_lbl, c_lbl, extra_hb_id=ehb_id, has_req_ability=has_req_ability
+    )
+    missing_caustic = bool(needs_caustic and caustics == 0)
+    short_pts = req_pts > avail_pts
+
+    if not short_pts and not missing_caustic:
+        return None
+
+    min_c = max(1 if needs_caustic else 0, int(math.ceil(req_pts / 4.0)))
+    min_h = int(math.ceil(req_pts / 2.0)) if not needs_caustic else None
+
+    if used >= 5:
+        # На 5/5 Waxed не блокируем ручной просмотр (по умолчанию 5× Hard = 10 pts),
+        # просто показываем аккуратную заметку о необходимости Caustic-восков.
+        if min_c > 5:
+            return None
+        note_en = f"Requires ≥{min_c} Caustic wax{'es' if min_c > 1 else ''} (≥{req_pts} upg pts)"
+        note_ru = f"Требуется ≥{min_c} Caustic-воск{'а' if 2 <= min_c <= 4 else ('ов' if min_c >= 5 else '')} (≥{req_pts} очк.)"
+        return {
+            "level": "note", "req_pts": req_pts, "avail_pts": avail_pts,
+            "min_caustics": min_c, "note_en": note_en, "note_ru": note_ru,
+        }
+
+    # При 1–4 восках: жёсткий физический блок фейковой цены!
+    if missing_caustic and not short_pts:
+        short_en = f"Needs Caustic wax (not possible with {used}/5 non-Caustic)"
+        short_ru = f"Нужен Caustic-воск (невозможно с {used}/5 без Caustic)"
+        detail_en = f"This roll requires at least 1 Caustic Wax (current slots have 0 Caustic)."
+        detail_ru = f"Этот ролл требует минимум 1 Caustic Wax (в текущих слотах нет Caustic)."
+    else:
+        req_hint_en = f"min {min_c} Caustic" + (f" or {min_h} Hard" if (min_h and min_h <= 5) else "")
+        req_hint_ru = f"мин. {min_c} Caustic" + (f" или {min_h} Hard" if (min_h and min_h <= 5) else "")
+        short_en = f"Needs ≥{req_pts} upg pts ({req_hint_en}); current = max {avail_pts}"
+        short_ru = f"Нужно ≥{req_pts} очк. ({req_hint_ru}); сейчас макс. {avail_pts}"
+        detail_en = f"Physically impossible with {used}/5 waxes ({avail_pts} max upg pts). Needs ≥{req_pts} upg pts ({req_hint_en})."
+        detail_ru = f"Физически невозможно с {used}/5 восков (макс. {avail_pts} очк.). Нужно ≥{req_pts} очк. ({req_hint_ru})."
+
+    return {
+        "level": "impossible", "used": used, "req_pts": req_pts, "avail_pts": avail_pts,
+        "needs_caustic": missing_caustic, "min_caustics": min_c,
+        "short_en": short_en, "short_ru": short_ru,
+        "detail_en": detail_en, "detail_ru": detail_ru,
+    }
+
+
 # ───────────── Универсальная система 2-го / дополнительного Hive Bonus (все мульти-HB биквипы BSS) ─────────────
 def _ehb_opt(oid, en, ru, m_lo=1.0, m_hi=1.0, a_lo=0.0, a_hi=0.0, note_en="", note_ru="", match_fn=None):
     return {
@@ -5884,6 +6306,12 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
     waxed_live_sub = ""
     waxed_live_note = ""
 
+    wax_feas = check_wax_stat_feasibility(
+        item, wax_slots, sub_idx, row_idx, col_idx,
+        extra_hb_idx=extra_hb_idx, has_req_ability=has_req_ability,
+    ) if (wax_mode != "unwaxed" and not below_min and not missing_req) else None
+    wax_impossible = bool(wax_feas and wax_feas.get("level") == "impossible")
+
     if missing_req:
         req_short = req_rule[2]
         stat_lo, stat_hi = 0.0, 0.0
@@ -5895,6 +6323,16 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
             if CURRENT_LANG == "en"
             else f"Нет обязательной способности {req_short}  •  {wax_txt}, {pot}★"
         )
+    elif wax_impossible:
+        stat_lo, stat_hi = None, None
+        stat_price_str = (
+            f"Impossible ({wax_feas['used']}/5)" if CURRENT_LANG == "en"
+            else f"Невозможно ({wax_feas['used']}/5)"
+        )
+        stat_color_key = "RED"
+        waxed_live_sub = wax_feas["short_en"] if CURRENT_LANG == "en" else wax_feas["short_ru"]
+        combo_str = "Impossible roll" if CURRENT_LANG == "en" else "Невозможный ролл"
+        why_txt = wax_feas["detail_en"] if CURRENT_LANG == "en" else wax_feas["detail_ru"]
     elif below_min:
         bm_sk = below_min["skey"].upper()
         bm_act = fmt_num(below_min["actual"])
@@ -6002,15 +6440,15 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                 stat_price_str = f"{stat_price_str} ↑"
             stat_color_key = price_color_key(stat_lo, stat_hi)
 
-    # Расчёт вероятностного EV для Caustic / частичного вощения
+    # Расчёт вероятностного EV для Caustic / частичного вощения (НИКОГДА не рисуем EV для невозможного ролла!)
     wax_ev = estimate_wax_ev(
         item, pot, wax_slots, unw_lo, unw_hi, stat_lo, stat_hi, turp_lo, turp_hi, missing_req=missing_req,
-    ) if wax_mode == "partial" else None
+    ) if (wax_mode == "partial" and not wax_impossible) else None
 
     stat_mid = ((stat_lo + stat_hi) / 2.0) if stat_lo is not None else -1.0
     turp_mid = ((turp_lo + turp_hi) / 2.0) if (turp_lo is not None and turp_hi > 0) else -1.0
     ev_mid = ((wax_ev["ev_lo"] + wax_ev["ev_hi"]) / 2.0) if wax_ev else -1.0
-    turp_better = (turp_mid > 0.0) and (stat_lo is None or turp_mid > stat_mid + 0.05) and (turp_mid > ev_mid)
+    turp_better = (not wax_impossible) and (turp_mid > 0.0) and (stat_lo is None or turp_mid > stat_mid + 0.05) and (turp_mid > ev_mid)
 
     turp_title = tr("turp_better", pot=pot) if turp_better else tr("turp_sub", pot=pot)
     turp_color_key = "GREEN" if turp_better else "MUTED"
@@ -6022,7 +6460,15 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         extra_parts.append(waxed_live_note)
     if turp_formula:
         extra_parts.append(turp_formula)
-    if wax_mode == "partial":
+    if wax_impossible:
+        extra_parts.append(
+            "Add more waxes or pick an achievable stat below (marked without ⛔)."
+            if CURRENT_LANG == "en"
+            else "Добавьте больше восков или выберите достижимый стат ниже (без значка ⛔)."
+        )
+    elif wax_feas and wax_feas.get("level") == "note":
+        extra_parts.append(wax_feas["note_en"] if CURRENT_LANG == "en" else wax_feas["note_ru"])
+    if wax_mode == "partial" and not wax_impossible:
         rem = (5 - waxes_count) if waxes_count else "1–4"
         extra_parts.append(
             f"Open wax slots: {rem} (overpay upside ↑)" if CURRENT_LANG == "en"
@@ -9845,6 +10291,48 @@ class BSSPhoenixCTkApp:
         self.bq_pot = p
         self._recalc_beequip()
 
+    def _clamp_to_feasible_cell(self):
+        """Вариант А: при переключении на 1–4 воска автоматически переводит невозможный стат на лучший физически достижимый."""
+        it = self.current_item
+        if not it or it.get("type") != "beequip" or self.bq_wax_mode != "partial":
+            return
+        req_ab = self.req_ab_var.get()
+        cur_f = check_wax_stat_feasibility(
+            it, self.bq_wax_slots, self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx,
+            extra_hb_idx=getattr(self, "bq_extra_hb_idx", 0), has_req_ability=req_ab,
+        )
+        if not (cur_f and cur_f.get("level") == "impossible"):
+            return
+        # Сначала пробуем сбросить 2-й бонус
+        if getattr(self, "bq_extra_hb_idx", 0) > 0:
+            f0 = check_wax_stat_feasibility(
+                it, self.bq_wax_slots, self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx,
+                extra_hb_idx=0, has_req_ability=req_ab,
+            )
+            if not (f0 and f0.get("level") == "impossible"):
+                self.bq_extra_hb_idx = 0
+                return
+        self.bq_extra_hb_idx = 0
+        subs = it.get("subtables", [])
+        if not subs or not (0 <= self.bq_sub_idx < len(subs)):
+            return
+        sub = subs[self.bq_sub_idx]
+        # Ищем ближайший достижимый (ri, ci) вниз от текущего выбора (наиболее высокий валидный стат!)
+        best = None
+        for ri in range(len(sub["rows"])):
+            for ci in range(len(sub["cols"])):
+                f = check_wax_stat_feasibility(
+                    it, self.bq_wax_slots, self.bq_sub_idx, ri, ci, extra_hb_idx=0, has_req_ability=req_ab,
+                )
+                if not (f and f.get("level") == "impossible"):
+                    # Предпочитаем максимально близкий (не выше текущего) и с большим суммарным индексом
+                    dist = abs(ri - self.bq_row_idx) + abs(ci - self.bq_col_idx)
+                    cand = (ri <= self.bq_row_idx and ci <= self.bq_col_idx, ri + ci, -dist, ri, ci)
+                    if best is None or cand > best:
+                        best = cand
+        if best is not None:
+            self.bq_row_idx, self.bq_col_idx = best[3], best[4]
+
     def _set_wax_preset(self, pre):
         if pre == "unwaxed":
             self.bq_wax_slots = ["", "", "", "", ""]
@@ -9853,6 +10341,9 @@ class BSSPhoenixCTkApp:
         else:
             self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
         self._sync_wax_mode()
+        self._clamp_to_feasible_cell()
+        if self.current_item and self.current_item.get("type") == "beequip":
+            self._populate_row_col_opts(self.current_item)
         self._recalc_beequip()
 
     def _cycle_wax_slot(self, idx):
@@ -9860,11 +10351,17 @@ class BSSPhoenixCTkApp:
         cur = self.bq_wax_slots[idx]
         self.bq_wax_slots[idx] = order[(order.index(cur) + 1) % len(order)] if cur in order else ""
         self._sync_wax_mode()
+        self._clamp_to_feasible_cell()
+        if self.current_item and self.current_item.get("type") == "beequip":
+            self._populate_row_col_opts(self.current_item)
         self._recalc_beequip()
 
     def _clear_wax_slot(self, idx):
         self.bq_wax_slots[idx] = ""
         self._sync_wax_mode()
+        self._clamp_to_feasible_cell()
+        if self.current_item and self.current_item.get("type") == "beequip":
+            self._populate_row_col_opts(self.current_item)
         self._recalc_beequip()
 
     def _populate_beequip_dropdowns(self, item):
@@ -9889,28 +10386,57 @@ class BSSPhoenixCTkApp:
         subs = item.get("subtables", [])
         ik = item.get("key", "")
         self._row_vals, self._col_vals = [], []
+        self._row_disp, self._col_disp, self._hb2_disp = [], [], []
         if subs:
-            sub = subs[min(self.bq_sub_idx, len(subs) - 1)]
+            si = min(self.bq_sub_idx, len(subs) - 1)
+            sub = subs[si]
             self._row_vals = [expand_stat_readable(r[0], item_key=ik) for r in sub["rows"]]
             self._col_vals = [expand_stat_readable(c, item_key=ik) for c in sub["cols"]]
+            is_partial = (self.bq_wax_mode == "partial")
+            req_ab = self.req_ab_var.get()
+
             if len(self._row_vals) > 1:
                 self.bq_row_idx = min(self.bq_row_idx, len(self._row_vals) - 1)
-                self.opt_rows["row"][1].configure(values=self._row_vals)
-                self.opt_rows["row"][1].set(self._row_vals[self.bq_row_idx])
+                for ri, lbl in enumerate(self._row_vals):
+                    if is_partial:
+                        # Строка невозможна, только если НИ ОДИН столбец в ней не достижим с текущими восками
+                        any_ok = any(
+                            not (check_wax_stat_feasibility(item, self.bq_wax_slots, si, ri, ci, 0, req_ab) or {}).get("level") == "impossible"
+                            for ci in range(len(self._col_vals))
+                        )
+                        self._row_disp.append(lbl if any_ok else f"⛔ {lbl}")
+                    else:
+                        self._row_disp.append(lbl)
+                self.opt_rows["row"][1].configure(values=self._row_disp)
+                self.opt_rows["row"][1].set(self._row_disp[self.bq_row_idx])
             else:
                 self.bq_row_idx = 0
+
             if len(self._col_vals) > 1:
                 self.bq_col_idx = min(self.bq_col_idx, len(self._col_vals) - 1)
-                self.opt_rows["col"][1].configure(values=self._col_vals)
-                self.opt_rows["col"][1].set(self._col_vals[self.bq_col_idx])
+                for ci, lbl in enumerate(self._col_vals):
+                    if is_partial:
+                        f = check_wax_stat_feasibility(item, self.bq_wax_slots, si, self.bq_row_idx, ci, 0, req_ab)
+                        self._col_disp.append(f"⛔ {lbl}" if (f and f.get("level") == "impossible") else lbl)
+                    else:
+                        self._col_disp.append(lbl)
+                self.opt_rows["col"][1].configure(values=self._col_disp)
+                self.opt_rows["col"][1].set(self._col_disp[self.bq_col_idx])
             else:
                 self.bq_col_idx = 0
+
             ehb_opts = get_extra_hb_options(ik, sub.get("title", ""))
             self._hb2_vals = [o["label_en"] if CURRENT_LANG == "en" else o["label_ru"] for o in ehb_opts]
             if len(self._hb2_vals) > 1:
                 self.bq_extra_hb_idx = min(getattr(self, "bq_extra_hb_idx", 0), len(self._hb2_vals) - 1)
-                self.opt_rows["hb2"][1].configure(values=self._hb2_vals)
-                self.opt_rows["hb2"][1].set(self._hb2_vals[self.bq_extra_hb_idx])
+                for hi, lbl in enumerate(self._hb2_vals):
+                    if is_partial and hi > 0:
+                        f = check_wax_stat_feasibility(item, self.bq_wax_slots, si, self.bq_row_idx, self.bq_col_idx, hi, req_ab)
+                        self._hb2_disp.append(f"⛔ {lbl}" if (f and f.get("level") == "impossible") else lbl)
+                    else:
+                        self._hb2_disp.append(lbl)
+                self.opt_rows["hb2"][1].configure(values=self._hb2_disp)
+                self.opt_rows["hb2"][1].set(self._hb2_disp[self.bq_extra_hb_idx])
             else:
                 self.bq_extra_hb_idx = 0
                 self._hb2_vals = []
@@ -9921,26 +10447,34 @@ class BSSPhoenixCTkApp:
             self.bq_row_idx = self.bq_col_idx = self.bq_extra_hb_idx = 0
             self.bq_below_min = None
             self.bq_wax_deltas = {}
+            self._clamp_to_feasible_cell()
             self._populate_row_col_opts(self.current_item)
             self._recalc_beequip()
 
     def _on_hb2_opt(self, val):
-        if val in getattr(self, "_hb2_vals", []):
-            self.bq_extra_hb_idx = self._hb2_vals.index(val)
+        clean = val[2:] if isinstance(val, str) and val.startswith("⛔ ") else val
+        if clean in getattr(self, "_hb2_vals", []):
+            self.bq_extra_hb_idx = self._hb2_vals.index(clean)
             self._recalc_beequip()
 
     def _on_row_opt(self, val):
-        if val in self._row_vals:
-            self.bq_row_idx = self._row_vals.index(val)
+        clean = val[2:] if isinstance(val, str) and val.startswith("⛔ ") else val
+        if clean in self._row_vals:
+            self.bq_row_idx = self._row_vals.index(clean)
             self.bq_below_min = None
             self.bq_wax_deltas = {}
+            if self.bq_wax_mode == "partial" and self.current_item:
+                self._populate_row_col_opts(self.current_item)
             self._recalc_beequip()
 
     def _on_col_opt(self, val):
-        if val in self._col_vals:
-            self.bq_col_idx = self._col_vals.index(val)
+        clean = val[2:] if isinstance(val, str) and val.startswith("⛔ ") else val
+        if clean in self._col_vals:
+            self.bq_col_idx = self._col_vals.index(clean)
             self.bq_below_min = None
             self.bq_wax_deltas = {}
+            if self.bq_wax_mode == "partial" and self.current_item:
+                self._populate_row_col_opts(self.current_item)
             self._recalc_beequip()
 
     def _on_unw_opt(self, val):
