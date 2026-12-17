@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.23",
+  "app_version": "1.24",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-17T09:46:30Z",
+  "released_at": "2026-12-17T10:34:22Z",
   "changelog": [
-    "Strict separation between green Bee Stats and yellow Hive Bonuses across all 41 beequips (fixing Pink Shades Super-Crit Chance and similar overlaps), garbled Pollen tag deduplication, and an opaque frozen-screen scan overlay that eliminates Windows 11/NVIDIA MPO black bars."
+    "Discounted valuation when one stat is below a table minimum while a second stat or branch has value (Camphor Lip Balm, Elf Cap, Bead Lizard, Smiley Sticker, Festive Wreath, Charm Bracelet, and all 41 beequips), Electric Candle top-roll hints and cleaner OCR tags, and deeper Windows 11 144Hz DWM/MPO anti-flicker fixes for scan overlay and tooltips."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "20effce32a9f07cb265ff526e05b208655df95fe059f39dcc853bbbc86d4a676",
-    "size": 625500,
+    "sha256": "2db80abf88dfdf07da20838041a2305bd88c1c62dcd2981a5dc2b3145def49fa",
+    "size": 636842,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "ac0d9d84bbe3935989833472c6836534215632b773a3e1d3bd1af2a08eda6398",
-    "size": 21797355,
+    "sha256": "c29729cee11f2bdb68e6ff1667edf5f4aa073de622c408f685c06ef62c55aa84",
+    "size": 21799634,
     "url": ""
   }
 }

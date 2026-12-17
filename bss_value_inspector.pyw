@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.23"
+APP_VERSION = "1.24"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -863,7 +863,7 @@ STAT_PATTERNS = [
     (r"bubble\s*pollen", "bp"),
     (r"gather(?:ing|mg|ng)?\s*[b8]ubbles?(?:\s*chance)?", "gbc"),
     (r"gather(?:ing|mg|ng)?\s*flames?(?:\s*chance)?", "gfc"),
-    (r"flame\s*pollen", "fp"),
+    (r"flames?\s*pollen", "fp"),
     (r"white\s*(?:[fh][il1e]{1,3}ld(?:\s*capacity)?|capacity)", "wfc"),
     (r"blue\s*(?:[fh][il1e]{1,3}ld(?:\s*capacity)?|capacity)", "bfc"),
     (r"red\s*(?:[fh][il1e]{1,3}ld(?:\s*capacity)?|capacity)", "rfc"),
@@ -4737,9 +4737,10 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             is_at_hive_tail = bool(cur_is_cr_prefix and re.match(r"^(?:at\s+)?hive\b", nxt_clean_lead, re.I))
             is_wrap_tail = bool(
                 nxt_clean_lead
+                and (cur_yellow == nxt_yellow)
                 and (is_at_hive_tail or not _has_complete_stat(cur))
                 and not (len(nxt_words) >= 2 and _has_complete_stat(nxt_clean_lead) and not is_at_hive_tail)
-                and not re.match(r"^[+\d]", nxt_clean_lead)
+                and not re.match(r"^[+\-×x\d]", nxt_clean_lead)
                 and len(nxt_clean_lead) <= 26
                 and re.search(r"(duration|pollen|power|chance|rate|capacity|amount|energy|lifespan|conversion|attack|mark|link|band|hive|tokens|time|wax)", nxt_clean_lead, re.I)
             )
@@ -4775,6 +4776,10 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             or ("hive]" in ll)
             or bool(re.search(r"\bhb\b|h[il1]ve\s*b[o0]n", ll))
         )
+        # Если на предыдущей строке был обрывок '[Hive Bonus] Pepper Patch', а текущая строка —
+        # самостоятельный зелёный Bee Stat ('+30 Gather Amount'), сбрасываем pending_hb!
+        if pending_hb and not is_yellow_hb and not line_has_hb and re.match(r"^[+\-×x]?\s*\d", ll):
+            pending_hb = False
         is_hb = line_has_hb or pending_hb or is_yellow_hb
 
         # Способности
@@ -5649,10 +5654,10 @@ def check_below_min_tier_for_ocr(item, sub_idx, row_idx, col_idx, bq_info):
     c_lbl = sub["cols"][col_idx]
     checks = []
     if col_idx == 0:
-        checks.append(c_lbl)
+        checks.append(("col", c_lbl))
     if row_idx == 0:
-        checks.append(r_lbl)
-    for lbl in checks:
+        checks.append(("row", r_lbl))
+    for axis_kind, lbl in checks:
         req = _extract_axis_min_req(lbl, item_key=ik)
         if not req:
             continue
@@ -5672,6 +5677,7 @@ def check_below_min_tier_for_ocr(item, sub_idx, row_idx, col_idx, bq_info):
                 "skey": skey,
                 "actual": act,
                 "min_req": min_v,
+                "axis": axis_kind,
                 "axis_label": expand_stat_readable(lbl, item_key=ik),
             }
     return None
@@ -5754,13 +5760,20 @@ def _summarize_top_wax_rolls(item, max_items=3):
     ik = item.get("key", "")
     subs = item.get("subtables") or []
     best_per_sub = []
-    for sub in subs:
+    for si, sub in enumerate(subs):
         stitle = sub.get("title", "")
         cols = sub.get("cols", [])
         top_c = None
-        for r_lbl, vals in sub.get("rows", []):
+        for ri, (r_lbl, vals) in enumerate(sub.get("rows", [])):
             for ci, cell in enumerate(vals):
                 _, lo, hi, _, is_ps = parse_price_info(cell)
+                is_est_cell = False
+                if (lo is None or is_ps) and "tbd" in str(cell).lower():
+                    est = estimate_tbd_cell(item, si, ri, ci)
+                    if est:
+                        lo, hi = est
+                        is_est_cell = True
+                        is_ps = False
                 if lo is None or is_ps:
                     continue
                 c_lbl = cols[ci] if ci < len(cols) else ""
@@ -5778,7 +5791,8 @@ def _summarize_top_wax_rolls(item, max_items=3):
                         if ex and ex not in ("Base value", "Базовая цена", "Value", "Цена", "Any stats", "Любые статы", "Base", "Базовый", "Rose Headband"):
                             parts.append(ex)
                     desc = " + ".join(dict.fromkeys(parts)) or stitle or "Top roll"
-                    top_c = (mid, desc, _short_range(lo, hi))
+                    rng_txt = ("~" if is_est_cell else "") + _short_range(lo, hi)
+                    top_c = (mid, desc, rng_txt)
         if top_c:
             best_per_sub.append(top_c)
     if not best_per_sub:
@@ -6716,6 +6730,135 @@ def find_best_extra_hb_for_ocr(item, sub_idx, info):
     return 0
 
 
+
+def _round_est_val(v):
+    if v < 0.25:
+        return round(v, 2)
+    if v < 2.0:
+        return round(v * 4.0) / 4.0
+    if v < 10.0:
+        return round(v * 2.0) / 2.0
+    return float(round(v))
+
+
+def _estimate_below_min_value(item, sub_idx, row_idx, col_idx, below_min):
+    """
+    Универсальная оценка со скидкой для ВСЕХ 41 биквипов, когда один из статов чуть ниже
+    минимального столбца/строки таблицы (напр. Camphor Lip Balm 12% BP + 2-6% GBP,
+    Elf Cap 1% CRAH + 5% HAH, Bead Lizard 10% GBC + Token Link + 2% BAP, Smiley 4% MD + HM),
+    но второй стат / ветка имеет реальную ценность.
+    Если граничная ячейка == 0 или таблица одномерная без второго ценного стата -> возвращает None (остаётся 'Below table').
+    """
+    if not item or not below_min:
+        return None
+    subs = item.get("subtables") or []
+    if not (0 <= sub_idx < len(subs)):
+        return None
+    sub = subs[sub_idx]
+    rows = sub.get("rows") or []
+    cols = sub.get("cols") or []
+    if not (0 <= row_idx < len(rows) and 0 <= col_idx < len(cols)):
+        return None
+
+    ik = item.get("key", "")
+    stitle = sub.get("title", "")
+    st_low = stitle.lower()
+    is_special_branch = any(k in st_low for k in ("token link", "with hm", "honey mark", "with hft", "with ar", "with melody"))
+    axis = below_min.get("axis") or ("col" if col_idx == 0 else "row")
+    is_col = (axis == "col")
+
+    # Одноосевые таблицы (без второго ценного стата и не спец-ветка способности) не дисконтируем — они реально ниже минимума
+    other_len = len(rows) if is_col else len(cols)
+    if other_len <= 1 and not is_special_branch:
+        return None
+
+    def _cell_range(ri, ci):
+        if not (0 <= ri < len(rows) and 0 <= ci < len(cols)):
+            return None, None
+        vals = rows[ri][1]
+        if not (0 <= ci < len(vals)):
+            return None, None
+        cell = vals[ci]
+        _, lo, hi, _, is_ps = parse_price_info(cell)
+        if (lo is None or is_ps) and "tbd" in str(cell).lower():
+            est = estimate_tbd_cell(item, sub_idx, ri, ci)
+            if est:
+                lo, hi = est
+                is_ps = False
+        if lo is None or is_ps:
+            return None, None
+        hi = lo if hi is None else hi
+        adj = get_waxed_adjustment(ik, stitle, rows[ri][0], cols[ci], lo, hi)
+        if adj:
+            lo, hi = adj["low"], adj["high"]
+        return float(lo), float(hi)
+
+    b_lo, b_hi = _cell_range(row_idx, col_idx)
+    if b_lo is None or b_hi is None or b_hi < 1.0:
+        return None
+
+    skey = below_min["skey"]
+    deficit = max(0.0, float(below_min["min_req"]) - float(below_min["actual"]))
+    if deficit <= 0.0:
+        return None
+
+    # Жёсткий порог Charm Bracelet: 3% AR — главный восковый брейкпоинт (<3% AR падает в ~20-50 раз)
+    if ik == "charmbracelet" and skey == "ar":
+        r_low = rows[row_idx][0].lower()
+        if "no hb" in r_low or row_idx == 0:
+            return None
+        discount = 0.05 if deficit <= 1.05 else 0.02
+    else:
+        # Измеряем эмпирический шаг цены вдоль оси, которая ниже минимума (между tier 0 и tier 1)
+        b_mid = (b_lo + b_hi) / 2.0
+        n_lo, n_hi = _cell_range(row_idx, col_idx + 1) if is_col else _cell_range(row_idx + 1, col_idx)
+        n_mid = ((n_lo + n_hi) / 2.0) if (n_lo is not None and n_hi is not None) else None
+        step_units = 1.0
+        if is_col and col_idx + 1 < len(cols):
+            nxt_req = _extract_axis_min_req(cols[col_idx + 1], item_key=ik)
+            if nxt_req and nxt_req[0] == skey and nxt_req[1] > below_min["min_req"]:
+                step_units = max(1.0, float(nxt_req[1]) - float(below_min["min_req"]))
+        elif (not is_col) and row_idx + 1 < len(rows):
+            nxt_req = _extract_axis_min_req(rows[row_idx + 1][0], item_key=ik)
+            if nxt_req and nxt_req[0] == skey and nxt_req[1] > below_min["min_req"]:
+                step_units = max(1.0, float(nxt_req[1]) - float(below_min["min_req"]))
+        if n_mid is not None and n_mid > b_mid > 0.0:
+            per_unit = (n_mid / b_mid) ** (1.0 / step_units)
+            per_unit = max(1.20, min(2.25, per_unit))
+        else:
+            per_unit = 1.35
+        discount = (1.0 / per_unit) ** deficit
+        discount = max(0.06, min(0.80, discount))
+
+    est_lo = _round_est_val(b_lo * discount)
+    est_hi = _round_est_val(b_hi * discount)
+    if est_hi < 0.25:
+        return None
+    if est_lo < 0.25 and est_hi >= 0.5:
+        est_lo = 0.25
+    if est_lo > est_hi:
+        est_lo = est_hi
+    if est_lo == est_hi and est_hi >= 0.5:
+        if est_hi < 2.0:
+            est_hi = _round_est_val(est_lo + 0.25)
+        elif est_hi < 10.0:
+            est_hi = _round_est_val(est_lo + 0.5)
+        else:
+            est_hi = float(round(est_lo * 1.12))
+
+    other_raw = rows[row_idx][0] if is_col else cols[col_idx]
+    other_ex = expand_stat_readable(other_raw, item_key=ik)
+    if other_ex in ("Базовая цена", "Base value", "Цена", "Value", "Любые статы", "Any stats", "Базовый", "Rose Headband"):
+        other_ex = ""
+    return {
+        "lo": est_lo,
+        "hi": est_hi,
+        "bound_str": _short_range(b_lo, b_hi),
+        "other_label": other_ex,
+        "sub_title": stitle if (stitle not in ("Main", "Основная", "Capacity", "CRAH") and not stitle.startswith("Pinecone")) else "",
+    }
+
+
 def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count=None,
                      has_req_ability=True, unw_stat_idx=0, wax_slots=None, below_min=None,
                      prewax_unw_idx=None, wax_deltas=None, extra_hb_idx=0, extra_hb_detected=None):
@@ -6933,16 +7076,36 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         bm_sk = below_min["skey"].upper()
         bm_act = fmt_num(below_min["actual"])
         bm_min = fmt_num(below_min["min_req"])
-        unit = "x" if below_min["skey"] == "ppp" else "%"
-        stat_lo, stat_hi = 0.0, 0.0
-        stat_price_str = f"Below table (<{bm_min}{unit})" if CURRENT_LANG == "en" else f"Ниже таблицы (<{bm_min}{unit})"
-        stat_color_key = "MUTED"
-        combo_str = f"{bm_act}{unit} {bm_sk} (<{bm_min}{unit})"
-        why_txt = (
-            f"Rolled {bm_act}{unit} {bm_sk} (table starts at {bm_min}{unit})  •  {wax_txt}, {pot}★"
-            if CURRENT_LANG == "en"
-            else f"Выпало {bm_act}{unit} {bm_sk} (таблица от {bm_min}{unit})  •  {wax_txt}, {pot}★"
-        )
+        unit = "x" if below_min["skey"] in ("ppp", "ba") else ("" if below_min["skey"] in ("ca", "ga", "cap_flat") else "%")
+        bm_est = _estimate_below_min_value(item, sub_idx, row_idx, col_idx, below_min)
+        if bm_est:
+            stat_lo, stat_hi = bm_est["lo"], bm_est["hi"]
+            waxed_est = True
+            stat_price_str = f"~{fmt_signs(stat_lo, stat_hi)}"
+            stat_color_key = "GOLD" if stat_hi >= 10 else ("TEXT" if stat_hi >= 1 else "MUTED")
+            waxed_live_sub = (
+                f"Below {bm_min}{unit} {bm_sk} min ({bm_act}{unit}) • est. from {bm_min}{unit} ({bm_est['bound_str']}s)"
+                if CURRENT_LANG == "en"
+                else f"Ниже {bm_min}{unit} {bm_sk} ({bm_act}{unit}) • скидка от {bm_min}{unit} ({bm_est['bound_str']}s)"
+            )
+            c_parts = []
+            if bm_est.get("sub_title"):
+                c_parts.append(bm_est["sub_title"])
+            c_parts.append(f"{bm_act}{unit} {bm_sk} (<{bm_min}{unit})")
+            if bm_est.get("other_label"):
+                c_parts.append(bm_est["other_label"])
+            combo_str = " + ".join(dict.fromkeys(c_parts))
+            why_txt = f"{combo_str}  •  {wax_txt}, {pot}★"
+        else:
+            stat_lo, stat_hi = 0.0, 0.0
+            stat_price_str = f"Below table (<{bm_min}{unit})" if CURRENT_LANG == "en" else f"Ниже таблицы (<{bm_min}{unit})"
+            stat_color_key = "MUTED"
+            combo_str = f"{bm_act}{unit} {bm_sk} (<{bm_min}{unit})"
+            why_txt = (
+                f"Rolled {bm_act}{unit} {bm_sk} (table starts at {bm_min}{unit})  •  {wax_txt}, {pot}★"
+                if CURRENT_LANG == "en"
+                else f"Выпало {bm_act}{unit} {bm_sk} (таблица от {bm_min}{unit})  •  {wax_txt}, {pot}★"
+            )
     else:
         if req_rule and has_req_ability:
             readable_parts.append(req_rule[2])
@@ -8774,12 +8937,36 @@ def get_roblox_user(user_id):
     return info
 
 
+def _set_tool_window_no_anim(win, no_activate=False):
+    """Помечает вспомогательное окно как WS_EX_TOOLWINDOW и отключает DWM-анимации показа/скрытия,
+    чтобы Windows 11 DWM / NVIDIA 144Hz MPO не переключал DirectFlip-плоскости поверх DirectX-игр."""
+    try:
+        win.update_idletasks()
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
+        GWL_EXSTYLE = -20
+        WS_EX_TOOLWINDOW = 0x00000080
+        WS_EX_APPWINDOW = 0x00040000
+        WS_EX_NOACTIVATE = 0x08000000
+        ex = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        new_ex = (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW
+        if no_activate:
+            new_ex |= WS_EX_NOACTIVATE
+        if new_ex != ex:
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_ex)
+        val = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 3, ctypes.byref(val), ctypes.sizeof(val))  # DWMWA_TRANSITIONS_FORCEDISABLED
+    except Exception:
+        pass
+
+
 # ───────────── Оверлей выделения области мышкой (Рамка) ─────────────
 class SnipOverlay:
     """
-    Непрозрачный (без WS_EX_LAYERED / -alpha!) полноэкранный оверлей на базе замороженного снимка экрана.
-    Полностью исключает конфликт Windows 11 MPO / NVIDIA (чёрные полосы поверх DirectX-игр вроде Roblox)
-    и мгновенно вырезает чистый исходный фрагмент без повторного захвата экрана.
+    Непрозрачный (без WS_EX_LAYERED и без fullscreen DirectFlip!) оверлей на базе замороженного снимка экрана:
+    - высота на 1px меньше экрана (vh - 1) + WS_EX_TOOLWINDOW + DWMWA_TRANSITIONS_FORCEDISABLED:
+      Windows 11 DWM никогда не классифицирует окно как Fullscreen DirectFlip takeover поверх Roblox 144Hz!
+    - рисуется полностью скрытым (withdraw -> PhotoImage -> deiconify), без чёрной вспышки кадра.
     """
     _DIM_LUT = [((i * 170) >> 8) for i in range(256)] * 3
 
@@ -8796,16 +8983,19 @@ class SnipOverlay:
         self._bg_photo = None
 
         self.vx, self.vy, self.vw, self.vh = get_virtual_screen_rect()
+        # На 1px ниже полного монитора: гарантированно отключает Windows DWM Fullscreen Independent Flip / MPO handover!
+        self._ov_h = max(120, self.vh - 1)
         if self._full_img is None:
             try:
                 from PIL import ImageGrab
-                self._full_img = ImageGrab.grab(all_screens=True).convert("RGB")
+                self._full_img = ImageGrab.grab(include_layered_windows=False, all_screens=True).convert("RGB")
             except Exception:
                 self._full_img = None
 
         self.win = tk.Toplevel(root)
+        self.win.withdraw()
         self.win.overrideredirect(True)
-        self.win.geometry(f"{self.vw}x{self.vh}+{self.vx}+{self.vy}")
+        self.win.geometry(f"{self.vw}x{self._ov_h}+{self.vx}+{self.vy}")
         self.win.attributes("-topmost", True)
         self.win.configure(bg="#0a0d12", cursor="crosshair")
 
@@ -8818,6 +9008,8 @@ class SnipOverlay:
                 disp_img = self._full_img
                 if disp_img.size != (self.vw, self.vh):
                     disp_img = disp_img.resize((self.vw, self.vh), _PILImage.Resampling.BILINEAR)
+                if disp_img.height > self._ov_h:
+                    disp_img = disp_img.crop((0, 0, self.vw, self._ov_h))
                 dimmed = disp_img.point(self._DIM_LUT)
                 self._bg_photo = _ImageTk.PhotoImage(dimmed)
                 self.canvas.create_image(0, 0, anchor="nw", image=self._bg_photo)
@@ -8845,6 +9037,9 @@ class SnipOverlay:
         self.canvas.bind("<ButtonRelease-1>", self._on_release)
         self.canvas.bind("<Button-3>", self._cancel)
         self.win.bind("<Escape>", self._cancel)
+        _set_tool_window_no_anim(self.win, no_activate=False)
+        self.win.deiconify()
+        self.win.lift()
         self.win.focus_force()
 
     def _finish(self, rect):
@@ -8868,8 +9063,6 @@ class SnipOverlay:
         self._full_img = None
         self._bg_photo = None
         try:
-            self.win.withdraw()
-            self.win.update_idletasks()
             self.win.destroy()
         except Exception:
             pass
@@ -10599,6 +10792,7 @@ class BSSPhoenixCTkApp:
         try:
             P = self.P
             tw = tk.Toplevel(self.root)
+            tw.withdraw()
             tw.overrideredirect(True)
             tw.attributes("-topmost", True)
             tw.configure(bg=P["BORDER"])
@@ -10621,6 +10815,8 @@ class BSSPhoenixCTkApp:
             if y + tw_h > vy + vh - 8:
                 y = wy - tw_h - 6
             tw.geometry(f"+{int(x)}+{int(y)}")
+            _set_tool_window_no_anim(tw, no_activate=True)
+            tw.deiconify()
             self._tip_win = tw
             self._tip_owner = widget
         except Exception:
@@ -12125,14 +12321,36 @@ class BSSPhoenixCTkApp:
             self._on_close()
 
     # ───────────── SCANNING, OCR, HOTKEYS, LOGS, AUTO-UPDATES ─────────────
+    def _park_root_for_snip(self):
+        """Сдвигает главное окно за пределы экрана через SetWindowPos без withdraw()/deiconify(),
+        чтобы не разрушать и не пересоздавать DWM-поверхность поверх Roblox 144Hz (исключает MPO чёрные полосы)."""
+        self._snip_parked = None
+        try:
+            if self.root.state() == "normal":
+                user32 = ctypes.windll.user32
+                hwnd = user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()
+                rc = ctypes.wintypes.RECT()
+                if user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+                    vx, vy, vw, _ = get_virtual_screen_rect()
+                    SWP_NOSIZE = 0x0001
+                    SWP_NOZORDER = 0x0004
+                    SWP_NOACTIVATE = 0x0010
+                    if user32.SetWindowPos(hwnd, 0, vx + vw + 320, vy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE):
+                        self._snip_parked = (hwnd, rc.left, rc.top)
+                        return
+        except Exception:
+            pass
+        self.root.withdraw()
+        self.root.update_idletasks()
+
     def start_snip_scan(self):
         if self.snip_active or self.ocr_busy:
             return
         self.snip_active = True
-        self.root.withdraw()
-        self.root.update_idletasks()
-        # Короткая пауза 35 мс, чтобы главное окно полностью скрылось до захвата чистого снимка экрана
-        self.root.after(35, self._open_snip_overlay)
+        self._hide_tooltip()
+        self._park_root_for_snip()
+        # Короткая пауза 25 мс, чтобы кадр экрана обновился перед захватом
+        self.root.after(25, self._open_snip_overlay)
 
     def _open_snip_overlay(self):
         if not self.snip_active:
@@ -12140,7 +12358,7 @@ class BSSPhoenixCTkApp:
         screen_img = None
         try:
             from PIL import ImageGrab
-            screen_img = ImageGrab.grab(all_screens=True).convert("RGB")
+            screen_img = ImageGrab.grab(include_layered_windows=False, all_screens=True).convert("RGB")
         except Exception:
             screen_img = None
         P = self.P
@@ -12148,7 +12366,19 @@ class BSSPhoenixCTkApp:
         SnipOverlay(self.root, th, self._on_snip_done, screen_img=screen_img)
 
     def _restore_window_smooth(self):
-        # Без переключения прозрачности окна — не переводим окно в WS_EX_LAYERED, чтобы исключить Windows MPO чёрные полосы поверх игр!
+        # Возвращаем окно через SetWindowPos (или deiconify только если было maximized) — без WS_EX_LAYERED и без DWM-пересоздания!
+        parked = getattr(self, "_snip_parked", None)
+        self._snip_parked = None
+        if parked:
+            try:
+                hwnd, ox, oy = parked
+                SWP_NOSIZE = 0x0001
+                SWP_NOZORDER = 0x0004
+                SWP_NOACTIVATE = 0x0010
+                ctypes.windll.user32.SetWindowPos(hwnd, 0, int(ox), int(oy), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+                return
+            except Exception:
+                pass
         try:
             self.root.deiconify()
             self.root.update_idletasks()
@@ -12174,7 +12404,7 @@ class BSSPhoenixCTkApp:
         pre_img = None
         try:
             from PIL import ImageGrab
-            pre_img = ImageGrab.grab(bbox=(int(x), int(y), int(x + w), int(y + h)), all_screens=True).convert("RGB")
+            pre_img = ImageGrab.grab(bbox=(int(x), int(y), int(x + w), int(y + h)), include_layered_windows=False, all_screens=True).convert("RGB")
         except Exception:
             pre_img = None
         self._restore_window_smooth()
