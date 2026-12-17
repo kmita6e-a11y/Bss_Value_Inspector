@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.22",
+  "app_version": "1.23",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-16T19:41:27Z",
+  "released_at": "2026-12-17T09:46:30Z",
   "changelog": [
-    "Accurate wax upgrade limits for all 41 beequips, realistic open-slot price estimates for 1-3 waxes (Hard, Soft, Swirled, and Caustic), and cleaner flat-stat OCR formatting (such as +14,000 Capacity)."
+    "Strict separation between green Bee Stats and yellow Hive Bonuses across all 41 beequips (fixing Pink Shades Super-Crit Chance and similar overlaps), garbled Pollen tag deduplication, and an opaque frozen-screen scan overlay that eliminates Windows 11/NVIDIA MPO black bars."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "1009e460f530c465478d85c0ab28d18224773cd41784d9381a08e7c890445b58",
-    "size": 620926,
+    "sha256": "20effce32a9f07cb265ff526e05b208655df95fe059f39dcc853bbbc86d4a676",
+    "size": 625500,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "25553de563f12fe52eb90b39f9eebbc348896cc0810c993d6adc67cbab634a35",
-    "size": 21795526,
+    "sha256": "ac0d9d84bbe3935989833472c6836534215632b773a3e1d3bd1af2a08eda6398",
+    "size": 21797355,
     "url": ""
   }
 }

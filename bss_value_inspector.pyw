@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.22"
+APP_VERSION = "1.23"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -4620,7 +4620,10 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         re.search(r"\d+(?:\.\d+)?\s*\+\s*%|\b\d+\s*md\b", full_low)
     )
     is_roblox_ui = any(
-        m in full_low for m in ("level:", "color:", "limit:", "only for", "unequip", "put in storage", "discard")
+        m in full_low for m in (
+            "level:", "color:", "limit:", "only for", "unequip", "put in storage",
+            "discard", "waxes used", "case is full", "add to case", "not equipped", "hive bonus",
+        )
     )
     if wm:
         wch = wm.group(1)
@@ -4766,7 +4769,12 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         ll = line.lower().strip()
         if not ll:
             continue
-        line_has_hb = ("hive bonus" in ll) or ("[hive" in ll) or ("hive]" in ll) or bool(re.search(r"\bhb\b", ll))
+        line_has_hb = (
+            ("hive bonus" in ll)
+            or ("[hive" in ll)
+            or ("hive]" in ll)
+            or bool(re.search(r"\bhb\b|h[il1]ve\s*b[o0]n", ll))
+        )
         is_hb = line_has_hb or pending_hb or is_yellow_hb
 
         # Способности
@@ -4903,6 +4911,16 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                 else:
                     _put_stat(base_stats, base_conf, sk, sv, 2)
 
+    # Убираем шумный дубль 'pol' (когда OCR на 1-м проходе смазал 'Ability Pollen' / 'Bubble Pollen' в просто 'Pollen')
+    _spec_pol_keys = ("ap", "bap", "bp", "gbp", "fp", "wp", "rp", "blp", "bgp", "rbp", "bbp", "bzbp", "bmp", "rfp", "ppp", "pfp", "pfb", "pft", "gp")
+    for _st_d, _cf_d in ((base_stats, base_conf), (hb_stats, hb_conf)):
+        if "pol" in _st_d:
+            _pv = _st_d["pol"]
+            if any((_sk in _st_d and abs(_st_d[_sk] - _pv) < 0.05) for _sk in _spec_pol_keys):
+                if _cf_d.get("pol", 0) <= 2 or any(_cf_d.get(_sk, 0) >= _cf_d.get("pol", 0) for _sk in _spec_pol_keys if _sk in _st_d and abs(_st_d[_sk] - _pv) < 0.05):
+                    _st_d.pop("pol", None)
+                    _cf_d.pop("pol", None)
+
     # Формируем чистые теги статов из итоговых очищенных словарей (без дублей и ложных '%' на плоских статах!)
     for sk, sv in hb_stats.items():
         if sk == "cap_flat":
@@ -4951,6 +4969,7 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         "exact_prewax_keys": exact_prewax_keys,
         "has_parens_breakdown": has_parens_breakdown,
         "abilities": abilities, "tags": uniq[:6],
+        "is_roblox_ui": is_roblox_ui,
     }
 
 
@@ -4983,6 +5002,8 @@ def _score_axis(label, info, item_key=""):
     if not s or s in ("value", "value:", "цена", "любые статы", "базовая цена", "rose headband"):
         return 1
     hb, base, abs_s = info["hb_stats"], info["base_stats"], info["abilities"]
+    is_rbx = bool(info.get("is_roblox_ui"))
+    hb_non_flat = {k: v for k, v in hb.items() if k != "cap_flat"}
 
     def gval(k, force_hb=False):
         if force_hb:
@@ -4992,14 +5013,18 @@ def _score_axis(label, info, item_key=""):
         if k in HB_ONLY_KEYS:
             if k in hb:
                 return hb[k]
-            # Защита от путаницы с базовыми статами Pink Shades (19% SCC base, 43% CRP base)
+            # На реальных Roblox-карточках КАЖДЫЙ Hive Bonus помечен [Hive Bonus] / жёлтым цветом:
+            # зелёный BeeStat (напр. Pink Shades +2% SCC, Kazoo +30% CRP, Elf Cap +10% CRAH,
+            # Bubble Light +8% BP, Electric Candle +8% FP, Camo Bandana +12% SCP, Thimble +5% CR и т.д.)
+            # НИКОГДА не должен засчитываться как Hive Bonus!
+            if is_rbx:
+                return 0.0
+            # Для коротких текстовых записей / карточек без [Hive Bonus] оставляем мягкий fallback с защитой
             if k in base:
                 bv = base[k]
-                if k == "scc" and bv > 5:
+                if k == "scc" and (item_key == "pinkshades" or bv > 5):
                     return 0.0
-                if k == "crp" and item_key == "pinkshades":
-                    return 0.0
-                if k == "bap" and item_key == "pinkshades":
+                if k in ("crp", "bap") and item_key == "pinkshades":
                     return 0.0
                 return bv
             return 0.0
@@ -5015,11 +5040,11 @@ def _score_axis(label, info, item_key=""):
     if s == "focus":
         return 30 if ("focus" in abs_s and gval("scc") == 0) else -20
     if s in ("no hb", "no other hb"):
-        return 14 if len(hb) == 0 else 2
+        return 14 if len(hb_non_flat) == 0 else 2
     if s == "no ar no hb":
-        return 25 if (base.get("ar", 0) == 0 and hb.get("ar", 0) == 0 and len(hb) == 0) else -10
+        return 25 if (base.get("ar", 0) == 0 and hb.get("ar", 0) == 0 and len(hb_non_flat) == 0) else -10
     if s == "ar no hb":
-        return 25 if ((base.get("ar", 0) > 0 or hb.get("ar", 0) > 0) and len(hb) == 0) else -10
+        return 25 if ((base.get("ar", 0) > 0 or hb.get("ar", 0) > 0) and len(hb_non_flat) == 0) else -10
     if "bar hb" in s:
         return 25 if (hb.get("bar", 0) > 0 or hb.get("ar", 0) > 0) else -15
     if s == "bms+pms":
@@ -8751,35 +8776,68 @@ def get_roblox_user(user_id):
 
 # ───────────── Оверлей выделения области мышкой (Рамка) ─────────────
 class SnipOverlay:
-    def __init__(self, root, theme, on_done):
+    """
+    Непрозрачный (без WS_EX_LAYERED / -alpha!) полноэкранный оверлей на базе замороженного снимка экрана.
+    Полностью исключает конфликт Windows 11 MPO / NVIDIA (чёрные полосы поверх DirectX-игр вроде Roblox)
+    и мгновенно вырезает чистый исходный фрагмент без повторного захвата экрана.
+    """
+    _DIM_LUT = [((i * 170) >> 8) for i in range(256)] * 3
+
+    def __init__(self, root, theme, on_done, screen_img=None):
         self.root = root
         self.theme = theme
         self.on_done = on_done
         self.start_x = self.start_y = 0
         self.rect_id = None
         self.size_id = None
+        self.banner_bg_id = None
         self._done_called = False
+        self._full_img = screen_img
+        self._bg_photo = None
 
         self.vx, self.vy, self.vw, self.vh = get_virtual_screen_rect()
+        if self._full_img is None:
+            try:
+                from PIL import ImageGrab
+                self._full_img = ImageGrab.grab(all_screens=True).convert("RGB")
+            except Exception:
+                self._full_img = None
+
         self.win = tk.Toplevel(root)
         self.win.overrideredirect(True)
         self.win.geometry(f"{self.vw}x{self.vh}+{self.vx}+{self.vy}")
         self.win.attributes("-topmost", True)
-        self.win.attributes("-alpha", 0.28)
-        self.win.configure(bg="#05070a", cursor="crosshair")
+        self.win.configure(bg="#0a0d12", cursor="crosshair")
 
-        self.canvas = tk.Canvas(self.win, bg="#05070a", highlightthickness=0, cursor="crosshair")
+        self.canvas = tk.Canvas(self.win, bg="#0a0d12", highlightthickness=0, cursor="crosshair")
         self.canvas.pack(fill="both", expand=True)
 
+        if self._full_img is not None:
+            try:
+                from PIL import Image as _PILImage, ImageTk as _ImageTk
+                disp_img = self._full_img
+                if disp_img.size != (self.vw, self.vh):
+                    disp_img = disp_img.resize((self.vw, self.vh), _PILImage.Resampling.BILINEAR)
+                dimmed = disp_img.point(self._DIM_LUT)
+                self._bg_photo = _ImageTk.PhotoImage(dimmed)
+                self.canvas.create_image(0, 0, anchor="nw", image=self._bg_photo)
+            except Exception:
+                self._bg_photo = None
+
         sw = root.winfo_screenwidth()
+        bx = sw // 2 - self.vx
+        by = 44 - self.vy
+        hint_txt = (
+            "Drag around any item card  •  Esc / Right-click to cancel"
+            if CURRENT_LANG == "en"
+            else "Обведите мышкой любую карточку предмета  •  Esc / правый клик — отмена"
+        )
+        self.banner_bg_id = self.canvas.create_rectangle(
+            bx - 275, by - 18, bx + 275, by + 18,
+            fill="#111318", outline=theme["PRIMARY"], width=1,
+        )
         self.canvas.create_text(
-            sw // 2 - self.vx, 48 - self.vy,
-            text=(
-                "Drag around any item card  •  Esc / Right-click to cancel"
-                if CURRENT_LANG == "en"
-                else "Обведите мышкой любую карточку предмета  •  Esc / правый клик — отмена"
-            ),
-            fill=theme["GOLD"], font=(FONT, 13, "bold"),
+            bx, by, text=hint_txt, fill=theme["GOLD"], font=(FONT, 12, "bold"),
         )
 
         self.canvas.bind("<ButtonPress-1>", self._on_press)
@@ -8793,19 +8851,35 @@ class SnipOverlay:
         if self._done_called:
             return
         self._done_called = True
+        pre_img = None
+        if rect and self._full_img is not None:
+            try:
+                x, y, w, h = rect
+                fw, fh = self._full_img.size
+                sx = fw / float(max(1, self.vw))
+                sy = fh / float(max(1, self.vh))
+                cx1 = max(0, min(fw - 1, int(round((x - self.vx) * sx))))
+                cy1 = max(0, min(fh - 1, int(round((y - self.vy) * sy))))
+                cx2 = max(cx1 + 1, min(fw, int(round((x - self.vx + w) * sx))))
+                cy2 = max(cy1 + 1, min(fh, int(round((y - self.vy + h) * sy))))
+                pre_img = self._full_img.crop((cx1, cy1, cx2, cy2)).copy()
+            except Exception:
+                pre_img = None
+        self._full_img = None
+        self._bg_photo = None
         try:
             self.win.withdraw()
             self.win.update_idletasks()
             self.win.destroy()
         except Exception:
             pass
-        self.on_done(rect)
+        self.on_done(rect, pre_img)
 
     def _on_press(self, event):
         self.start_x, self.start_y = event.x_root, event.y_root
         cx, cy = event.x, event.y
         self.rect_id = self.canvas.create_rectangle(
-            cx, cy, cx, cy, outline=self.theme["PRIMARY"], width=2, fill=self.theme["PRIMARY"], stipple="gray12"
+            cx, cy, cx, cy, outline=self.theme["GOLD"], width=2, fill="",
         )
         self.size_id = self.canvas.create_text(
             cx + 8, cy - 12, text="", fill=self.theme["GOLD"], font=(FONT, 10, "bold"), anchor="w"
@@ -12056,38 +12130,44 @@ class BSSPhoenixCTkApp:
             return
         self.snip_active = True
         self.root.withdraw()
-        self.root.update()
+        self.root.update_idletasks()
+        # Короткая пауза 35 мс, чтобы главное окно полностью скрылось до захвата чистого снимка экрана
+        self.root.after(35, self._open_snip_overlay)
+
+    def _open_snip_overlay(self):
+        if not self.snip_active:
+            return
+        screen_img = None
+        try:
+            from PIL import ImageGrab
+            screen_img = ImageGrab.grab(all_screens=True).convert("RGB")
+        except Exception:
+            screen_img = None
         P = self.P
         th = {"PRIMARY": P["BLURPLE"], "GOLD": P["GOLD"]}
-        SnipOverlay(self.root, th, self._on_snip_done)
+        SnipOverlay(self.root, th, self._on_snip_done, screen_img=screen_img)
 
     def _restore_window_smooth(self):
+        # Без переключения прозрачности окна — не переводим окно в WS_EX_LAYERED, чтобы исключить Windows MPO чёрные полосы поверх игр!
         try:
-            self.root.attributes("-alpha", 0.0)
-        except Exception:
-            pass
-        self.root.deiconify()
-        try:
+            self.root.deiconify()
             self.root.update_idletasks()
         except Exception:
             pass
-        self.root.after(25, self._fade_in_window)
 
-    def _fade_in_window(self):
-        try:
-            self.root.attributes("-alpha", 1.0)
-        except Exception:
-            pass
-
-    def _on_snip_done(self, rect):
+    def _on_snip_done(self, rect, pre_img=None):
         self.snip_active = False
         if not rect:
             self._restore_window_smooth()
             return
-        # Ждём 95 мс, чтобы Windows DWM полностью убрал тёмную шторку SnipOverlay,
-        # снимаем чистый кадр ДО возврата главного окна (исчезает белая вспышка и синяя тень на кадре!)
+        x, y, w, h = rect
+        if pre_img is not None:
+            self._restore_window_smooth()
+            self._scan_rect(x, y, w, h, source="Scan", pre_img=pre_img)
+            return
+        # Резервный захват, если предварительный снимок экрана не удался
         self.root.update_idletasks()
-        self.root.after(95, lambda r=rect: self._capture_after_snip(r))
+        self.root.after(70, lambda r=rect: self._capture_after_snip(r))
 
     def _capture_after_snip(self, rect):
         x, y, w, h = rect
