@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.24",
+  "app_version": "1.25",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-17T10:34:22Z",
+  "released_at": "2026-12-17T14:24:23Z",
   "changelog": [
-    "Discounted valuation when one stat is below a table minimum while a second stat or branch has value (Camphor Lip Balm, Elf Cap, Bead Lizard, Smiley Sticker, Festive Wreath, Charm Bracelet, and all 41 beequips), Electric Candle top-roll hints and cleaner OCR tags, and deeper Windows 11 144Hz DWM/MPO anti-flicker fixes for scan overlay and tooltips."
+    "Open-slots valuation now covers strong early Hard/Soft/Caustic headstart rolls on high-potential beequips (such as 5-star 1/5 Hard Wax +3% BAP Toy Drum, Reindeer Antlers, Paper Angel, Poinsettia, Toy Horn, Kazoo, and Festive Wreath), remembers rolled stats while cycling wax slots, and shows an accurate 1/5 Wax vs 1/5 Caustic button label."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "2db80abf88dfdf07da20838041a2305bd88c1c62dcd2981a5dc2b3145def49fa",
-    "size": 636842,
+    "sha256": "861c7c2ef8fca44c6cb48786cd760b8b76dfa51cbdae96a0a16301bd00aa3631",
+    "size": 642027,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "c29729cee11f2bdb68e6ff1667edf5f4aa073de622c408f685c06ef62c55aa84",
-    "size": 21799634,
+    "sha256": "14fe4ca3bc7b002b149f70fe527d3ec92f4f7dde69131a827a80d094babc702e",
+    "size": 21798843,
     "url": ""
   }
 }

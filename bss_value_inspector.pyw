@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.24"
+APP_VERSION = "1.25"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -5310,7 +5310,7 @@ WAX_SAFE_UPGRADE_ODDS = {
 }
 
 
-def _get_next_tier_mid(item, sub_idx, row_idx, col_idx, stat_mid, col_step=1):
+def _get_next_tier_mid(item, sub_idx, row_idx, col_idx, stat_mid, col_step=1, step_mult=1):
     """Ищет ближайшую более дорогую соседнюю ячейку в таблице биквипа (+1/+2 шага стата) для расчёта EV открытых слотов."""
     if not item or stat_mid is None or stat_mid <= 0:
         return None
@@ -5345,20 +5345,22 @@ def _get_next_tier_mid(item, sub_idx, row_idx, col_idx, stat_mid, col_step=1):
         return (lo + (hi if hi is not None else lo)) / 2.0
 
     # Проверяем шаги вверх по колонкам и строкам (учитывая и восходящие, и нисходящие таблицы)
+    sm = max(1, int(step_mult))
     cands = []
-    for d_c in (col_step, 1, -1):
+    for d_c in (col_step * sm, sm, -sm):
         m = _cell_mid(row_idx, col_idx + d_c)
         if m is not None and m > stat_mid * 1.06:
             cands.append(m)
             break
-    for d_r in (1, -1):
+    for d_r in (sm, -sm):
         m = _cell_mid(row_idx + d_r, col_idx)
         if m is not None and m > stat_mid * 1.06:
             cands.append(m)
             break
     if not cands:
         return None
-    return min(stat_mid * 3.2, max(cands))
+    cap_mult = 3.2 if sm == 1 else 6.0
+    return min(stat_mid * cap_mult, max(cands))
 
 
 def estimate_wax_ev(
@@ -5421,35 +5423,70 @@ def estimate_wax_ev(
                 }
 
     # Сценарий Б (приоритетный): сильный стат УЖЕ выпал + 1–3 воска (осталось 2–4 открытых слота!)
-    # Работает для ВСЕХ восков (Hard / Soft / Swirled / Caustic), если текущий стат уже дороже Unwaxed и >= 2 signs.
+    # Ветка Б1: текущий 5/5-стат уже дороже Unwaxed × 1.15 (и >= 2 signs).
+    # Ветка Б2: сильный ранний ролл на дорогой 4–5★ базе (напр. Toy Drum 5★ 1/5 Hard +3% BAP = 13–14s при Unwaxed 19–21s,
+    #   когда следующий шаг 4% BAP = 35–40s и 5% BAP = 130–140s, а пол цены защищён Turpentine = 17.5–19.5s!).
+    p_safe_5, col_step = WAX_SAFE_UPGRADE_ODDS.get(item["key"], (0.055, 1))
+    next_mid_pre = (
+        _get_next_tier_mid(item, sub_idx, row_idx, col_idx, stat_mid, col_step=col_step)
+        if (not missing_req and stat_lo is not None and stat_mid >= 2.0 and used <= 3)
+        else None
+    )
     has_strong_roll = (
         (not missing_req)
         and (stat_lo is not None)
         and (stat_mid >= 2.0)
         and (stat_mid >= max(2.0, unw_mid * 1.15))
     )
-    if has_strong_roll and used <= 3:
+    has_early_headstart = (
+        (not has_strong_roll)
+        and (not missing_req)
+        and (stat_lo is not None)
+        and (used <= 3)
+        and (stat_mid >= 2.0)
+        and (unw_mid >= 2.5)
+        and (stat_mid >= unw_mid * 0.45)
+        and (next_mid_pre is not None)
+        and (next_mid_pre >= max(unw_mid * 1.15, stat_mid * 1.25))
+    )
+    if (has_strong_roll or has_early_headstart) and used <= 3:
         pot_scale = {0: 0.35, 1: 0.45, 2: 0.58, 3: 0.72, 4: 0.86, 5: 1.00}.get(pot, 0.72)
-        p_safe_5, col_step = WAX_SAFE_UPGRADE_ODDS.get(item["key"], (0.055, 1))
         # Ожидаемое число успешных очков апгрейда от безопасного докрута Hard Wax в оставшихся слотах (60% × 2 = 1.2 очк./слот)
         exp_pts = rem * 1.20
         p_safe_eff = p_safe_5 * (0.25 + 0.75 * pot_scale)
         p_safe_hit = (1.0 - (1.0 - p_safe_eff) ** exp_pts) if p_safe_eff > 0 else 0.0
 
-        next_mid = _get_next_tier_mid(item, sub_idx, row_idx, col_idx, stat_mid, col_step=col_step)
-        jump = min(2.2, max(0.25, (next_mid / stat_mid) - 1.0)) if next_mid else 0.45
-
-        # Рыночно дисконтированный EV-прирост от безопасного докрута + аукционная наценка за свободные слоты
-        safe_upside = p_safe_hit * jump * 0.68
-        slot_base = 0.032 * rem * (0.55 + 0.45 * pot_scale)
-        rem_cap = rem / 4.0
-        lo_gain = min(0.32 * rem_cap, max(0.024 * rem, slot_base * 0.78 + safe_upside * 0.52))
-        hi_gain = min(0.60 * rem_cap, max(lo_gain + 0.05 * rem_cap + 0.03, slot_base * 1.38 + safe_upside * 1.05))
-
+        next_mid = next_mid_pre
         s_lo = float(stat_lo)
         s_hi = float(stat_hi if stat_hi is not None else stat_lo)
-        raw_lo = s_lo * (1.0 + lo_gain)
-        raw_hi = max(raw_lo * 1.08, s_hi * (1.0 + hi_gain))
+        rem_cap = rem / 4.0
+
+        if has_strong_roll:
+            jump = min(2.2, max(0.25, (next_mid / stat_mid) - 1.0)) if next_mid else 0.45
+            # Рыночно дисконтированный EV-прирост от безопасного докрута + аукционная наценка за свободные слоты
+            safe_upside = p_safe_hit * jump * 0.68
+            slot_base = 0.032 * rem * (0.55 + 0.45 * pot_scale)
+            lo_gain = min(0.32 * rem_cap, max(0.024 * rem, slot_base * 0.78 + safe_upside * 0.52))
+            hi_gain = min(0.60 * rem_cap, max(lo_gain + 0.05 * rem_cap + 0.03, slot_base * 1.38 + safe_upside * 1.05))
+            raw_lo = s_lo * (1.0 + lo_gain)
+            raw_hi = max(raw_lo * 1.08, s_hi * (1.0 + hi_gain))
+        else:
+            # Ранний сильный ролл на дорогой базе: пол = max(стат, Unwaxed/Turp), плюс EV от шага на +1/+2 тира в оставшихся слотах
+            floor_lo = max(s_lo, float(unw_lo) if unw_lo else float(turp_lo or s_lo))
+            floor_hi = max(s_hi, float(unw_hi) if unw_hi else float(turp_hi or s_hi))
+            floor_mid = max(1.0, (floor_lo + floor_hi) / 2.0)
+            jump1 = min(3.2, max(0.25, (next_mid / floor_mid) - 1.0))
+            next2_mid = _get_next_tier_mid(item, sub_idx, row_idx, col_idx, next_mid, col_step=col_step, step_mult=2)
+            ev_upside = p_safe_hit * jump1 * 0.95
+            if next2_mid and next2_mid > next_mid * 1.30:
+                jump2 = min(5.5, (next2_mid / floor_mid) - 1.0)
+                ev_upside += (p_safe_hit ** 2) * jump2 * 0.55
+            hs_ratio = min(1.0, stat_mid / floor_mid)
+            headstart_prem = (0.14 + 0.16 * hs_ratio) * rem_cap * (0.55 + 0.45 * pot_scale)
+            lo_gain = min(0.65 * rem_cap, max(0.08 * rem_cap, headstart_prem * 0.95 + ev_upside * 0.65))
+            hi_gain = min(1.15 * rem_cap, max(lo_gain + 0.14 * rem_cap + 0.04, headstart_prem * 1.65 + ev_upside * 1.24))
+            raw_lo = floor_lo * (1.0 + lo_gain)
+            raw_hi = max(raw_lo * 1.15, floor_hi * (1.0 + hi_gain))
         if raw_lo >= 15.0:
             ev_lo = float(round(raw_lo))
             ev_hi = float(max(ev_lo + 1.0, round(raw_hi)))
@@ -9736,6 +9773,7 @@ class BSSPhoenixCTkApp:
         self.bq_wax_deltas = {}
         self.bq_req_ab = False
         self.bq_below_min = None
+        self._pre_clamp_cell = None
 
         self.recent_list = []
         self.trade_give = []
@@ -11093,6 +11131,7 @@ class BSSPhoenixCTkApp:
                     self.bq_unw_stat_idx = find_best_unwaxed_stat_for_ocr(item, bq_info)
                     self.bq_prewax_unw_idx = find_prewax_unwaxed_stat_for_ocr(item, bq_info)
                     self.bq_wax_deltas = dict(bq_info.get("wax_deltas") or {})
+                    self._pre_clamp_cell = None
                     self.bq_req_ab = check_required_ability(req_rule[0], bq_info["abilities"]) if req_rule else True
                 else:
                     self.bq_wax_slots = ["hard", "hard", "hard", "hard", "hard"]
@@ -11102,6 +11141,7 @@ class BSSPhoenixCTkApp:
                     self.bq_prewax_unw_idx = None
                     self.bq_wax_deltas = {}
                     self.bq_below_min = None
+                    self._pre_clamp_cell = None
                     self.bq_req_ab = False if req_rule else True
                 self.req_ab_var.set(self.bq_req_ab)
 
@@ -11240,17 +11280,38 @@ class BSSPhoenixCTkApp:
         self._recalc_beequip()
 
     def _clamp_to_feasible_cell(self):
-        """Вариант А: при переключении на 1–4 воска автоматически переводит невозможный стат на лучший физически достижимый."""
+        """Вариант А: при переключении на 1–4 воска автоматически переводит невозможный стат на лучший физически достижимый,
+        и запоминает исходный стат, чтобы при прощёлкивании слота (Hard -> Soft -> Swirl -> Hard) он возвращался обратно!"""
         it = self.current_item
-        if not it or it.get("type") != "beequip" or self.bq_wax_mode != "partial":
+        if not it or it.get("type") != "beequip":
             return
         req_ab = self.req_ab_var.get()
+        # Если ранее авто-кламп временно снизил стат (напр. на шаге Swirled), пробуем восстановить исходный при новом наборе восков
+        saved = getattr(self, "_pre_clamp_cell", None)
+        if saved and saved[0] == self.bq_sub_idx:
+            _, s_ri, s_ci, s_hb2 = saved
+            if self.bq_wax_mode != "partial":
+                self.bq_row_idx, self.bq_col_idx, self.bq_extra_hb_idx = s_ri, s_ci, s_hb2
+                self._pre_clamp_cell = None
+                return
+            sf = check_wax_stat_feasibility(
+                it, self.bq_wax_slots, self.bq_sub_idx, s_ri, s_ci,
+                extra_hb_idx=s_hb2, has_req_ability=req_ab,
+            )
+            if not (sf and sf.get("level") == "impossible"):
+                self.bq_row_idx, self.bq_col_idx, self.bq_extra_hb_idx = s_ri, s_ci, s_hb2
+                self._pre_clamp_cell = None
+                return
+        if self.bq_wax_mode != "partial":
+            return
         cur_f = check_wax_stat_feasibility(
             it, self.bq_wax_slots, self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx,
             extra_hb_idx=getattr(self, "bq_extra_hb_idx", 0), has_req_ability=req_ab,
         )
         if not (cur_f and cur_f.get("level") == "impossible"):
             return
+        if not getattr(self, "_pre_clamp_cell", None):
+            self._pre_clamp_cell = (self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx, getattr(self, "bq_extra_hb_idx", 0))
         # Сначала пробуем сбросить 2-й бонус
         if getattr(self, "bq_extra_hb_idx", 0) > 0:
             f0 = check_wax_stat_feasibility(
@@ -11400,6 +11461,7 @@ class BSSPhoenixCTkApp:
             self.bq_sub_idx = self._sub_vals.index(val)
             self.bq_row_idx = self.bq_col_idx = self.bq_extra_hb_idx = 0
             self.bq_below_min = None
+            self._pre_clamp_cell = None
             self.bq_prewax_unw_idx = None
             self.bq_wax_deltas = {}
             self._clamp_to_feasible_cell()
@@ -11410,6 +11472,7 @@ class BSSPhoenixCTkApp:
         clean = val[2:] if isinstance(val, str) and val.startswith("⛔ ") else val
         if clean in getattr(self, "_hb2_vals", []):
             self.bq_extra_hb_idx = self._hb2_vals.index(clean)
+            self._pre_clamp_cell = None
             self.bq_prewax_unw_idx = None
             self._recalc_beequip()
 
@@ -11418,6 +11481,7 @@ class BSSPhoenixCTkApp:
         if clean in self._row_vals:
             self.bq_row_idx = self._row_vals.index(clean)
             self.bq_below_min = None
+            self._pre_clamp_cell = None
             self.bq_prewax_unw_idx = None
             self.bq_wax_deltas = {}
             if self.bq_wax_mode == "partial" and self.current_item:
@@ -11429,6 +11493,7 @@ class BSSPhoenixCTkApp:
         if clean in self._col_vals:
             self.bq_col_idx = self._col_vals.index(clean)
             self.bq_below_min = None
+            self._pre_clamp_cell = None
             self.bq_prewax_unw_idx = None
             self.bq_wax_deltas = {}
             if self.bq_wax_mode == "partial" and self.current_item:
@@ -11460,13 +11525,37 @@ class BSSPhoenixCTkApp:
         if self.pot_readout.get() != pot_txt:
             self.pot_readout.set(pot_txt)
 
+        filled_w = [s for s in self.bq_wax_slots if s]
+        c_used = sum(1 for s in filled_w if s == "caustic")
         for pk, pb in self.preset_btns.items():
             act = (pk == self.bq_wax_mode)
-            pk_k = f"pre_{pk}"
-            if vc.get(pk_k) != act:
-                vc[pk_k] = act
-                bg = (P["PURPLE"] if pk == "partial" else P["GOLD"]) if act else P["SIDEBAR"]
-                pb.configure(fg_color=bg, text_color="#111" if act else P["MUTED"])
+            if pk == "partial":
+                if act and filled_w:
+                    if c_used > 0:
+                        plbl = f"{len(filled_w)}/5 Caustic"
+                        pimg = self._wax_preset_img
+                    else:
+                        plbl = f"{len(filled_w)}/5 Wax" if CURRENT_LANG == "en" else f"{len(filled_w)}/5 воск"
+                        pimg = self._wax_ctk_imgs.get(filled_w[0]) or self._wax_preset_img
+                else:
+                    plbl = tr("wax_1c")
+                    pimg = self._wax_preset_img
+                p_st = (act, plbl, id(pimg) if pimg is not None else 0)
+                pk_k = f"pre_{pk}"
+                if vc.get(pk_k) != p_st:
+                    vc[pk_k] = p_st
+                    bg = P["PURPLE"] if act else P["SIDEBAR"]
+                    kw_p = {"text": plbl, "fg_color": bg, "text_color": "#111" if act else P["MUTED"]}
+                    if pimg is not None:
+                        kw_p["image"] = pimg
+                        kw_p["compound"] = "left"
+                    pb.configure(**kw_p)
+            else:
+                pk_k = f"pre_{pk}"
+                if vc.get(pk_k) != act:
+                    vc[pk_k] = act
+                    bg = P["GOLD"] if act else P["SIDEBAR"]
+                    pb.configure(fg_color=bg, text_color="#111" if act else P["MUTED"])
 
         styles = {
             "": ("+ Empty", P["SIDEBAR"], P["BORDER"], P["MUTED"]),
