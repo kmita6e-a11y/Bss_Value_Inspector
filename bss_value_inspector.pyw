@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.28"
+APP_VERSION = "1.29"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -13252,7 +13252,6 @@ class BSSPhoenixCTkApp:
             self.settings_win.lift()
             return
         win = ctk.CTkToplevel(self.root)
-        win.withdraw()
         self.settings_win = win
         win.title("Settings & Updates — BSS Value Inspector" if en else "Настройки и обновления")
         win.geometry("500x456")
@@ -13378,9 +13377,6 @@ class BSSPhoenixCTkApp:
             gc.pack(fill="x", pady=4)
             ctk.CTkLabel(gc, text=ttl, text_color=col, font=(FONT, 12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(6, 1))
             ctk.CTkLabel(gc, text=desc, text_color=P["MUTED"], font=(FONT, 10), anchor="w", justify="left", wraplength=435).pack(fill="x", padx=10, pady=(0, 6))
-        win.update_idletasks()
-        _apply_dwm_dark_titlebar(win, P["RAIL"], P["TEXT"])
-        win.deiconify()
 
     def _set_lang(self, l):
         global CURRENT_LANG
@@ -14287,11 +14283,7 @@ class BSSValueInspectorApp(BSSPhoenixCTkApp):
 def run_best_ui():
     import customtkinter as ctk
     root = ctk.CTk()
-    root.withdraw()
     BSSPhoenixCTkApp(root)
-    root.update_idletasks()
-    _apply_dwm_dark_titlebar(root, PHOENIX_THEMES.get(load_settings().get("phoenix_theme") or "phoenix", PHOENIX_THEMES["phoenix"])["RAIL"], "#f2f3f5")
-    root.deiconify()
     root.mainloop()
 
 

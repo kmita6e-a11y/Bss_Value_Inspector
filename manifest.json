@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.28",
+  "app_version": "1.29",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-18T14:41:34Z",
+  "released_at": "2026-12-18T14:48:00Z",
   "changelog": [
-    "Major speed & UX overhaul: Market Watch, Bag (Inventory), and Trade Calculator rebuilt on fast native tables (up to 150x faster, ~770 fewer OS widgets, zero lag when scrolling, filtering, typing, or dragging windows). Cleaner 1-line Wax Tips & 3-line Wax Odds inside Table, obvious labeled action bars, and instant 1-frame startup & Settings windows."
+    "Hotfix: fixed CustomTkinter startup visibility issue where v1.28 could launch hidden in the background on Windows, while keeping all 100x speedups, native tables for Market/Bag/Trade, and cleaner Wax Tips."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "726bc03a3cdd2f3a867fa5f70f6ffd00d1a575aab448271acf250c07328aa660",
-    "size": 699343,
+    "sha256": "8268044d31fca57e53fc4c1318b9dbf8e59f54c51dce1eeecfe51b91638a7daf",
+    "size": 698984,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "13c0d619e29aa611b8ba673612e6a55e6366b037fb74f78cfa77899b0187beb2",
-    "size": 21812943,
+    "sha256": "b48ceef7821db87034da33909b59db7582f61c9f6a6042695a6bf612d7ed9f22",
+    "size": 21811772,
     "url": ""
   }
 }
