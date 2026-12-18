@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.25",
+  "app_version": "1.26",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-17T14:24:23Z",
+  "released_at": "2026-12-18T14:21:43Z",
   "changelog": [
-    "Open-slots valuation now covers strong early Hard/Soft/Caustic headstart rolls on high-potential beequips (such as 5-star 1/5 Hard Wax +3% BAP Toy Drum, Reindeer Antlers, Paper Angel, Poinsettia, Toy Horn, Kazoo, and Festive Wreath), remembers rolled stats while cycling wax slots, and shows an accurate 1/5 Wax vs 1/5 Caustic button label."
+    "My Inventory (Bag): save exact beequips with stars, waxes & rolled stats, track live net worth in signs, adjust quantities, and send items straight to Trade. Upgraded Trade Calculator with W/F/L percentage verdict, liquidity & bulk-item warnings, 1-click side swap, and clean multi-line Copy Offer. Live Market Watch now includes trend/category filters (Rising, Falling, Beequips, Cubs, Vouchers, Stickers), instant search, and quick +Give/+Get buttons."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "861c7c2ef8fca44c6cb48786cd760b8b76dfa51cbdae96a0a16301bd00aa3631",
-    "size": 642027,
+    "sha256": "3369234a56d434fc4c0cca6b4446d21e6d4a17d6a618082b532ee26291245e4a",
+    "size": 678909,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "14fe4ca3bc7b002b149f70fe527d3ec92f4f7dde69131a827a80d094babc702e",
-    "size": 21798843,
+    "sha256": "860a2927df6158ce5980f2912e4d406bffff97fdd467a67e40e9b5201bd4d472",
+    "size": 21808558,
     "url": ""
   }
 }

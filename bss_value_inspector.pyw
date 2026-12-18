@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.25"
+APP_VERSION = "1.26"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -83,6 +83,7 @@ except Exception:
 CACHE_PATH = os.path.join(DATA_DIR, "values_cache.json")
 LIVE_PRICES_PATH = os.path.join(DATA_DIR, "prices_live_cache.json")
 SETTINGS_PATH = os.path.join(DATA_DIR, "inspector_settings.json")
+INVENTORY_PATH = os.path.join(DATA_DIR, "inventory.json")
 ICON_URLS_PATH = os.path.join(DATA_DIR, "icon_urls_cache.json")
 ICONS_CACHE_DIR = os.path.join(DATA_DIR, "icons_cache")
 ICON_SIGS_PATH = os.path.join(DATA_DIR, "icon_signatures.json")
@@ -171,6 +172,7 @@ UI_STRINGS = {
         "extra_init": "Auto-detects stars (0–5★), wax types (Caustic/Hard/Soft/Swirled), live market prices & icons.",
         "btn_give": "+ Give",
         "btn_get": "+ Get",
+        "btn_save": "★ Save",
         "btn_copy": "📋 Copy",
         "btn_tbl_show": "Table ▾",
         "btn_tbl_hide": "Table ▴",
@@ -281,6 +283,7 @@ UI_STRINGS = {
         "extra_init": "Автодетект звёзд (0–5★), типов воска (Caustic/Hard/Soft/Swirled), живых цен и иконок.",
         "btn_give": "+ Отдаю",
         "btn_get": "+ Получаю",
+        "btn_save": "★ Сохр.",
         "btn_copy": "📋 Копировать",
         "btn_tbl_show": "Таблица ▾",
         "btn_tbl_hide": "Таблица ▴",
@@ -986,6 +989,223 @@ def save_settings(cfg):
             json.dump(cfg, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
+
+# ───────────── Инвентарь, категории и анализ ликвидности трейда ─────────────
+HIGH_LIQUIDITY_KEYS = frozenset({
+    "bearbeevoucher", "cubbuddyvoucher", "x2beegathervoucher", "x2convertvoucher",
+    "critvoucher", "offlinevoucher", "beecub", "snowcub", "noobcub", "stickcub",
+    "robocub", "starcub", "doodlecub", "peppermintrobocub", "gingerbreadcub",
+    "brownbearcub", "starrycub", "galaxysign", "starsign",
+})
+
+
+def load_inventory():
+    if not os.path.isfile(INVENTORY_PATH):
+        return []
+    try:
+        with open(INVENTORY_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, list):
+            clean = []
+            for row in data:
+                if isinstance(row, dict) and row.get("key"):
+                    clean.append({
+                        "id": str(row.get("id") or f"{row['key']}_{len(clean)}"),
+                        "key": str(row["key"]),
+                        "name": str(row.get("name") or row["key"]),
+                        "type": str(row.get("type") or "item"),
+                        "qty": max(1, min(999, int(row.get("qty") or 1))),
+                        "state": row.get("state") if isinstance(row.get("state"), dict) else None,
+                    })
+            return clean
+    except Exception:
+        pass
+    return []
+
+
+def save_inventory(items):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        tmp = INVENTORY_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(items, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, INVENTORY_PATH)
+    except Exception:
+        pass
+
+
+def classify_item_group(item):
+    if not item:
+        return "stickers"
+    if item.get("type") == "beequip":
+        return "beequips"
+    cat = str(item.get("category") or "").lower()
+    nm = str(item.get("name") or "").lower()
+    if "cub" in cat or "куб" in cat or "мишк" in cat or " cub" in nm:
+        return "cubs"
+    if "voucher" in cat or "ваучер" in cat or "сервис" in cat or "voucher" in nm:
+        return "vouchers"
+    return "stickers"
+
+
+def _parse_demand_score(item):
+    if not item:
+        return None
+    d = str(item.get("demand") or "").strip()
+    m = re.search(r"(\d+(?:\.\d+)?)\s*/\s*10", d)
+    if m:
+        try:
+            return float(m.group(1))
+        except Exception:
+            return None
+    dl = d.lower()
+    if "high" in dl or "высок" in dl:
+        return 8.0
+    if "low" in dl or "низк" in dl:
+        return 3.0
+    if "med" in dl or "сред" in dl:
+        return 5.5
+    return None
+
+
+def classify_trade_liquidity(entry, db_items=None):
+    """Возвращает 'high' (ликвид/pure), 'mid' или 'low' (тяжелее продать)."""
+    mid = (float(entry.get("low") or 0.0) + float(entry.get("high") or 0.0)) / 2.0
+    key = str(entry.get("key") or "").strip().lower()
+    it = (db_items or {}).get(key) if key else None
+    if not it and db_items:
+        nm_base = re.sub(r"\s*\(.*\)$", "", str(entry.get("name") or "")).strip()
+        nk = norm_compact(nm_base)
+        it = db_items.get(nk)
+        if it:
+            key = it.get("key", nk)
+    if key in HIGH_LIQUIDITY_KEYS or "sign" in key or "voucher" in key:
+        return "high"
+    grp = classify_item_group(it) if it else ""
+    if grp == "vouchers":
+        return "high"
+    if grp == "cubs" and mid >= 15.0:
+        return "high"
+    dscore = _parse_demand_score(it)
+    if dscore is not None:
+        if dscore >= 7.0:
+            return "high"
+        if dscore <= 4.0:
+            return "low"
+    if mid < 1.5 and grp != "vouchers":
+        return "low"
+    return "mid"
+
+
+def analyze_trade(give_list, get_list, db_items=None, lang="en"):
+    """Считает итоговый вердикт W/F/L, % разницы и предупреждение по ликвидности."""
+    en = (lang == "en")
+    g_lo = sum(float(x.get("low") or 0.0) for x in give_list)
+    g_hi = sum(float(x.get("high") or 0.0) for x in give_list)
+    r_lo = sum(float(x.get("low") or 0.0) for x in get_list)
+    r_hi = sum(float(x.get("high") or 0.0) for x in get_list)
+    g_mid = (g_lo + g_hi) / 2.0
+    r_mid = (r_lo + r_hi) / 2.0
+    tot = g_mid + r_mid
+    prog = 0.5 if tot <= 0.001 else max(0.05, min(0.95, r_mid / tot))
+
+    if not give_list and not get_list:
+        return {
+            "g_lo": 0.0, "g_hi": 0.0, "r_lo": 0.0, "r_hi": 0.0,
+            "g_mid": 0.0, "r_mid": 0.0, "diff": 0.0, "pct": 0.0,
+            "prog": 0.5, "code": "empty", "color": "GOLD",
+            "verdict": "Add items below to compare trade" if en else "Добавьте предметы ниже для расчёта",
+            "hint": "", "hint_color": "MUTED",
+        }
+
+    diff = r_mid - g_mid
+    base_ref = max(g_mid, 0.01)
+    pct = (diff / base_ref * 100.0) if g_mid > 0.001 else (100.0 if r_mid > 0 else 0.0)
+    fair_tol = max(0.25, g_mid * 0.05)
+
+    if not give_list and get_list:
+        code, color = "win", "GREEN"
+        verdict = f"GETTING {fmt_signs(r_lo, r_hi)}" if en else f"ПОЛУЧАЕТЕ {fmt_signs(r_lo, r_hi)}"
+    elif give_list and not get_list:
+        code, color = "lose", "RED"
+        verdict = f"GIVING {fmt_signs(g_lo, g_hi)}" if en else f"ОТДАЁТЕ {fmt_signs(g_lo, g_hi)}"
+    elif abs(diff) <= fair_tol:
+        code, color = "fair", "GOLD"
+        if abs(diff) < 0.05:
+            verdict = "FAIR — Even trade" if en else "FAIR — Ровный трейд"
+        else:
+            sgn = "+" if diff > 0 else ""
+            verdict = (
+                f"FAIR ({sgn}{fmt_num(diff)}s / {sgn}{pct:.0f}%)"
+                if en else f"FAIR ({sgn}{fmt_num(diff)}s / {sgn}{pct:.0f}%)"
+            )
+    elif diff > 0:
+        big = (pct >= 25.0 and diff >= 3.0)
+        code, color = ("big_win" if big else "win"), "GREEN"
+        tag = "BIG WIN" if big else "WIN"
+        verdict = f"{tag} (+{fmt_num(diff)} signs • +{pct:.0f}%)"
+    else:
+        big = (pct <= -25.0 and abs(diff) >= 3.0)
+        code, color = ("big_lose" if big else "lose"), "RED"
+        tag = "BIG LOSE" if big else "LOSE"
+        verdict = f"{tag} ({fmt_num(diff)} signs • {pct:.0f}%)"
+
+    # Анализ ликвидности (если заполнены обе стороны)
+    hint, hint_color = "", "MUTED"
+    if give_list and get_list:
+        g_liqs = [classify_trade_liquidity(x, db_items) for x in give_list]
+        r_liqs = [classify_trade_liquidity(x, db_items) for x in get_list]
+        r_small = [x for x in get_list if ((float(x.get("low") or 0) + float(x.get("high") or 0)) / 2.0) < 2.0]
+        g_small = [x for x in give_list if ((float(x.get("low") or 0) + float(x.get("high") or 0)) / 2.0) < 2.0]
+        g_max = max(((float(x.get("low") or 0) + float(x.get("high") or 0)) / 2.0) for x in give_list)
+        r_max = max(((float(x.get("low") or 0) + float(x.get("high") or 0)) / 2.0) for x in get_list)
+        r_low_cnt = sum(1 for q in r_liqs if q == "low")
+        r_hi_cnt = sum(1 for q in r_liqs if q == "high")
+        g_hi_cnt = sum(1 for q in g_liqs if q == "high")
+
+        if len(r_small) >= 3 and len(give_list) <= 2 and g_max >= 10.0:
+            hint = (
+                f"⚠ Liquidity: Getting {len(r_small)} small items (<2s) for high-tier value — harder to resell."
+                if en else
+                f"⚠ Ликвидность: получаете {len(r_small)} мелких предметов (<2s) за крупный — сложнее продать."
+            )
+            hint_color = "GOLD"
+        elif len(g_small) >= 3 and len(get_list) <= 2 and r_max >= 10.0:
+            hint = (
+                "💎 Clean upgrade: Consolidating small items into high-tier value."
+                if en else
+                "💎 Хороший апгрейд: меняете мелочь на крупный предмет."
+            )
+            hint_color = "GREEN"
+        elif r_low_cnt >= max(1, (len(get_list) + 1) // 2) and g_hi_cnt > 0 and r_hi_cnt == 0:
+            hint = (
+                "⚠ Liquidity: Trading high-demand/liquid items for slower-moving items."
+                if en else
+                "⚠ Ликвидность: отдаёте ликвидные предметы за менее ходовые."
+            )
+            hint_color = "GOLD"
+        elif r_hi_cnt > 0 and r_low_cnt == 0 and g_hi_cnt == 0:
+            hint = (
+                "💎 High liquidity: Receiving easy-to-trade items (vouchers / top cubs / signs)."
+                if en else
+                "💎 Высокая ликвидность: получаете ходовые предметы (ваучеры / топ-кубы / сигны)."
+            )
+            hint_color = "GREEN"
+        elif (g_hi - g_lo) > max(4.0, g_mid * 0.25) or (r_hi - r_lo) > max(4.0, r_mid * 0.25):
+            hint = (
+                f"Range: Give {fmt_signs(g_lo, g_hi)}  ⇄  Get {fmt_signs(r_lo, r_hi)}"
+                if en else
+                f"Диапазон: Отдаю {fmt_signs(g_lo, g_hi)}  ⇄  Получаю {fmt_signs(r_lo, r_hi)}"
+            )
+            hint_color = "MUTED"
+
+    return {
+        "g_lo": g_lo, "g_hi": g_hi, "r_lo": r_lo, "r_hi": r_hi,
+        "g_mid": g_mid, "r_mid": r_mid, "diff": diff, "pct": pct,
+        "prog": prog, "code": code, "color": color,
+        "verdict": verdict, "hint": hint, "hint_color": hint_color,
+    }
+
 
 
 # ───────────── Парсинг цен и понятные подписи ─────────────
@@ -9740,6 +9960,13 @@ class BSSPhoenixCTkApp:
         self.hover_event = threading.Event()
         self.active_tab = "inspector"
         self._market_dirty = True
+        self._inv_dirty = True
+        self.inv_filter = "all"
+        self.inv_query = ""
+        self._inv_clear_armed = False
+        self.mw_filter = "all"
+        self.mw_query = ""
+        self._mw_rows_cache = None
         self.is_mini = False
         self._normal_geo = "670x760"
         self.raw_tbl_open = False
@@ -9776,6 +10003,7 @@ class BSSPhoenixCTkApp:
         self._pre_clamp_cell = None
 
         self.recent_list = []
+        self.inventory_list = load_inventory()
         self.trade_give = []
         self.trade_get = []
         self.classic_history = []
@@ -10159,6 +10387,7 @@ class BSSPhoenixCTkApp:
         self.rail_btns = {}
         nav_items = [
             ("inspector", "🔍\nCheck" if en else "🔍\nПоиск"),
+            ("inventory", "🎒\nBag" if en else "🎒\nСумка"),
             ("trade", "🤝\nTrade" if en else "🤝\nТрейд"),
             ("market", "📈\nMarket" if en else "📈\nРынок"),
             ("log", "📜\nLogs" if en else "📜\nЛоги"),
@@ -10210,6 +10439,7 @@ class BSSPhoenixCTkApp:
 
         self.views = {}
         self._build_inspector_view(snip_lbl, scan_lbl)
+        self._build_inventory_view()
         self._build_trade_view()
         self._build_market_view()
         self._build_log_view()
@@ -10436,10 +10666,16 @@ class BSSPhoenixCTkApp:
         # Action row
         arow = ctk.CTkFrame(hero, fg_color="transparent")
         arow.pack(fill="x")
-        ctk.CTkButton(arow, text=tr("btn_give"), height=28, width=76, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"), command=lambda: self.add_current_to_trade("give")).pack(side="left", padx=(0, 5))
-        ctk.CTkButton(arow, text=tr("btn_get"), height=28, width=76, corner_radius=7, fg_color=P["GOLD"], hover_color="#e0a62e", text_color="#111214", font=(FONT, 11, "bold"), command=lambda: self.add_current_to_trade("get")).pack(side="left", padx=(0, 5))
-        ctk.CTkButton(arow, text=tr("btn_copy"), height=28, width=82, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"), command=self.copy_current_for_discord).pack(side="left")
-        self.btn_tbl = ctk.CTkButton(arow, text=tr("btn_tbl_show"), height=28, width=86, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 11, "bold"), command=self.toggle_raw_table)
+        ctk.CTkButton(arow, text=tr("btn_give"), height=28, width=68, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"), command=lambda: self.add_current_to_trade("give")).pack(side="left", padx=(0, 4))
+        ctk.CTkButton(arow, text=tr("btn_get"), height=28, width=68, corner_radius=7, fg_color=P["GOLD"], hover_color="#e0a62e", text_color="#111214", font=(FONT, 11, "bold"), command=lambda: self.add_current_to_trade("get")).pack(side="left", padx=(0, 4))
+        self.btn_save_inv = ctk.CTkButton(arow, text=tr("btn_save"), height=28, width=72, corner_radius=7, fg_color=P["GOLD_BG"], hover_color=P["HOVER"], border_width=1, border_color=P["GOLD"], text_color=P["GOLD"], font=(FONT, 11, "bold"), command=self.save_current_to_inventory)
+        self.btn_save_inv.pack(side="left", padx=(0, 4))
+        self._add_tooltip(
+            self.btn_save_inv,
+            "Save exact item, stars & waxes to My Inventory" if en else "Сохранить предмет (звёзды, воски и статы) в Мой инвентарь",
+        )
+        ctk.CTkButton(arow, text=tr("btn_copy"), height=28, width=76, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"), command=self.copy_current_for_discord).pack(side="left")
+        self.btn_tbl = ctk.CTkButton(arow, text=tr("btn_tbl_show"), height=28, width=82, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 11, "bold"), command=self.toggle_raw_table)
         self.btn_tbl.pack(side="right")
 
         # Raw Table (collapsible inside hero)
@@ -10566,6 +10802,73 @@ class BSSPhoenixCTkApp:
         self.recent_box.pack(fill="x", padx=10, pady=(0, 8))
         self._render_recent()
 
+    def _build_inventory_view(self):
+        ctk = self.ctk
+        P = self.P
+        en = (CURRENT_LANG == "en")
+        v = ctk.CTkFrame(self.screen_area, fg_color=P["BG"], corner_radius=0)
+        self.views["inventory"] = v
+
+        hdr = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+        hdr.pack(fill="x", padx=12, pady=(10, 6))
+        hl = ctk.CTkFrame(hdr, fg_color="transparent")
+        hl.pack(side="left", padx=12, pady=10, fill="x", expand=True)
+        ctk.CTkLabel(hl, text="My Inventory" if en else "Мой инвентарь", text_color=P["TEXT"], font=(FONT, 15, "bold"), anchor="w").pack(fill="x")
+        self.inv_total_var = tk.StringVar(value="0 items  •  Total: 0 signs" if en else "0 предметов  •  Итого: 0 signs")
+        ctk.CTkLabel(hl, textvariable=self.inv_total_var, text_color=P["GOLD"], font=(FONT, 12, "bold"), anchor="w").pack(fill="x", pady=(2, 0))
+
+        hbtns = ctk.CTkFrame(hdr, fg_color="transparent")
+        hbtns.pack(side="right", padx=10, pady=10)
+        self.btn_inv_clear = ctk.CTkButton(
+            hbtns, text=tr("clear"), width=62, height=28, corner_radius=7,
+            fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 11, "bold"),
+            command=self._clear_inventory_click,
+        )
+        self.btn_inv_clear.pack(side="right", padx=(5, 0))
+        ctk.CTkButton(
+            hbtns, text="📋 Copy" if en else "📋 Копировать", width=84, height=28, corner_radius=7,
+            fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"),
+            command=self._copy_inventory_summary,
+        ).pack(side="right")
+
+        # Filter + Search bar
+        fbar = ctk.CTkFrame(v, fg_color="transparent")
+        fbar.pack(fill="x", padx=12, pady=(0, 6))
+        self.inv_search_entry = ctk.CTkEntry(
+            fbar, height=30, width=160, corner_radius=8,
+            fg_color=P["SIDEBAR"], border_color=P["BORDER"], border_width=1,
+            text_color=P["TEXT"], placeholder_text_color=P["MUTED"],
+            placeholder_text="Filter bag…" if en else "Поиск в сумке…",
+            font=(FONT, 11),
+        )
+        self.inv_search_entry.pack(side="right", padx=(6, 0))
+        if self.inv_query:
+            self.inv_search_entry.insert(0, self.inv_query)
+        self.inv_search_entry.bind("<KeyRelease>", self._on_inv_search)
+
+        self.inv_filter_btns = {}
+        inv_pills = [
+            ("all", "All" if en else "Все"),
+            ("beequips", "Beequips" if en else "Биквипы"),
+            ("cubs", "Cubs" if en else "Кубы"),
+            ("vouchers", "Vouchers" if en else "Ваучеры"),
+            ("stickers", "Stickers" if en else "Стикеры"),
+        ]
+        for fk, flbl in inv_pills:
+            act = (self.inv_filter == fk)
+            pb = ctk.CTkButton(
+                fbar, text=flbl, height=28, width=56 if fk == "all" else 68, corner_radius=12,
+                fg_color=P["BLURPLE"] if act else P["SIDEBAR"], hover_color=P["BLURPLE_H"],
+                text_color="#fff" if act else P["MUTED"], font=(FONT, 10, "bold"),
+                command=lambda k=fk: self._set_inv_filter(k),
+            )
+            pb.pack(side="left", padx=(0, 4))
+            self.inv_filter_btns[fk] = pb
+
+        self.inv_scroll = ctk.CTkScrollableFrame(v, fg_color="transparent")
+        self.inv_scroll.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        self._inv_dirty = True
+
     def _build_trade_view(self):
         ctk = self.ctk
         P = self.P
@@ -10576,16 +10879,22 @@ class BSSPhoenixCTkApp:
         top = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
         top.pack(fill="x", padx=12, pady=(10, 6))
         tr1 = ctk.CTkFrame(top, fg_color="transparent")
-        tr1.pack(fill="x", padx=12, pady=(10, 6))
+        tr1.pack(fill="x", padx=12, pady=(10, 5))
         self.trade_verdict_var = tk.StringVar(value="Add items below to compare trade" if en else "Добавьте предметы ниже для расчёта")
         self.trade_verdict_lbl = ctk.CTkLabel(tr1, textvariable=self.trade_verdict_var, text_color=P["GOLD"], font=(FONT, 14, "bold"), anchor="w")
         self.trade_verdict_lbl.pack(side="left", fill="x", expand=True)
-        ctk.CTkButton(tr1, text="📋 Copy" if en else "📋 Копировать", width=86, height=28, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], font=(FONT, 11, "bold"), command=self.copy_trade_summary).pack(side="right", padx=(6, 0))
-        ctk.CTkButton(tr1, text=tr("trade_reset"), width=62, height=28, corner_radius=7, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 11, "bold"), command=self.clear_trade).pack(side="right")
+        ctk.CTkButton(tr1, text="📋 Copy" if en else "📋 Копировать", width=82, height=28, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], font=(FONT, 11, "bold"), command=self.copy_trade_summary).pack(side="right", padx=(5, 0))
+        btn_sw = ctk.CTkButton(tr1, text="⇄", width=32, height=28, corner_radius=7, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 13, "bold"), command=self.swap_trade_sides)
+        btn_sw.pack(side="right", padx=(5, 0))
+        self._add_tooltip(btn_sw, "Swap Give & Get sides" if en else "Поменять местами Отдаю и Получаю")
+        ctk.CTkButton(tr1, text=tr("trade_reset"), width=58, height=28, corner_radius=7, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 11, "bold"), command=self.clear_trade).pack(side="right")
 
         self.trade_prog = ctk.CTkProgressBar(top, height=9, corner_radius=5, fg_color=P["RED_BG"], progress_color=P["GOLD"])
         self.trade_prog.set(0.5)
-        self.trade_prog.pack(fill="x", padx=12, pady=(0, 10))
+        self.trade_prog.pack(fill="x", padx=12, pady=(0, 6))
+
+        self.trade_hint_var = tk.StringVar(value="")
+        self.trade_hint_lbl = ctk.CTkLabel(top, textvariable=self.trade_hint_var, text_color=P["MUTED"], font=(FONT, 10, "bold"), anchor="w", justify="left", wraplength=520)
 
         # Built-in Quick-Add Search Bar right inside Trade Calculator
         tbar = ctk.CTkFrame(v, fg_color="transparent")
@@ -10647,18 +10956,57 @@ class BSSPhoenixCTkApp:
         self.views["market"] = v
 
         hdr = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
-        hdr.pack(fill="x", padx=12, pady=(10, 8))
+        hdr.pack(fill="x", padx=12, pady=(10, 6))
         hl = ctk.CTkFrame(hdr, fg_color="transparent")
-        hl.pack(side="left", padx=12, pady=10, fill="x", expand=True)
+        hl.pack(side="left", padx=12, pady=9, fill="x", expand=True)
         ctk.CTkLabel(hl, text="Live Market Watch" if en else "Живой рынок (Market Watch)", text_color=P["TEXT"], font=(FONT, 15, "bold"), anchor="w").pack(fill="x")
         self.mw_sub_var = tk.StringVar(value="")
         ctk.CTkLabel(hl, textvariable=self.mw_sub_var, text_color=P["MUTED"], font=(FONT, 11), anchor="w").pack(fill="x")
-        ctk.CTkButton(hdr, text="↻ Sync Live" if en else "↻ Обновить", width=96, height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=lambda: self._start_live_prices_sync(manual=True)).pack(side="right", padx=12)
+        ctk.CTkButton(hdr, text="↻ Sync Live" if en else "↻ Обновить", width=92, height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=lambda: self._start_live_prices_sync(manual=True)).pack(side="right", padx=10)
+
+        # Market filter pills + search
+        mbar = ctk.CTkFrame(v, fg_color="transparent")
+        mbar.pack(fill="x", padx=12, pady=(0, 4))
+        self.mw_filter_btns = {}
+        mw_pills = [
+            ("all", "All" if en else "Все"),
+            ("up", "▲ Up" if en else "▲ Рост"),
+            ("down", "▼ Down" if en else "▼ Спад"),
+            ("beequips", "Beequips" if en else "Биквипы"),
+            ("cubs", "Cubs" if en else "Кубы"),
+            ("vouchers", "Vouchers" if en else "Ваучеры"),
+            ("stickers", "Stickers" if en else "Стикеры"),
+        ]
+        for fk, flbl in mw_pills:
+            act = (self.mw_filter == fk)
+            pb = ctk.CTkButton(
+                mbar, text=flbl, height=26, width=42 if fk == "all" else 64, corner_radius=12,
+                fg_color=P["BLURPLE"] if act else P["SIDEBAR"], hover_color=P["BLURPLE_H"],
+                text_color="#fff" if act else P["MUTED"], font=(FONT, 10, "bold"),
+                command=lambda k=fk: self._set_mw_filter(k),
+            )
+            pb.pack(side="left", padx=(0, 4))
+            self.mw_filter_btns[fk] = pb
+
+        ms_row = ctk.CTkFrame(v, fg_color="transparent")
+        ms_row.pack(fill="x", padx=12, pady=(0, 6))
+        self.mw_search_entry = ctk.CTkEntry(
+            ms_row, height=28, corner_radius=8,
+            fg_color=P["SIDEBAR"], border_color=P["BORDER"], border_width=1,
+            text_color=P["TEXT"], placeholder_text_color=P["MUTED"],
+            placeholder_text="Search market items (Snow Cub, Elf Cap, Bear Bee)…" if en else "Поиск по рынку (Snow Cub, Elf Cap, Bear Bee)…",
+            font=(FONT, 11),
+        )
+        self.mw_search_entry.pack(fill="x", expand=True)
+        if self.mw_query:
+            self.mw_search_entry.insert(0, self.mw_query)
+        self.mw_search_entry.bind("<KeyRelease>", self._on_mw_search)
 
         self.mw_scroll = ctk.CTkScrollableFrame(v, fg_color="transparent")
         self.mw_scroll.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         # Ленивый рендер: 60+ карточек Market Watch строятся только при открытии вкладки Market (0% CPU на старте!)
         self._market_dirty = True
+        self._mw_rows_cache = None
 
     def _build_log_view(self):
         ctk = self.ctk
@@ -10895,6 +11243,8 @@ class BSSPhoenixCTkApp:
             b.configure(fg_color=P["BLURPLE"] if k == tab else P["CARD"])
         if tab == "market" and getattr(self, "_market_dirty", True):
             self._render_market_watch()
+        elif tab == "inventory" and getattr(self, "_inv_dirty", True):
+            self._render_inventory()
 
     def _toggle_on_top(self):
         P = self.P
@@ -11800,6 +12150,341 @@ class BSSPhoenixCTkApp:
         self.recent_list.clear()
         self._render_recent()
 
+    # ───────────── MY INVENTORY (SAVED ITEMS) ─────────────
+    def _capture_current_bq_state(self):
+        return {
+            "pot": int(self.bq_pot),
+            "wax_slots": list(self.bq_wax_slots[:5]),
+            "sub": int(self.bq_sub_idx),
+            "row": int(self.bq_row_idx),
+            "col": int(self.bq_col_idx),
+            "unw_stat": int(self.bq_unw_stat_idx),
+            "hb2": int(getattr(self, "bq_extra_hb_idx", 0)),
+            "prewax_unw": self.bq_prewax_unw_idx,
+            "wax_deltas": dict(self.bq_wax_deltas or {}),
+            "req_ab": bool(self.req_ab_var.get()),
+            "below_min": dict(self.bq_below_min) if isinstance(self.bq_below_min, dict) else None,
+        }
+
+    def _inv_state_sig(self, key, state):
+        if not state:
+            return (key, None)
+        return (
+            key,
+            int(state.get("pot", 3)),
+            tuple(state.get("wax_slots") or []),
+            int(state.get("sub", 0)),
+            int(state.get("row", 0)),
+            int(state.get("col", 0)),
+            int(state.get("unw_stat", 0)),
+            int(state.get("hb2", 0)),
+            bool(state.get("req_ab", False)),
+            json.dumps(state.get("below_min"), sort_keys=True) if state.get("below_min") else "",
+        )
+
+    def save_current_to_inventory(self):
+        if not self.current_item:
+            return
+        it = self.current_item
+        en = (CURRENT_LANG == "en")
+        state = self._capture_current_bq_state() if it.get("type") == "beequip" else None
+        sig = self._inv_state_sig(it["key"], state)
+        for existing in self.inventory_list:
+            if self._inv_state_sig(existing["key"], existing.get("state")) == sig:
+                existing["qty"] = min(999, int(existing.get("qty") or 1) + 1)
+                save_inventory(self.inventory_list)
+                self._inv_dirty = True
+                if self.active_tab == "inventory":
+                    self._render_inventory()
+                self._set_status(
+                    f"Saved in Bag (×{existing['qty']}): {it['name']}" if en
+                    else f"В сумке (×{existing['qty']}): {it['name']}"
+                )
+                return
+        entry = {
+            "id": f"{it['key']}_{int(time.time() * 1000)}",
+            "key": it["key"],
+            "name": it["name"],
+            "type": it.get("type", "item"),
+            "qty": 1,
+            "state": state,
+        }
+        self.inventory_list.insert(0, entry)
+        save_inventory(self.inventory_list)
+        self._inv_dirty = True
+        if self.active_tab == "inventory":
+            self._render_inventory()
+        self._set_status(f"Saved to Bag: {it['name']}" if en else f"Сохранено в сумку: {it['name']}")
+
+    def _eval_inventory_entry(self, entry):
+        """Динамически пересчитывает актуальную цену сохранённого предмета из текущей БД + Live Market."""
+        it = self.db.items.get(entry.get("key", ""))
+        if not it:
+            return None, 0.0, 0.0, "—", ""
+        if it.get("type") == "beequip":
+            st = entry.get("state") or {}
+            slots = list(st.get("wax_slots") or ["", "", "", "", ""])[:5]
+            while len(slots) < 5:
+                slots.append("")
+            w_num = sum(1 for s in slots if s)
+            w_mode = "unwaxed" if w_num == 0 else ("waxed" if w_num >= 5 else "partial")
+            pot = int(st.get("pot", 3))
+            ev = evaluate_beequip(
+                it, w_mode, pot,
+                int(st.get("sub", 0)), int(st.get("row", 0)), int(st.get("col", 0)),
+                waxes_count=w_num, has_req_ability=bool(st.get("req_ab", False)),
+                unw_stat_idx=int(st.get("unw_stat", 0)), wax_slots=slots,
+                below_min=st.get("below_min"),
+                prewax_unw_idx=st.get("prewax_unw"),
+                wax_deltas=st.get("wax_deltas") or {},
+                extra_hb_idx=int(st.get("hb2", 0)),
+            )
+            lo = float(ev["lo"]) if ev.get("lo") is not None else 0.0
+            hi = float(ev["hi"]) if ev.get("hi") is not None else lo
+            c_cnt = sum(1 for s in slots if s == "caustic")
+            if w_num == 0:
+                w_tag = "0/5 Unw"
+            elif c_cnt:
+                w_tag = f"{w_num}/5 ({c_cnt}C)"
+            else:
+                w_tag = f"{w_num}/5 Wax"
+            detail = f"{pot}★ • {w_tag} • {ev.get('label', '')}".strip(" •")
+            return it, lo, hi, ev.get("trade_disp") or fmt_signs(lo, hi), detail
+        ov = get_live_override(it["key"])
+        if ov and ov.get("low") is not None:
+            lo = float(ov["low"])
+            hi = float(ov.get("high", lo))
+            return it, lo, hi, fmt_signs(lo, hi), tr_cat(it.get("category", ""))
+        lo = float(it["low"]) if it.get("low") is not None else 0.0
+        hi = float(it["high"]) if it.get("high") is not None else lo
+        return it, lo, hi, it.get("price_pretty") or fmt_signs(lo, hi), tr_cat(it.get("category", ""))
+
+    def _set_inv_filter(self, fk):
+        self.inv_filter = fk
+        P = self.P
+        for k, b in getattr(self, "inv_filter_btns", {}).items():
+            act = (k == fk)
+            b.configure(fg_color=P["BLURPLE"] if act else P["SIDEBAR"], text_color="#fff" if act else P["MUTED"])
+        self._render_inventory()
+
+    def _on_inv_search(self, _e=None):
+        try:
+            self.inv_query = self.inv_search_entry.get().strip().lower()
+        except Exception:
+            self.inv_query = ""
+        self._render_inventory()
+
+    def _inv_adjust_qty(self, entry_id, delta):
+        for i, e in enumerate(self.inventory_list):
+            if e["id"] == entry_id:
+                nq = int(e.get("qty") or 1) + delta
+                if nq <= 0:
+                    self.inventory_list.pop(i)
+                else:
+                    e["qty"] = min(999, nq)
+                save_inventory(self.inventory_list)
+                self._render_inventory()
+                return
+
+    def _inv_delete(self, entry_id):
+        self.inventory_list = [e for e in self.inventory_list if e["id"] != entry_id]
+        save_inventory(self.inventory_list)
+        self._render_inventory()
+
+    def _clear_inventory_click(self):
+        en = (CURRENT_LANG == "en")
+        if not self.inventory_list:
+            return
+        if not self._inv_clear_armed:
+            self._inv_clear_armed = True
+            try:
+                self.btn_inv_clear.configure(text="Sure?" if en else "Точно?")
+            except Exception:
+                pass
+            def disarm():
+                self._inv_clear_armed = False
+                try:
+                    if self.btn_inv_clear.winfo_exists():
+                        self.btn_inv_clear.configure(text=tr("clear"))
+                except Exception:
+                    pass
+            self.root.after(3000, disarm)
+            return
+        self._inv_clear_armed = False
+        try:
+            self.btn_inv_clear.configure(text=tr("clear"))
+        except Exception:
+            pass
+        self.inventory_list.clear()
+        save_inventory(self.inventory_list)
+        self._render_inventory()
+        self._set_status("Inventory cleared" if en else "Инвентарь очищен")
+
+    def _inv_open_item(self, entry):
+        it = self.db.items.get(entry.get("key", ""))
+        if not it:
+            return
+        self.switch_tab("inspector")
+        st = entry.get("state")
+        if st and it.get("type") == "beequip":
+            self.bq_pot = int(st.get("pot", 3))
+            self.bq_wax_slots = list(st.get("wax_slots") or ["hard"] * 5)[:5]
+            while len(self.bq_wax_slots) < 5:
+                self.bq_wax_slots.append("")
+            self._sync_wax_mode()
+            self.bq_sub_idx = int(st.get("sub", 0))
+            self.bq_row_idx = int(st.get("row", 0))
+            self.bq_col_idx = int(st.get("col", 0))
+            self.bq_unw_stat_idx = int(st.get("unw_stat", 0))
+            self.bq_extra_hb_idx = int(st.get("hb2", 0))
+            self.bq_prewax_unw_idx = st.get("prewax_unw")
+            self.bq_wax_deltas = dict(st.get("wax_deltas") or {})
+            self.bq_below_min = dict(st.get("below_min")) if isinstance(st.get("below_min"), dict) else None
+            self._pre_clamp_cell = None
+            self.req_ab_var.set(bool(st.get("req_ab", False)))
+            self.show_item(it, source="Bag", add_recent=False, preserve_state=True)
+        else:
+            self.show_item(it, source="Bag", add_recent=False)
+
+    def _inv_add_to_trade(self, entry, side="give"):
+        it, lo, hi, disp, detail = self._eval_inventory_entry(entry)
+        if not it:
+            return
+        nm = f"{it['name']} ({detail})" if (it.get("type") == "beequip" and detail) else it["name"]
+        (self.trade_give if side == "give" else self.trade_get).append({
+            "key": it["key"], "name": nm, "low": lo, "high": hi, "disp": disp,
+        })
+        self._render_trade()
+        en = (CURRENT_LANG == "en")
+        self._set_status(
+            f"Added to Give: {it['name']}" if (side == "give" and en)
+            else (f"Added to Get: {it['name']}" if en
+                  else (f"Добавлено в Отдаю: {it['name']}" if side == "give" else f"Добавлено в Получаю: {it['name']}"))
+        )
+
+    def _copy_inventory_summary(self):
+        en = (CURRENT_LANG == "en")
+        if not self.inventory_list:
+            return
+        lines = []
+        tot_lo, tot_hi, tot_cnt = 0.0, 0.0, 0
+        for e in self.inventory_list:
+            it, lo, hi, disp, detail = self._eval_inventory_entry(e)
+            if not it:
+                continue
+            q = max(1, int(e.get("qty") or 1))
+            tot_lo += lo * q
+            tot_hi += hi * q
+            tot_cnt += q
+            q_s = f" ×{q}" if q > 1 else ""
+            d_s = f" [{detail}]" if (it.get("type") == "beequip" and detail) else ""
+            val_s = fmt_signs(lo * q, hi * q) if q > 1 else disp
+            lines.append(f"• {it['name']}{d_s}{q_s} — {val_s}")
+        hdr = (
+            f"My Inventory ({tot_cnt} items • Total: {fmt_signs(tot_lo, tot_hi)}):"
+            if en else
+            f"Мой инвентарь ({tot_cnt} шт. • Итого: {fmt_signs(tot_lo, tot_hi)}):"
+        )
+        if self._copy_text(hdr + "\n" + "\n".join(lines)):
+            self._set_status("Inventory copied!" if en else "Инвентарь скопирован!")
+
+    def _render_inventory(self):
+        self._inv_dirty = False
+        for w in self.inv_scroll.winfo_children():
+            w.destroy()
+        ctk = self.ctk
+        P = self.P
+        en = (CURRENT_LANG == "en")
+        tot_lo, tot_hi, tot_cnt = 0.0, 0.0, 0
+        evaluated = []
+        for e in self.inventory_list:
+            it, lo, hi, disp, detail = self._eval_inventory_entry(e)
+            if not it:
+                continue
+            q = max(1, int(e.get("qty") or 1))
+            tot_lo += lo * q
+            tot_hi += hi * q
+            tot_cnt += q
+            evaluated.append((e, it, q, lo, hi, disp, detail))
+
+        self.inv_total_var.set(
+            f"{tot_cnt} items  •  Total: {fmt_signs(tot_lo, tot_hi)}"
+            if en else
+            f"{tot_cnt} шт.  •  Итого: {fmt_signs(tot_lo, tot_hi)}"
+        )
+
+        if not evaluated:
+            ctk.CTkLabel(
+                self.inv_scroll,
+                text=(
+                    "Your Bag is empty.\nScan or open any item in Check and click '★ Save' to track your net worth."
+                    if en else
+                    "Сумка пока пуста.\nОткройте или просканируйте предмет в Поиске и нажмите «★ Сохр.», чтобы отслеживать общую стоимость."
+                ),
+                text_color=P["MUTED"], font=(FONT, 12), justify="center", wraplength=440,
+            ).pack(padx=12, pady=36)
+            return
+
+        shown = 0
+        q_txt = (self.inv_query or "").strip().lower()
+        for e, it, q, lo, hi, disp, detail in evaluated:
+            if self.inv_filter != "all" and classify_item_group(it) != self.inv_filter:
+                continue
+            if q_txt and q_txt not in it["name"].lower() and q_txt not in detail.lower():
+                continue
+            shown += 1
+            card = tk.Frame(self.inv_scroll, bg=P["CARD"], highlightbackground=P["BORDER"], highlightthickness=1)
+            card.pack(fill="x", padx=4, pady=3)
+            eid = e["id"]
+
+            # Right controls packed first so never clipped
+            right = tk.Frame(card, bg=P["CARD"])
+            right.pack(side="right", padx=(4, 8), pady=5)
+
+            b_del = tk.Label(right, text="✕", bg=P["CARD"], fg=P["MUTED"], font=(FONT, 9, "bold"), padx=5, pady=2, cursor="hand2")
+            b_del.pack(side="right", padx=(2, 0))
+            b_del.bind("<Button-1>", lambda _ev, xid=eid: self._inv_delete(xid))
+
+            b_give = tk.Label(right, text="+Give" if en else "+Отд", bg=P["RED_BG"], fg="#fecaca", font=(FONT, 8, "bold"), padx=6, pady=2, cursor="hand2")
+            b_give.pack(side="right", padx=(4, 2))
+            b_give.bind("<Button-1>", lambda _ev, ent=e: self._inv_add_to_trade(ent, "give"))
+            self._add_tooltip(b_give, "Add this exact item to Trade (Give)" if en else "Добавить этот предмет в Трейд (Отдаю)")
+
+            qbox = tk.Frame(right, bg=P["SIDEBAR"])
+            qbox.pack(side="right", padx=(6, 2))
+            b_m = tk.Label(qbox, text="−", bg=P["SIDEBAR"], fg=P["MUTED"], font=(FONT, 9, "bold"), padx=5, pady=1, cursor="hand2")
+            b_m.pack(side="left")
+            b_m.bind("<Button-1>", lambda _ev, xid=eid: self._inv_adjust_qty(xid, -1))
+            tk.Label(qbox, text=str(q), bg=P["SIDEBAR"], fg=P["TEXT"], font=(FONT, 9, "bold"), padx=3).pack(side="left")
+            b_p = tk.Label(qbox, text="+", bg=P["SIDEBAR"], fg=P["TEXT"], font=(FONT, 9, "bold"), padx=5, pady=1, cursor="hand2")
+            b_p.pack(side="left")
+            b_p.bind("<Button-1>", lambda _ev, xid=eid: self._inv_adjust_qty(xid, 1))
+
+            val_str = fmt_signs(lo * q, hi * q) if q > 1 else disp
+            tk.Label(right, text=val_str, bg=P["CARD"], fg=P["GOLD"], font=(FONT, 10, "bold"), anchor="e").pack(side="right", padx=(4, 4))
+
+            # Left clickable name + detail
+            left = tk.Frame(card, bg=P["CARD"], cursor="hand2")
+            left.pack(side="left", fill="x", expand=True, padx=(10, 4), pady=5)
+            l_nm = tk.Label(left, text=it["name"], bg=P["CARD"], fg=P["TEXT"], font=(FONT, 10, "bold"), anchor="w", cursor="hand2")
+            l_nm.pack(fill="x")
+            open_fn = lambda _ev=None, ent=e: self._inv_open_item(ent)
+            for bw in (left, l_nm):
+                bw.bind("<Button-1>", open_fn)
+            if detail:
+                sub_s = detail if len(detail) <= 44 else (detail[:43] + "…")
+                l_dt = tk.Label(left, text=sub_s, bg=P["CARD"], fg=P["MUTED"], font=(FONT, 8), anchor="w", cursor="hand2")
+                l_dt.pack(fill="x")
+                l_dt.bind("<Button-1>", open_fn)
+
+        if shown == 0:
+            ctk.CTkLabel(
+                self.inv_scroll,
+                text="No saved items match this filter." if en else "Нет сохранённых предметов по этому фильтру.",
+                text_color=P["MUTED"], font=(FONT, 11),
+            ).pack(padx=12, pady=24)
+
+    # ───────────── TRADE CALCULATOR ─────────────
     def add_current_to_trade(self, side):
         if not self.current_item or not self.current_eval:
             return
@@ -11807,7 +12492,9 @@ class BSSPhoenixCTkApp:
         lo = ev["lo"] if ev["lo"] is not None else 0.0
         hi = ev["hi"] if ev["hi"] is not None else lo
         nm = f"{self.current_item['name']} ({ev['label']})" if self.current_item["type"] == "beequip" else self.current_item["name"]
-        (self.trade_give if side == "give" else self.trade_get).append({"name": nm, "low": lo, "high": hi, "disp": ev["trade_disp"]})
+        (self.trade_give if side == "give" else self.trade_get).append({
+            "key": self.current_item["key"], "name": nm, "low": lo, "high": hi, "disp": ev["trade_disp"],
+        })
         self._render_trade()
         self._set_status(("Added to Give" if side == "give" else "Added to Get") if CURRENT_LANG == "en" else ("Добавлено в Отдаю" if side == "give" else "Добавлено в Получаю"))
 
@@ -11817,16 +12504,32 @@ class BSSPhoenixCTkApp:
             arr.pop(idx)
             self._render_trade()
 
+    def swap_trade_sides(self):
+        self.trade_give, self.trade_get = self.trade_get, self.trade_give
+        self._render_trade()
+        self._set_status("Swapped Give ⇄ Get" if CURRENT_LANG == "en" else "Стороны трейда поменяны")
+
     def clear_trade(self):
         self.trade_give.clear()
         self.trade_get.clear()
         self._render_trade()
 
     def copy_trade_summary(self):
-        g = ", ".join(f"{x['name']} ({x['disp']})" for x in self.trade_give) or "Nothing"
-        r = ", ".join(f"{x['name']} ({x['disp']})" for x in self.trade_get) or "Nothing"
-        if self._copy_text(f"Give [{self.give_sum_var.get()}]: {g}  ⇄  Get [{self.get_sum_var.get()}]: {r}  |  {self.trade_verdict_var.get()}"):
-            self._set_status("Trade copied!" if CURRENT_LANG == "en" else "Трейд скопирован!")
+        en = (CURRENT_LANG == "en")
+        info = analyze_trade(self.trade_give, self.trade_get, self.db.items, lang=CURRENT_LANG)
+        g_lines = [f"• {x['name']} ({x['disp']})" for x in self.trade_give] or (["• Nothing"] if en else ["• Пусто"])
+        r_lines = [f"• {x['name']} ({x['disp']})" for x in self.trade_get] or (["• Nothing"] if en else ["• Пусто"])
+        parts = [
+            f"{'Giving' if en else 'Отдаю'} ({self.give_sum_var.get()}):",
+            *g_lines,
+            f"{'Getting' if en else 'Получаю'} ({self.get_sum_var.get()}):",
+            *r_lines,
+            f"{'Verdict' if en else 'Итог'}: {info['verdict']}",
+        ]
+        if info.get("hint"):
+            parts.append(info["hint"])
+        if self._copy_text("\n".join(parts)):
+            self._set_status("Trade copied!" if en else "Трейд скопирован!")
 
     def _hide_trade_suggest(self):
         try:
@@ -11855,7 +12558,9 @@ class BSSPhoenixCTkApp:
 
     def _add_item_direct_to_trade(self, item, side):
         nm, lo, hi, disp = self._item_quick_trade_vals(item)
-        (self.trade_give if side == "give" else self.trade_get).append({"name": nm, "low": lo, "high": hi, "disp": disp})
+        (self.trade_give if side == "give" else self.trade_get).append({
+            "key": item["key"], "name": nm, "low": lo, "high": hi, "disp": disp,
+        })
         self._hide_trade_suggest()
         try:
             self.trade_search_entry.delete(0, "end")
@@ -11914,33 +12619,24 @@ class BSSPhoenixCTkApp:
         P = self.P
         ctk = self.ctk
         en = (CURRENT_LANG == "en")
-        g_lo, g_hi = sum(x["low"] for x in self.trade_give), sum(x["high"] for x in self.trade_give)
-        r_lo, r_hi = sum(x["low"] for x in self.trade_get), sum(x["high"] for x in self.trade_get)
-        self.give_sum_var.set(fmt_signs(g_lo, g_hi))
-        self.get_sum_var.set(fmt_signs(r_lo, r_hi))
-        g_mid, r_mid = (g_lo + g_hi) / 2.0, (r_lo + r_hi) / 2.0
-        tot = g_mid + r_mid
-        self.trade_prog.set(0.5 if tot <= 0.001 else max(0.05, min(0.95, r_mid / tot)))
+        info = analyze_trade(self.trade_give, self.trade_get, self.db.items, lang=CURRENT_LANG)
+        self.give_sum_var.set(fmt_signs(info["g_lo"], info["g_hi"]))
+        self.get_sum_var.set(fmt_signs(info["r_lo"], info["r_hi"]))
+        self.trade_prog.set(info["prog"])
+        col_map = {"GOLD": P["GOLD"], "GREEN": P["GREEN"], "RED": P["RED"], "MUTED": P["MUTED"]}
+        vcol = col_map.get(info["color"], P["GOLD"])
+        self.trade_verdict_var.set(info["verdict"])
+        self.trade_verdict_lbl.configure(text_color=vcol)
+        self.trade_prog.configure(progress_color=vcol)
 
-        if not self.trade_give and not self.trade_get:
-            self.trade_verdict_var.set("Add items below to compare trade" if en else "Добавьте предметы ниже для расчёта")
-            self.trade_verdict_lbl.configure(text_color=P["GOLD"])
-            self.trade_prog.configure(progress_color=P["GOLD"])
+        if info.get("hint"):
+            self.trade_hint_var.set(info["hint"])
+            self.trade_hint_lbl.configure(text_color=col_map.get(info["hint_color"], P["MUTED"]))
+            if self.trade_hint_lbl.winfo_manager() != "pack":
+                self.trade_hint_lbl.pack(fill="x", padx=12, pady=(0, 8))
         else:
-            diff = r_mid - g_mid
-            pct = (diff / g_mid * 100.0) if g_mid > 0 else 0.0
-            if abs(diff) <= max(0.25, g_mid * 0.05):
-                self.trade_verdict_var.set("FAIR — Even trade" if en else "FAIR — Ровный трейд")
-                self.trade_verdict_lbl.configure(text_color=P["GOLD"])
-                self.trade_prog.configure(progress_color=P["GOLD"])
-            elif diff > 0:
-                self.trade_verdict_var.set(f"WIN (+{fmt_num(diff)} signs / +{pct:.0f}%)")
-                self.trade_verdict_lbl.configure(text_color=P["GREEN"])
-                self.trade_prog.configure(progress_color=P["GREEN"])
-            else:
-                self.trade_verdict_var.set(f"LOSE ({fmt_num(diff)} signs / {pct:.0f}%)")
-                self.trade_verdict_lbl.configure(text_color=P["RED"])
-                self.trade_prog.configure(progress_color=P["RED"])
+            if self.trade_hint_lbl.winfo_manager() == "pack":
+                self.trade_hint_lbl.pack_forget()
 
         for box, arr, side in [(self.give_box, self.trade_give, "give"), (self.get_box, self.trade_get, "get")]:
             for w in box.winfo_children():
@@ -11981,6 +12677,33 @@ class BSSPhoenixCTkApp:
         else:
             self.show_item(item, source="Market Watch")
 
+    def _add_market_row_to_trade(self, item, lo, hi, lp, note, side):
+        en = (CURRENT_LANG == "en")
+        nm = f"{item['name']} ({note.split('•')[0].strip()})" if (item.get("type") == "beequip" and note) else item["name"]
+        (self.trade_give if side == "give" else self.trade_get).append({
+            "key": item["key"], "name": nm, "low": float(lo), "high": float(hi), "disp": lp,
+        })
+        self._render_trade()
+        self._set_status(
+            f"Added to {'Give' if side == 'give' else 'Get'}: {item['name']}" if en
+            else f"Добавлено в {'Отдаю' if side == 'give' else 'Получаю'}: {item['name']}"
+        )
+
+    def _set_mw_filter(self, fk):
+        self.mw_filter = fk
+        P = self.P
+        for k, b in getattr(self, "mw_filter_btns", {}).items():
+            act = (k == fk)
+            b.configure(fg_color=P["BLURPLE"] if act else P["SIDEBAR"], text_color="#fff" if act else P["MUTED"])
+        self._render_market_watch(rebuild_rows=False)
+
+    def _on_mw_search(self, _e=None):
+        try:
+            self.mw_query = self.mw_search_entry.get().strip().lower()
+        except Exception:
+            self.mw_query = ""
+        self._render_market_watch(rebuild_rows=False)
+
     def _find_waxed_rule_coords(self, item, rule):
         rs = norm_compact(rule.get("sub", ""))
         rr = norm_compact(rule.get("row", ""))
@@ -12001,20 +12724,13 @@ class BSSPhoenixCTkApp:
                     return si, ri, ci, sp
         return 0, 0, 0, ""
 
-    def _render_market_watch(self):
-        self._market_dirty = False
-        for w in self.mw_scroll.winfo_children():
-            w.destroy()
-        ctk = self.ctk
-        P = self.P
-        en = (CURRENT_LANG == "en")
+    def _build_market_rows(self):
         with LIVE_MARKET_LOCK:
             ovs = dict(LIVE_MARKET.get("overrides", {}))
             uovs = dict(LIVE_MARKET.get("unwaxed_overrides", {}))
             wovs = {k: list(v) for k, v in LIVE_MARKET.get("waxed_overrides", {}).items()}
             covs = dict(LIVE_MARKET.get("caustic_overrides", {}))
             upd = LIVE_MARKET.get("updated_at", "")
-        self.mw_sub_var.set(f"Turpentine: {fmt_num(get_turp_cost())} signs  •  " + (f"Updated: {upd[:16].replace('T',' ')} UTC" if upd else "Live prices"))
         rows = []
         # 1) Waxed beequip highlights
         for wk, rules in wovs.items():
@@ -12029,7 +12745,8 @@ class BSSPhoenixCTkApp:
                 nt = str(rule.get("note") or "").strip()
                 sub_lbl = f"{rlbl} • {nt}" if (rlbl and nt) else (rlbl or nt or "Waxed")
                 pstate = {"pot": 5, "wax_slots": ["hard"] * 5, "sub": si, "row": ri, "col": ci, "unw_stat": 0, "req_ab": True}
-                rows.append((it, fmt_signs(float(rule["low"]), float(rule.get("high", rule["low"]))), sp, str(rule.get("trend") or "down"), sub_lbl, pstate))
+                lo_v, hi_v = float(rule["low"]), float(rule.get("high", rule["low"]))
+                rows.append((it, lo_v, hi_v, fmt_signs(lo_v, hi_v), sp, str(rule.get("trend") or "down"), sub_lbl, pstate, "beequips"))
         # 2) Unwaxed beequips
         for uk, uov in uovs.items():
             parts = uk.split(":")
@@ -12055,34 +12772,83 @@ class BSSPhoenixCTkApp:
             pot_tag = f"{pot_val}★ Unwaxed"
             sub_lbl = f"{pot_tag} • {uov.get('note')}" if uov.get("note") else pot_tag
             pstate = {"pot": pot_val, "wax_slots": ["", "", "", "", ""], "sub": 0, "row": 0, "col": 0, "unw_stat": unw_idx, "req_ab": True}
-            rows.append((it, fmt_signs(float(uov["low"]), float(uov.get("high", uov["low"]))), sp, str(uov.get("trend") or "down"), sub_lbl, pstate))
+            lo_v, hi_v = float(uov["low"]), float(uov.get("high", uov["low"]))
+            rows.append((it, lo_v, hi_v, fmt_signs(lo_v, hi_v), sp, str(uov.get("trend") or "down"), sub_lbl, pstate, "beequips"))
         # 3) Cubs, vouchers, hive skins & stickers
         for k, ov in ovs.items():
             it = self.db.items.get(k)
             if it and ov.get("low") is not None:
-                rows.append((it, fmt_signs(float(ov["low"]), float(ov.get("high", ov["low"]))), it["price_pretty"], str(ov.get("trend") or ""), str(ov.get("note") or tr_cat(it["category"])), None))
+                lo_v, hi_v = float(ov["low"]), float(ov.get("high", ov["low"]))
+                rows.append((it, lo_v, hi_v, fmt_signs(lo_v, hi_v), it["price_pretty"], str(ov.get("trend") or ""), str(ov.get("note") or tr_cat(it["category"])), None, classify_item_group(it)))
         # 4) Caustic overrides
         for ck, cov in covs.items():
             it = self.db.items.get(ck.split(":")[0])
             if it and cov.get("low") is not None:
-                rows.append((it, fmt_signs(float(cov["low"]), float(cov.get("high", cov["low"]))), "", "up", f"1/5 Caustic • {cov.get('note') or 'Live'}", None))
+                lo_v, hi_v = float(cov["low"]), float(cov.get("high", cov["low"]))
+                rows.append((it, lo_v, hi_v, fmt_signs(lo_v, hi_v), "", "up", f"1/5 Caustic • {cov.get('note') or 'Live'}", None, "beequips"))
+        return rows, upd
+
+    def _render_market_watch(self, rebuild_rows=True):
+        self._market_dirty = False
+        for w in self.mw_scroll.winfo_children():
+            w.destroy()
+        ctk = self.ctk
+        P = self.P
+        en = (CURRENT_LANG == "en")
+        if rebuild_rows or self._mw_rows_cache is None:
+            self._mw_rows_cache = self._build_market_rows()
+        all_rows, upd = self._mw_rows_cache
+        fk = self.mw_filter
+        q_txt = (self.mw_query or "").strip().lower()
+        rows = []
+        for row in all_rows:
+            it, lo_v, hi_v, lp, sp, td, note, pstate, grp = row
+            if fk == "up" and td != "up":
+                continue
+            elif fk == "down" and td != "down":
+                continue
+            elif fk in ("beequips", "cubs", "vouchers", "stickers") and grp != fk:
+                continue
+            if q_txt and q_txt not in it["name"].lower() and q_txt not in note.lower():
+                continue
+            rows.append(row)
+
+        cnt_s = f"{len(rows)}/{len(all_rows)}" if len(rows) != len(all_rows) else f"{len(all_rows)}"
+        self.mw_sub_var.set(
+            f"{cnt_s} {'items' if en else 'поз.'}  •  Turp: {fmt_num(get_turp_cost())}s  •  "
+            + (f"Updated: {upd[:16].replace('T',' ')} UTC" if upd else "Live prices")
+        )
         if not rows:
             ctk.CTkLabel(
                 self.mw_scroll,
-                text="No active live price shifts right now." if en else "Сейчас нет активных рыночных сдвигов.",
+                text=(
+                    ("No items match this filter." if all_rows else "No active live price shifts right now.")
+                    if en else
+                    ("По этому фильтру ничего не найдено." if all_rows else "Сейчас нет активных рыночных сдвигов.")
+                ),
                 text_color=P["MUTED"], font=(FONT, 12), wraplength=480,
-            ).pack(padx=12, pady=16)
+            ).pack(padx=12, pady=24)
             return
-        for it, lp, sp, td, note, pstate in rows:
+        for it, lo_v, hi_v, lp, sp, td, note, pstate, _grp in rows:
             col = P["RED"] if td == "down" else (P["GREEN"] if td == "up" else P["GOLD"])
             arrow = "▼ " if td == "down" else ("▲ " if td == "up" else "")
             card = tk.Frame(self.mw_scroll, bg=P["CARD"], highlightbackground=P["BORDER"], highlightthickness=1, cursor="hand2")
             card.pack(fill="x", padx=4, pady=3)
             open_fn = lambda _e=None, item=it, ps=pstate: self._open_market_watch_item(item, ps)
 
-            # Right price column packed first so it NEVER gets clipped!
+            # Quick +Trade actions on far right
+            tbox = tk.Frame(card, bg=P["CARD"])
+            tbox.pack(side="right", padx=(2, 8), pady=6)
+            b_get = tk.Label(tbox, text="+Get" if en else "+Пол", bg=P["GREEN_BG"], fg="#bbf7d0", font=(FONT, 8, "bold"), padx=5, pady=2, cursor="hand2")
+            b_get.pack(side="right", padx=(3, 0))
+            b_get.bind("<Button-1>", lambda _ev, item=it, lv=lo_v, hv=hi_v, lps=lp, nt=note: self._add_market_row_to_trade(item, lv, hv, lps, nt, "get"))
+            b_give = tk.Label(tbox, text="+Give" if en else "+Отд", bg=P["RED_BG"], fg="#fecaca", font=(FONT, 8, "bold"), padx=5, pady=2, cursor="hand2")
+            b_give.pack(side="right")
+            b_give.bind("<Button-1>", lambda _ev, item=it, lv=lo_v, hv=hi_v, lps=lp, nt=note: self._add_market_row_to_trade(item, lv, hv, lps, nt, "give"))
+
+            # Right price column packed before left so it NEVER gets clipped!
             right = tk.Frame(card, bg=P["CARD"])
-            right.pack(side="right", padx=(6, 12), pady=6)
+            right.pack(side="right", padx=(6, 6), pady=6)
             l_pr = tk.Label(right, text=f"{arrow}{lp}", bg=P["CARD"], fg=col, font=(FONT, 10, "bold"), anchor="e", cursor="hand2")
             l_pr.pack(anchor="e")
             bind_list = [card, right, l_pr]
@@ -12095,7 +12861,7 @@ class BSSPhoenixCTkApp:
 
             # Left clickable name + subtext (лёгкие нативные tk.Label — в 8 раз быстрее и 0 лишних Canvas!)
             left = tk.Frame(card, bg=P["CARD"])
-            left.pack(side="left", fill="x", expand=True, padx=(12, 4), pady=6)
+            left.pack(side="left", fill="x", expand=True, padx=(10, 4), pady=6)
             l_nm = tk.Label(left, text=it["name"], bg=P["CARD"], fg=P["TEXT"], font=(FONT, 10, "bold"), anchor="w", cursor="hand2")
             l_nm.pack(fill="x")
             bind_list.extend([left, l_nm])
@@ -12667,7 +13433,7 @@ class BSSPhoenixCTkApp:
 
     def _on_ctrl_v(self):
         foc = self.root.focus_get()
-        if foc == self.search_entry._entry or (hasattr(self, "trade_search_entry") and foc == self.trade_search_entry._entry):
+        if foc in (self.search_entry._entry, getattr(getattr(self, "trade_search_entry", None), "_entry", None), getattr(getattr(self, "inv_search_entry", None), "_entry", None), getattr(getattr(self, "mw_search_entry", None), "_entry", None)):
             return
         if self.ocr_busy:
             return
@@ -13117,8 +13883,12 @@ class BSSPhoenixCTkApp:
                         self.db.load_from_dict(data)
                         self._render_quick_items()
                         self._market_dirty = True
+                        self._mw_rows_cache = None
+                        self._inv_dirty = True
                         if self.active_tab == "market":
                             self._render_market_watch()
+                        elif self.active_tab == "inventory":
+                            self._render_inventory()
                         if self.current_item and self.current_item["key"] in self.db.items:
                             self.show_item(
                                 self.db.items[self.current_item["key"]],
@@ -13133,8 +13903,12 @@ class BSSPhoenixCTkApp:
                         ok, changed, is_manual = payload
                         if ok and changed:
                             self._market_dirty = True
+                            self._mw_rows_cache = None
+                            self._inv_dirty = True
                             if self.active_tab == "market":
                                 self._render_market_watch()
+                            elif self.active_tab == "inventory":
+                                self._render_inventory()
                             if self.current_item:
                                 self.show_item(
                                     self.current_item,
