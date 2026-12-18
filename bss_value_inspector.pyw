@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.27"
+APP_VERSION = "1.28"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -7182,200 +7182,93 @@ def compute_wax_odds_and_verdict(
     caustic_pct = int(round(max(1, min(25, p_caustic_net_hit * 100)))) if (rem > 0 and p_pt > 0) else 0
 
     turp_gain = max(0.0, turp_mid - stat_mid) if (turp_mid > 0 and used > 0) else 0.0
-    # Определяем вердикт
+    # Короткий, максимально понятный вердикт (без воды и стен текста)
     if is_imp:
         action, color = "impossible", "RED"
-        badge = "⛔ Impossible roll — check wax slots" if en else "⛔ Невозможный ролл — проверьте слоты"
-        advice = (
-            "Current stat exceeds what the selected wax slots can physically produce."
-            if en else
-            "Текущий стат выше физически возможного для выбранных восков."
-        )
+        badge = "⛔ Impossible roll — check wax slots" if en else "⛔ Невозможный ролл — проверьте воски"
+        advice = "Stat is higher than selected waxes allow." if en else "Этот стат нельзя получить такими восками."
     elif used == 0:
         if unw_mid >= 8.0:
             action, color = "unwaxed_hold", "GOLD"
-            badge = (
-                f"💎 Clean {pot}★ base — sell unwaxed or Hard-wax"
-                if en else
-                f"💎 Чистая {pot}★ база — продать без воска или Hard"
-            )
-            advice = (
-                f"High-value unwaxed base (~{fmt_num(unw_mid)}s). Avoid risky Caustic unless you accept a 75% destroy chance."
-                if en else
-                f"Дорогая чистая база (~{fmt_num(unw_mid)}s). Осторожнее с Caustic — 75% шанс сломать предмет."
-            )
+            badge = f"💡 Tip: Clean {pot}★ — sell as-is or Hard wax" if en else f"💡 Совет: Чистая {pot}★ — продать или Hard Wax"
+            advice = f"Valuable base (~{fmt_num(unw_mid)}s). Don't risk Caustic." if en else f"Дорогая база (~{fmt_num(unw_mid)}s) — лучше не рисковать Caustic."
         elif target_mid >= 12.0 and unw_mid <= 2.5:
             action, color = "wax_caustic", "PURPLE"
-            badge = (
-                "⚡ Cheap base — good Caustic gamble"
-                if en else
-                "⚡ Дешёвая база — можно пробовать Caustic"
-            )
-            advice = (
-                f"Low unwaxed cost (~{fmt_num(unw_mid)}s) vs strong waxed ceiling (~{fmt_num(target_mid)}s). Caustic has 25% survival / +4 upg pts."
-                if en else
-                f"Низкая цена чистой базы (~{fmt_num(unw_mid)}s) при высоком потолке (~{fmt_num(target_mid)}s). У Caustic 25% выживания и +4 очк."
-            )
+            badge = "💡 Tip: Cheap base — try Caustic (25%)" if en else "💡 Совет: Дешёвая база — можно рискнуть Caustic (25%)"
+            advice = f"Low cost (~{fmt_num(unw_mid)}s) with high upside (~{fmt_num(target_mid)}s)." if en else f"Дешёвый вход (~{fmt_num(unw_mid)}s), высокий потолок (~{fmt_num(target_mid)}s)."
         else:
             action, color = "wax_safe", "GREEN"
             badge = (
-                f"🎲 Ready to wax • Hard ~{hard_pct}% hit (5 slots)"
-                if (en and p_pt > 0) else
-                (f"🎲 Готов к воску • Hard ~{hard_pct}% за 5 слотов" if p_pt > 0 else ("🎲 Ready to wax" if en else "🎲 Готов к воску"))
+                f"💡 Tip: Ready to wax (Hard ~{hard_pct}%)" if (en and p_pt > 0)
+                else (f"💡 Совет: Можно вощить (Hard ~{hard_pct}%)" if p_pt > 0 else ("💡 Tip: Ready to wax" if en else "💡 Совет: Готов к воску"))
             )
-            advice = (
-                "Start with Hard Wax (60% safe) or Soft Wax (100% safe) depending on your target stat."
-                if en else
-                "Начинайте с Hard Wax (60% без риска) или Soft Wax (100% надёжно) под нужный стат."
-            )
+            advice = "Use Hard Wax (60% safe) or Soft Wax (100%)." if en else "Начинайте с Hard Wax (60%, не ломает) или Soft Wax (100%)."
     elif wev and wev.get("is_open_slots"):
         if p_pt > 0 and hard_pct >= 25 and next_mid and next_mid >= max(stat_mid * 1.25, unw_mid * 1.15):
             action, color = "wax_safe", "PURPLE"
-            badge = (
-                f"🎲 Keep Hard-waxing (~{hard_pct}% next tier) or sell w/ {rem} open"
-                if en else
-                f"🎲 Докрут Hard (~{hard_pct}% след. тир) или продажа ({rem} своб.)"
-            )
-            advice = (
-                f"Safe Hard Wax has ~{hard_pct}% chance across {rem} open slots to hit ~{fmt_num(next_mid)}s. Do NOT risk Caustic here."
-                if en else
-                f"Безопасный Hard Wax даёт ~{hard_pct}% за {rem} своб. сл. выйти на ~{fmt_num(next_mid)}s. Caustic тут слишком рискован."
-            )
+            badge = f"💡 Tip: Finish w/ Hard (~{hard_pct}%) or sell" if en else f"💡 Совет: Докрутить Hard (~{hard_pct}%) или продать"
+            advice = f"{rem} open slots left • target ~{fmt_num(next_mid)}s (avoid Caustic)." if en else f"Осталось {rem} своб. сл. • цель ~{fmt_num(next_mid)}s (без Caustic)."
         else:
             action, color = "sell", "PURPLE"
-            badge = (
-                f"✅ Strong roll — sell as-is ({rem} open slots ↑)"
-                if en else
-                f"✅ Сильный ролл — продавайте как есть ({rem} своб. сл. ↑)"
-            )
-            advice = (
-                f"Buyers overpay for {rem} open slots on an already landed roll. Selling now avoids bad-RNG downside."
-                if en else
-                f"Игроки переплачивают за {rem} свободных слота на готовом ролле — продажа сейчас фиксирует профит."
-            )
+            badge = f"💡 Tip: Strong roll — sell as-is ({rem} open)" if en else f"💡 Совет: Сильный ролл — продавайте как есть ({rem} своб.)"
+            advice = f"Buyers overpay for {rem} free slots left." if en else f"За {rem} свободных слота дают хорошую переплату."
     elif turp_better and (not wev or turp_mid >= eff_mid * 0.95):
         action, color = "turp", "GREEN"
-        badge = (
-            f"🧪 Turp & resell (+{fmt_num(turp_gain)}s net)"
-            if en else
-            f"🧪 Смыть Turpentine (+{fmt_num(turp_gain)}s чистыми)"
-        )
-        advice = (
-            f"Wiping with Turpentine ({fmt_num(turp_cost)}s) recovers a clean {pot}★ base worth ~{fmt_num(unw_mid)}s (+{fmt_num(turp_gain)}s over current roll)."
-            if en else
-            f"Смывка Turpentine ({fmt_num(turp_cost)}s) вернёт чистую {pot}★ базу за ~{fmt_num(unw_mid)}s (+{fmt_num(turp_gain)}s к текущему роллу)."
-        )
+        badge = f"💡 Tip: Turp & resell (+{fmt_num(turp_gain)}s)" if en else f"💡 Совет: Смыть Turpentine (+{fmt_num(turp_gain)}s)"
+        advice = f"Turp ({fmt_num(turp_cost)}s) returns a ~{fmt_num(unw_mid)}s clean base." if en else f"Смывка ({fmt_num(turp_cost)}s) вернёт чистую базу ~{fmt_num(unw_mid)}s."
     elif rem > 0 and caustics >= 1:
         action, color = "wax_caustic", "PURPLE"
-        badge = (
-            f"🌀 Swirl-wax or sell Caustic base ({rem} open)"
-            if en else
-            f"🌀 Крутить Swirled или продать базу Caustic ({rem} своб.)"
-        )
-        advice = (
-            f"Caustic already survived ({caustics}x). Use Swirled Wax to reroll bonuses or sell as a Caustic gamble base."
-            if en else
-            f"Caustic уже выжил ({caustics}x). Можно ловить бонусы через Swirled Wax или продать как базу под докрут."
-        )
+        badge = f"💡 Tip: Swirl-wax or sell base ({rem} open)" if en else f"💡 Совет: Крутить Swirled или продать ({rem} своб.)"
+        advice = "Caustic survived — use Swirled Wax or sell as base." if en else "Caustic выжил — ловите стат через Swirled или продайте базу."
     elif rem > 0:
         if stat_mid >= 5.0:
             action, color = "wax_safe", "GREEN"
-            badge = (
-                f"🎲 Safe Hard/Soft finish ({rem} open • ~{hard_pct}% upg)"
-                if (en and p_pt > 0) else
-                (f"🎲 Добить Hard/Soft ({rem} своб. • ~{hard_pct}%)" if p_pt > 0 else ("✅ Finish safely or sell" if en else "✅ Добить воском или продать"))
-            )
-            advice = (
-                f"Too valuable to risk Caustic. Finish the remaining {rem} slot(s) safely with Hard or Soft Wax."
-                if en else
-                f"Слишком ценный ролл для риска Caustic. Оставшиеся {rem} сл. лучше безопасно добить Hard или Soft Wax."
-            )
+            badge = f"💡 Tip: Finish safely w/ Hard ({rem} open)" if en else f"💡 Совет: Добить Hard/Soft ({rem} своб.)"
+            advice = "Too valuable for Caustic — finish safely." if en else "Слишком ценно для Caustic — добивайте безопасно."
         elif unw_mid <= 2.5 and target_mid >= 12.0:
             action, color = "wax_caustic", "GOLD"
-            badge = (
-                f"⚡ Low roll — finish Hard or gamble Caustic ({rem} open)"
-                if en else
-                f"⚡ Слабый ролл — добить Hard или рискнуть Caustic ({rem} своб.)"
-            )
-            advice = (
-                "Current roll has little value. Either finish cheaply with Hard Wax or take a 25% Caustic gamble."
-                if en else
-                "Текущий ролл стоит немного. Можно дёшево добить Hard Wax или рискнуть Caustic (25% шанс)."
-            )
+            badge = f"💡 Tip: Low roll — Hard or Caustic ({rem} open)" if en else f"💡 Совет: Слабый ролл — Hard или риск Caustic ({rem} своб.)"
+            advice = "Cheap roll: safe Hard finish or 25% Caustic gamble." if en else "Ролл дешёвый: можно добить Hard или рискнуть Caustic (25%)."
         else:
             action, color = "sell", "GOLD"
-            badge = (
-                f"🎲 {rem} open slot(s) left — finish Hard/Soft"
-                if en else
-                f"🎲 Осталось {rem} своб. сл. — добить Hard/Soft"
-            )
-            advice = (
-                f"Hard Wax (~{hard_pct}% next-tier chance across {rem} slots) is the safest way to finish."
-                if en else
-                f"Hard Wax (~{hard_pct}% шанс на след. тир за {rem} сл.) — самый безопасный вариант."
-            )
+            badge = f"💡 Tip: {rem} open slot(s) — finish Hard/Soft" if en else f"💡 Совет: Осталось {rem} сл. — добить Hard/Soft"
+            advice = f"Hard Wax gives ~{hard_pct}% chance to upgrade." if en else f"Hard Wax даёт ~{hard_pct}% шанс усилить стат."
     else:
-        # 5/5 waxed and turp is not better
         if stat_mid >= 5.0:
             action, color = "sell", "GOLD"
-            badge = "✅ Sell as-is (5/5 maxed)" if en else "✅ Продавать как есть (5/5)"
-            advice = (
-                f"All 5 wax slots used. Current roll (~{fmt_num(stat_mid)}s) beats Turpentine — best sold as-is."
-                if en else
-                f"Все 5 слотов заняты. Текущий ролл (~{fmt_num(stat_mid)}s) выгоднее смывки — продавайте как есть."
-            )
+            badge = "💡 Tip: Sell as-is (5/5 full)" if en else "💡 Совет: Продавать как есть (5/5)"
+            advice = f"Current roll (~{fmt_num(stat_mid)}s) beats Turpentine." if en else f"Текущий ролл (~{fmt_num(stat_mid)}s) выгоднее смывки."
         else:
             action, color = "sell", "MUTED"
-            badge = "📦 Low-tier 5/5 — keep or use as add" if en else "📦 Бюджетный 5/5 — себе или в доплату"
-            advice = (
-                "All 5 slots used and Turpentine is not profitable at this potential."
-                if en else
-                "Все 5 слотов заняты, а смывка Turpentine на этих звёздах не окупится."
-            )
+            badge = "💡 Tip: Keep or use as trade add (5/5)" if en else "💡 Совет: Себе или в доплату (5/5)"
+            advice = "Turpentine reset isn't profitable at this star tier." if en else "Смывка Turpentine на этих звёздах не окупится."
 
-    # Строки для компактной таблицы Wax Odds внутри Table ▾
+    # 3 чистые, понятные строки для блока Wax Odds внутри Table ▾
     if rem > 0:
         hard_line = (
-            f"Hard Wax (60% safe): ~{hard_pct}% next-tier across {rem} slot(s) (~{hard1_pct}% / slot)  •  Soft (100%): ~{soft_pct}%"
+            f"🟠 Hard Wax: ~{hard_pct}% upgrade in {rem} slot(s) (safe)  •  Soft: ~{soft_pct}%"
             if (en and p_pt > 0) else
-            (f"Hard Wax (60% безоп.): ~{hard_pct}% за {rem} сл. (~{hard1_pct}% / сл.)  •  Soft (100%): ~{soft_pct}%" if p_pt > 0 else
-             ("Hard Wax: 60% safe (+2 pts)  •  Soft Wax: 100% safe (+1 pt)" if en else "Hard Wax: 60% безоп. (+2 очк.)  •  Soft Wax: 100% (+1 очк.)"))
+            (f"🟠 Hard Wax: ~{hard_pct}% шанс апа за {rem} сл. (не ломает)  •  Soft: ~{soft_pct}%" if p_pt > 0 else
+             ("🟠 Hard Wax: 60% safe (+2)  •  Soft Wax: 100% safe (+1)" if en else "🟠 Hard Wax: 60% безоп. (+2)  •  Soft Wax: 100% (+1)"))
         )
         caustic_warn = (
-            "⚠ High value — avoid Caustic!" if (eff_mid >= 8.0 or unw_mid >= 8.0) else f"~{caustic_pct}% net upgrade hit"
+            "⚠ Avoid — item too valuable (75% destroy!)" if (eff_mid >= 8.0 or unw_mid >= 8.0) else f"25% survive / 75% break (~{caustic_pct}% hit)"
         ) if en else (
-            "⚠ Дорогой предмет — не рискуйте!" if (eff_mid >= 8.0 or unw_mid >= 8.0) else f"~{caustic_pct}% чистый шанс апа"
+            "⚠ Не рискуй — дорогой предмет (75% сломать!)" if (eff_mid >= 8.0 or unw_mid >= 8.0) else f"25% выжить / 75% сломать (~{caustic_pct}% ап)"
         )
-        caustic_line = (
-            f"Caustic (25% survive / 75% destroy, +4 pts): {caustic_warn}"
-            if en else
-            f"Caustic (25% выжит. / 75% слом, +4 очк.): {caustic_warn}"
-        )
+        caustic_line = f"🟢 Caustic: {caustic_warn}"
     else:
-        hard_line = (
-            "Slots full (5/5) — use Swirled Wax to reroll stats or Turpentine to reset to 0/5."
-            if en else
-            "Слоты заполнены (5/5) — реролл только через Swirled Wax или сброс через Turpentine."
-        )
+        hard_line = "🟠 Slots 5/5 full — only Swirled Wax or Turpentine reset." if en else "🟠 Слоты 5/5 — только реролл Swirled или сброс Turpentine."
         caustic_line = (
-            f"Turpentine reset ({fmt_num(turp_cost)}s): " + (f"+{fmt_num(turp_gain)}s profit (worth it)" if turp_better else "Not worth wiping")
+            f"🧪 Turpentine ({fmt_num(turp_cost)}s): " + (f"+{fmt_num(turp_gain)}s profit" if turp_better else "Not worth")
             if en else
-            f"Сброс Turpentine ({fmt_num(turp_cost)}s): " + (f"+{fmt_num(turp_gain)}s профита (выгодно)" if turp_better else "Смывать невыгодно")
+            f"🧪 Turpentine ({fmt_num(turp_cost)}s): " + (f"+{fmt_num(turp_gain)}s выгоды" if turp_better else "Невыгодно")
         )
 
-    next_line = ""
     if next_mid and next_mid > stat_mid * 1.05:
-        next_line = (
-            f"Next tier target: ~{fmt_num(next_mid)} signs  •  Swirled Wax rerolls existing bonuses (no slot used)"
-            if en else
-            f"Следующий тир: ~{fmt_num(next_mid)} signs  •  Swirled Wax перебрасывает бонусы без траты слота"
-        )
+        next_line = f"🎯 Next tier: ~{fmt_num(next_mid)} signs" if en else f"🎯 Следующий тир: ~{fmt_num(next_mid)} signs"
     else:
-        next_line = (
-            f"Turp cost: {fmt_num(turp_cost)}s  •  Top table tier: ~{fmt_num(target_mid)}s"
-            if en else
-            f"Цена Turp: {fmt_num(turp_cost)}s  •  Топ таблицы: ~{fmt_num(target_mid)}s"
-        )
+        next_line = f"🎯 Top table value: ~{fmt_num(target_mid)} signs" if en else f"🎯 Топ таблицы: ~{fmt_num(target_mid)} signs"
 
     return {
         "action": action,
@@ -10246,6 +10139,13 @@ class BSSPhoenixCTkApp:
         self.mw_filter = "all"
         self.mw_query = ""
         self._mw_rows_cache = None
+        self._mw_visible_rows = []
+        self._inv_visible_entries = []
+        self._inv_search_after = None
+        self._mw_search_after = None
+        self._trade_search_after = None
+        self._suggest_open = False
+        self._trade_suggest_open = False
         self.is_mini = False
         self._normal_geo = "670x760"
         self.raw_tbl_open = False
@@ -10359,13 +10259,29 @@ class BSSPhoenixCTkApp:
         st.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
         st.configure(
             "Treeview", background=P["SIDEBAR"], fieldbackground=P["SIDEBAR"],
-            foreground=P["TEXT"], rowheight=24, borderwidth=0, relief="flat", font=(FONT, 9),
+            foreground=P["TEXT"], rowheight=26, borderwidth=0, relief="flat", font=(FONT, 9),
         )
         st.configure(
             "Treeview.Heading", background=P["CARD_ALT"], foreground=P["MUTED"],
-            relief="flat", borderwidth=0, font=(FONT, 8, "bold"), padding=(6, 4),
+            relief="flat", borderwidth=0, font=(FONT, 9, "bold"), padding=(8, 5),
         )
-        st.map("Treeview", background=[("selected", P["HOVER"])], foreground=[("selected", P["GOLD"])])
+        st.map("Treeview", background=[("selected", P["BLURPLE"])], foreground=[("selected", "#ffffff")])
+        st.layout("Phoenix.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        st.configure(
+            "Phoenix.Treeview", background=P["CARD"], fieldbackground=P["CARD"],
+            foreground=P["TEXT"], rowheight=30, borderwidth=0, relief="flat", font=(FONT, 10),
+        )
+        st.configure(
+            "Phoenix.Treeview.Heading", background=P["SIDEBAR"], foreground=P["MUTED"],
+            relief="flat", borderwidth=0, font=(FONT, 9, "bold"), padding=(8, 6),
+        )
+        st.map("Phoenix.Treeview", background=[("selected", P["BLURPLE"])], foreground=[("selected", "#ffffff")])
+        st.configure(
+            "Dark.Vertical.TScrollbar",
+            background=P["CARD_ALT"], troughcolor=P["SIDEBAR"],
+            bordercolor=P["SIDEBAR"], arrowcolor=P["MUTED"], relief="flat", width=10,
+        )
+        st.map("Dark.Vertical.TScrollbar", background=[("active", P["HOVER"])])
 
     def _on_close(self):
         self._running = False
@@ -10497,8 +10413,10 @@ class BSSPhoenixCTkApp:
 
     def _on_root_configure(self, event):
         if getattr(event, "widget", None) is self.root:
-            self._hide_suggest()
-            self._hide_trade_suggest()
+            if getattr(self, "_suggest_open", False):
+                self._hide_suggest()
+            if getattr(self, "_trade_suggest_open", False):
+                self._hide_trade_suggest()
 
     def _request_item_icon_async(self, item_key, url):
         if not url:
@@ -11105,16 +11023,17 @@ class BSSPhoenixCTkApp:
         v = ctk.CTkFrame(self.screen_area, fg_color=P["BG"], corner_radius=0)
         self.views["inventory"] = v
 
+        # Top summary header
         hdr = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
         hdr.pack(fill="x", padx=12, pady=(10, 6))
         hl = ctk.CTkFrame(hdr, fg_color="transparent")
-        hl.pack(side="left", padx=12, pady=10, fill="x", expand=True)
+        hl.pack(side="left", padx=12, pady=9, fill="x", expand=True)
         ctk.CTkLabel(hl, text="My Inventory" if en else "Мой инвентарь", text_color=P["TEXT"], font=(FONT, 15, "bold"), anchor="w").pack(fill="x")
         self.inv_total_var = tk.StringVar(value="0 items  •  Total: 0 signs" if en else "0 предметов  •  Итого: 0 signs")
-        ctk.CTkLabel(hl, textvariable=self.inv_total_var, text_color=P["GOLD"], font=(FONT, 12, "bold"), anchor="w").pack(fill="x", pady=(2, 0))
+        ctk.CTkLabel(hl, textvariable=self.inv_total_var, text_color=P["GOLD"], font=(FONT, 12, "bold"), anchor="w").pack(fill="x", pady=(1, 0))
 
         hbtns = ctk.CTkFrame(hdr, fg_color="transparent")
-        hbtns.pack(side="right", padx=10, pady=10)
+        hbtns.pack(side="right", padx=10, pady=9)
         self.btn_inv_clear = ctk.CTkButton(
             hbtns, text=tr("clear"), width=62, height=28, corner_radius=7,
             fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 11, "bold"),
@@ -11122,19 +11041,19 @@ class BSSPhoenixCTkApp:
         )
         self.btn_inv_clear.pack(side="right", padx=(5, 0))
         ctk.CTkButton(
-            hbtns, text="📋 Copy" if en else "📋 Копировать", width=84, height=28, corner_radius=7,
+            hbtns, text="📋 Copy" if en else "📋 Копировать", width=86, height=28, corner_radius=7,
             fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"),
             command=self._copy_inventory_summary,
         ).pack(side="right")
 
-        # Filter + Search bar
+        # Filters + Search
         fbar = ctk.CTkFrame(v, fg_color="transparent")
         fbar.pack(fill="x", padx=12, pady=(0, 6))
         self.inv_search_entry = ctk.CTkEntry(
-            fbar, height=30, width=160, corner_radius=8,
+            fbar, height=28, width=155, corner_radius=8,
             fg_color=P["SIDEBAR"], border_color=P["BORDER"], border_width=1,
             text_color=P["TEXT"], placeholder_text_color=P["MUTED"],
-            placeholder_text="Filter bag…" if en else "Поиск в сумке…",
+            placeholder_text="Search bag…" if en else "Поиск…",
             font=(FONT, 11),
         )
         self.inv_search_entry.pack(side="right", padx=(6, 0))
@@ -11153,7 +11072,7 @@ class BSSPhoenixCTkApp:
         for fk, flbl in inv_pills:
             act = (self.inv_filter == fk)
             pb = ctk.CTkButton(
-                fbar, text=flbl, height=28, width=56 if fk == "all" else 68, corner_radius=12,
+                fbar, text=flbl, height=26, width=46 if fk == "all" else 68, corner_radius=12,
                 fg_color=P["BLURPLE"] if act else P["SIDEBAR"], hover_color=P["BLURPLE_H"],
                 text_color="#fff" if act else P["MUTED"], font=(FONT, 10, "bold"),
                 command=lambda k=fk: self._set_inv_filter(k),
@@ -11161,8 +11080,48 @@ class BSSPhoenixCTkApp:
             pb.pack(side="left", padx=(0, 4))
             self.inv_filter_btns[fk] = pb
 
-        self.inv_scroll = ctk.CTkScrollableFrame(v, fg_color="transparent")
-        self.inv_scroll.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        # Ultra-fast native Treeview table (0 lag, 1 OS widget!)
+        tcard = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+        tcard.pack(fill="both", expand=True, padx=12, pady=(0, 6))
+        self.inv_empty_lbl = ctk.CTkLabel(
+            tcard,
+            text=(
+                "Your Bag is empty.\nOpen any item in Check and click '★ Save' to track your net worth."
+                if en else
+                "Сумка пуста.\nОткройте любой предмет в Поиске и нажмите «★ Сохр.», чтобы считать общую стоимость."
+            ),
+            text_color=P["MUTED"], font=(FONT, 12), justify="center", wraplength=420,
+        )
+        self.inv_tree_wrap = tk.Frame(tcard, bg=P["CARD"])
+        self.inv_tree = ttk.Treeview(
+            self.inv_tree_wrap, style="Phoenix.Treeview",
+            columns=("name", "roll", "qty", "val"), show="headings", selectmode="browse",
+        )
+        self.inv_tree.heading("name", text="Item" if en else "Предмет", anchor="w")
+        self.inv_tree.heading("roll", text="Roll / Type" if en else "Статы / Тип", anchor="w")
+        self.inv_tree.heading("qty", text="Qty" if en else "Шт.", anchor="center")
+        self.inv_tree.heading("val", text="Value" if en else "Цена", anchor="e")
+        self.inv_tree.column("name", width=155, minwidth=100, anchor="w", stretch=True)
+        self.inv_tree.column("roll", width=195, minwidth=110, anchor="w", stretch=True)
+        self.inv_tree.column("qty", width=44, minwidth=36, anchor="center", stretch=False)
+        self.inv_tree.column("val", width=112, minwidth=85, anchor="e", stretch=False)
+        self.inv_tree.tag_configure("even", background=P["CARD"])
+        self.inv_tree.tag_configure("odd", background=P["SIDEBAR"])
+        inv_vsb = ttk.Scrollbar(self.inv_tree_wrap, orient="vertical", style="Dark.Vertical.TScrollbar", command=self.inv_tree.yview)
+        self.inv_tree.configure(yscrollcommand=inv_vsb.set)
+        inv_vsb.pack(side="right", fill="y")
+        self.inv_tree.pack(side="left", fill="both", expand=True)
+        self.inv_tree.bind("<Double-1>", lambda _e: self._inv_action_sel("open"))
+        self.inv_tree.bind("<Delete>", lambda _e: self._inv_action_sel("delete"))
+
+        # Clear bottom action bar (no tiny unreadable buttons!)
+        abar = ctk.CTkFrame(v, fg_color="transparent")
+        abar.pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkButton(abar, text="🔍 Open" if en else "🔍 Открыть", width=92, height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], text_color="#fff", font=(FONT, 11, "bold"), command=lambda: self._inv_action_sel("open")).pack(side="left", padx=(0, 5))
+        ctk.CTkButton(abar, text="+ Give" if en else "+ Отдаю", width=80, height=30, corner_radius=8, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fecaca", font=(FONT, 11, "bold"), command=lambda: self._inv_action_sel("give")).pack(side="left", padx=(0, 5))
+        ctk.CTkButton(abar, text="−", width=32, height=30, corner_radius=8, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 13, "bold"), command=lambda: self._inv_action_sel("minus")).pack(side="left", padx=(0, 3))
+        ctk.CTkButton(abar, text="+", width=32, height=30, corner_radius=8, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 13, "bold"), command=lambda: self._inv_action_sel("plus")).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(abar, text="✕ Delete" if en else "✕ Удалить", width=86, height=30, corner_radius=8, fg_color=P["SIDEBAR"], hover_color=P["RED_BG"], text_color=P["MUTED"], font=(FONT, 11, "bold"), command=lambda: self._inv_action_sel("delete")).pack(side="right")
         self._inv_dirty = True
 
     def _build_trade_view(self):
@@ -11192,7 +11151,7 @@ class BSSPhoenixCTkApp:
         self.trade_hint_var = tk.StringVar(value="")
         self.trade_hint_lbl = ctk.CTkLabel(top, textvariable=self.trade_hint_var, text_color=P["MUTED"], font=(FONT, 10, "bold"), anchor="w", justify="left", wraplength=520)
 
-        # Built-in Quick-Add Search Bar right inside Trade Calculator
+        # Quick-Add Search Bar (debounced, 0 lag!)
         tbar = ctk.CTkFrame(v, fg_color="transparent")
         tbar.pack(fill="x", padx=12, pady=(0, 8))
         self.trade_search_entry = ctk.CTkEntry(
@@ -11226,13 +11185,14 @@ class BSSPhoenixCTkApp:
 
         self.give_sum_var = tk.StringVar(value="0 signs")
         self.get_sum_var = tk.StringVar(value="0 signs")
-        self.give_box = self._make_trade_col(cols, 0, "YOU GIVE" if en else "ВЫ ОТДАЁТЕ", P["RED"], self.give_sum_var)
-        self.get_box = self._make_trade_col(cols, 1, "YOU GET" if en else "ВЫ ПОЛУЧАЕТЕ", P["GREEN"], self.get_sum_var)
+        self.give_tree = self._make_trade_col(cols, 0, "YOU GIVE" if en else "ВЫ ОТДАЁТЕ", P["RED"], self.give_sum_var, "give")
+        self.get_tree = self._make_trade_col(cols, 1, "YOU GET" if en else "ВЫ ПОЛУЧАЕТЕ", P["GREEN"], self.get_sum_var, "get")
         self._render_trade()
 
-    def _make_trade_col(self, parent, col_i, title, accent, sum_var):
+    def _make_trade_col(self, parent, col_i, title, accent, sum_var, side):
         ctk = self.ctk
         P = self.P
+        en = (CURRENT_LANG == "en")
         card = ctk.CTkFrame(parent, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
         card.grid(row=0, column=col_i, sticky="nsew", padx=(0 if col_i == 0 else 6, 0))
         ctk.CTkFrame(card, fg_color=accent, height=3, corner_radius=2).pack(fill="x", padx=10, pady=(6, 0))
@@ -11240,9 +11200,29 @@ class BSSPhoenixCTkApp:
         hdr.pack(fill="x", padx=10, pady=(6, 4))
         ctk.CTkLabel(hdr, text=title, text_color=accent, font=(FONT, 11, "bold")).pack(side="left")
         ctk.CTkLabel(hdr, textvariable=sum_var, text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="right")
-        sf = ctk.CTkScrollableFrame(card, fg_color="transparent")
-        sf.pack(fill="both", expand=True, padx=6, pady=(0, 8))
-        return sf
+
+        tw = tk.Frame(card, bg=P["CARD"])
+        tw.pack(fill="both", expand=True, padx=6, pady=(0, 4))
+        tree = ttk.Treeview(tw, style="Phoenix.Treeview", columns=("name", "val"), show="headings", selectmode="browse")
+        tree.heading("name", text="Item (2x click = del)" if en else "Предмет (2× клик = уд.)", anchor="w")
+        tree.heading("val", text="Value" if en else "Цена", anchor="e")
+        tree.column("name", width=155, minwidth=90, anchor="w", stretch=True)
+        tree.column("val", width=80, minwidth=65, anchor="e", stretch=False)
+        tree.tag_configure("even", background=P["CARD"])
+        tree.tag_configure("odd", background=P["SIDEBAR"])
+        vsb = ttk.Scrollbar(tw, orient="vertical", style="Dark.Vertical.TScrollbar", command=tree.yview)
+        tree.configure(yscrollcommand=vsb.set)
+        vsb.pack(side="right", fill="y")
+        tree.pack(side="left", fill="both", expand=True)
+        tree.bind("<Double-1>", lambda _e, s=side: self._rm_trade_sel(s))
+        tree.bind("<Delete>", lambda _e, s=side: self._rm_trade_sel(s))
+
+        ctk.CTkButton(
+            card, text="✕ Remove selected" if en else "✕ Убрать выбранный", height=24, corner_radius=7,
+            fg_color=P["SIDEBAR"], hover_color=P["RED_BG"], text_color=P["MUTED"], font=(FONT, 10, "bold"),
+            command=lambda s=side: self._rm_trade_sel(s),
+        ).pack(fill="x", padx=8, pady=(0, 6))
+        return tree
 
     def _build_market_view(self):
         ctk = self.ctk
@@ -11260,7 +11240,7 @@ class BSSPhoenixCTkApp:
         ctk.CTkLabel(hl, textvariable=self.mw_sub_var, text_color=P["MUTED"], font=(FONT, 11), anchor="w").pack(fill="x")
         ctk.CTkButton(hdr, text="↻ Sync Live" if en else "↻ Обновить", width=92, height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], font=(FONT, 11, "bold"), command=lambda: self._start_live_prices_sync(manual=True)).pack(side="right", padx=10)
 
-        # Market filter pills + search
+        # Market filter pills + debounced search
         mbar = ctk.CTkFrame(v, fg_color="transparent")
         mbar.pack(fill="x", padx=12, pady=(0, 4))
         self.mw_filter_btns = {}
@@ -11276,7 +11256,7 @@ class BSSPhoenixCTkApp:
         for fk, flbl in mw_pills:
             act = (self.mw_filter == fk)
             pb = ctk.CTkButton(
-                mbar, text=flbl, height=26, width=42 if fk == "all" else 64, corner_radius=12,
+                mbar, text=flbl, height=26, width=42 if fk == "all" else 66, corner_radius=12,
                 fg_color=P["BLURPLE"] if act else P["SIDEBAR"], hover_color=P["BLURPLE_H"],
                 text_color="#fff" if act else P["MUTED"], font=(FONT, 10, "bold"),
                 command=lambda k=fk: self._set_mw_filter(k),
@@ -11290,7 +11270,7 @@ class BSSPhoenixCTkApp:
             ms_row, height=28, corner_radius=8,
             fg_color=P["SIDEBAR"], border_color=P["BORDER"], border_width=1,
             text_color=P["TEXT"], placeholder_text_color=P["MUTED"],
-            placeholder_text="Search market items (Snow Cub, Elf Cap, Bear Bee)…" if en else "Поиск по рынку (Snow Cub, Elf Cap, Bear Bee)…",
+            placeholder_text="Search market (Snow Cub, Elf Cap, Bear Bee)…" if en else "Поиск по рынку (Snow Cub, Elf Cap, Bear Bee)…",
             font=(FONT, 11),
         )
         self.mw_search_entry.pack(fill="x", expand=True)
@@ -11298,9 +11278,42 @@ class BSSPhoenixCTkApp:
             self.mw_search_entry.insert(0, self.mw_query)
         self.mw_search_entry.bind("<KeyRelease>", self._on_mw_search)
 
-        self.mw_scroll = ctk.CTkScrollableFrame(v, fg_color="transparent")
-        self.mw_scroll.pack(fill="both", expand=True, padx=8, pady=(0, 8))
-        # Ленивый рендер: 60+ карточек Market Watch строятся только при открытии вкладки Market (0% CPU на старте!)
+        # Ultra-fast native Treeview (145 rows in ~2 ms instead of 955 ms!)
+        mcard = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+        mcard.pack(fill="both", expand=True, padx=12, pady=(0, 6))
+        mw_wrap = tk.Frame(mcard, bg=P["CARD"])
+        mw_wrap.pack(fill="both", expand=True, padx=4, pady=4)
+        self.mw_tree = ttk.Treeview(
+            mw_wrap, style="Phoenix.Treeview",
+            columns=("name", "info", "price", "was"), show="headings", selectmode="browse",
+        )
+        self.mw_tree.heading("name", text="Item (2x click = open)" if en else "Предмет (2× клик = открыть)", anchor="w")
+        self.mw_tree.heading("info", text="Details" if en else "Инфо", anchor="w")
+        self.mw_tree.heading("price", text="Live" if en else "Сейчас", anchor="e")
+        self.mw_tree.heading("was", text="Was" if en else "Было", anchor="e")
+        self.mw_tree.column("name", width=155, minwidth=105, anchor="w", stretch=True)
+        self.mw_tree.column("info", width=185, minwidth=110, anchor="w", stretch=True)
+        self.mw_tree.column("price", width=105, minwidth=85, anchor="e", stretch=False)
+        self.mw_tree.column("was", width=72, minwidth=55, anchor="e", stretch=False)
+        self.mw_tree.tag_configure("up", foreground=P["GREEN"], background=P["CARD"])
+        self.mw_tree.tag_configure("down", foreground=P["RED"], background=P["CARD"])
+        self.mw_tree.tag_configure("stable", foreground=P["GOLD"], background=P["CARD"])
+        self.mw_tree.tag_configure("up_odd", foreground=P["GREEN"], background=P["SIDEBAR"])
+        self.mw_tree.tag_configure("down_odd", foreground=P["RED"], background=P["SIDEBAR"])
+        self.mw_tree.tag_configure("stable_odd", foreground=P["GOLD"], background=P["SIDEBAR"])
+        mw_vsb = ttk.Scrollbar(mw_wrap, orient="vertical", style="Dark.Vertical.TScrollbar", command=self.mw_tree.yview)
+        self.mw_tree.configure(yscrollcommand=mw_vsb.set)
+        mw_vsb.pack(side="right", fill="y")
+        self.mw_tree.pack(side="left", fill="both", expand=True)
+        self.mw_tree.bind("<Double-1>", lambda _e: self._mw_action_sel("open"))
+
+        # Clean bottom action bar
+        mfoot = ctk.CTkFrame(v, fg_color="transparent")
+        mfoot.pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkButton(mfoot, text="🔍 Open in Check" if en else "🔍 Открыть", width=116, height=30, corner_radius=8, fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], text_color="#fff", font=(FONT, 11, "bold"), command=lambda: self._mw_action_sel("open")).pack(side="left", padx=(0, 5))
+        ctk.CTkButton(mfoot, text="+ Give" if en else "+ Отдаю", width=80, height=30, corner_radius=8, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fecaca", font=(FONT, 11, "bold"), command=lambda: self._mw_action_sel("give")).pack(side="left", padx=(0, 5))
+        ctk.CTkButton(mfoot, text="+ Get" if en else "+ Получаю", width=86, height=30, corner_radius=8, fg_color=P["GREEN_BG"], hover_color=P["GREEN"], text_color="#bbf7d0", font=(FONT, 11, "bold"), command=lambda: self._mw_action_sel("get")).pack(side="left")
+
         self._market_dirty = True
         self._mw_rows_cache = None
 
@@ -11702,6 +11715,7 @@ class BSSPhoenixCTkApp:
         y = (self.search_entry.winfo_rooty() - self.root.winfo_rooty() + self.search_entry.winfo_height() + 4) / sc
         w = max(280, self.search_entry.winfo_width() / sc)
         self.suggest_frame.configure(width=w)
+        self._suggest_open = True
         self.suggest_frame.place(x=x, y=y)
         self.suggest_frame.lift()
 
@@ -11715,6 +11729,7 @@ class BSSPhoenixCTkApp:
         self.show_item(item, source="Search")
 
     def _hide_suggest(self):
+        self._suggest_open = False
         try:
             self.suggest_frame.place_forget()
         except Exception:
@@ -12340,11 +12355,11 @@ class BSSPhoenixCTkApp:
             col_map = {"GOLD": P["GOLD"], "GREEN": P["GREEN"], "PURPLE": P["PURPLE"], "RED": P["RED"], "MUTED": P["MUTED"]}
             self.wo_hdr_var.set(wo["badge"])
             self.wo_hdr_lbl.configure(text_color=col_map.get(wo["color"], P["GOLD"]))
-            body_lines = [wo["advice"], wo["hard_line"], wo["caustic_line"], wo["next_line"]]
+            body_lines = [wo["hard_line"], wo["caustic_line"], wo["next_line"]]
             self.wo_body_var.set("\n".join(ln for ln in body_lines if ln))
             if self.wax_odds_box.winfo_manager() != "pack":
                 self.wax_odds_box.pack(fill="x", padx=5, pady=(5, 2), before=self.raw_tree_box)
-            self.raw_tbl_wrap.configure(height=275)
+            self.raw_tbl_wrap.configure(height=245)
         else:
             self.wax_odds_box.pack_forget()
             self.raw_tbl_wrap.configure(height=160)
@@ -12408,7 +12423,6 @@ class BSSPhoenixCTkApp:
         self._render_recent()
 
     def _render_recent(self):
-        ctk = self.ctk
         P = self.P
         pool = getattr(self, "_recent_pool", None)
         if pool is None:
@@ -12418,7 +12432,7 @@ class BSSPhoenixCTkApp:
                 if item_w[0].winfo_manager() == "pack":
                     item_w[0].pack_forget()
             if getattr(self, "_recent_empty_lbl", None) is None or not self._recent_empty_lbl.winfo_exists():
-                self._recent_empty_lbl = ctk.CTkLabel(self.recent_box, text="", text_color=P["MUTED"], font=(FONT, 11))
+                self._recent_empty_lbl = tk.Label(self.recent_box, text="", bg=P["CARD"], fg=P["MUTED"], font=(FONT, 9), anchor="w")
             self._recent_empty_lbl.configure(text="No recent scans yet." if CURRENT_LANG == "en" else "Пока нет недавних сканов.")
             if self._recent_empty_lbl.winfo_manager() != "pack":
                 self._recent_empty_lbl.pack(anchor="w", padx=4, pady=4)
@@ -12427,31 +12441,30 @@ class BSSPhoenixCTkApp:
             self._recent_empty_lbl.pack_forget()
         while len(pool) < len(self.recent_list):
             idx = len(pool)
-            row = ctk.CTkFrame(self.recent_box, fg_color=P["SIDEBAR"], corner_radius=8, height=30)
-            del_b = ctk.CTkButton(row, text="✕", width=24, height=24, corner_radius=6, fg_color="transparent", hover_color=P["RED_BG"], text_color=P["MUTED"], font=(FONT, 10), command=lambda i=idx: self._del_recent(i))
-            del_b.pack(side="right", padx=3)
-            pr_var = tk.StringVar(value="")
-            pr_l = ctk.CTkLabel(row, textvariable=pr_var, text_color=P["GOLD"], font=(FONT, 11, "bold"))
-            pr_l.pack(side="right", padx=6)
-            sel_b = ctk.CTkButton(
-                row, text="", anchor="w", height=28, corner_radius=7,
-                fg_color="transparent", hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"),
-                command=lambda i=idx: self._select_recent(i),
-            )
-            sel_b.pack(side="left", fill="x", expand=True, padx=(4, 2))
-            pool.append([row, pr_var, sel_b, None])
+            row = tk.Frame(self.recent_box, bg=P["SIDEBAR"], cursor="hand2")
+            del_b = tk.Label(row, text="✕", bg=P["SIDEBAR"], fg=P["MUTED"], font=(FONT, 9, "bold"), padx=6, pady=4, cursor="hand2")
+            del_b.pack(side="right", padx=(2, 3))
+            del_b.bind("<Button-1>", lambda _e, i=idx: self._del_recent(i))
+            pr_l = tk.Label(row, text="", bg=P["SIDEBAR"], fg=P["GOLD"], font=(FONT, 9, "bold"), anchor="e", cursor="hand2")
+            pr_l.pack(side="right", padx=6, pady=4)
+            sel_l = tk.Label(row, text="", bg=P["SIDEBAR"], fg=P["TEXT"], font=(FONT, 9, "bold"), anchor="w", cursor="hand2")
+            sel_l.pack(side="left", fill="x", expand=True, padx=(8, 4), pady=4)
+            for bw in (row, pr_l, sel_l):
+                bw.bind("<Button-1>", lambda _e, i=idx: self._select_recent(i))
+            pool.append([row, pr_l, sel_l, None, None])
         for idx, slot in enumerate(pool):
-            row, pr_var, sel_b, prev_lbl = slot
+            row, pr_l, sel_l, prev_lbl, prev_pr = slot
             if idx < len(self.recent_list):
                 rec = self.recent_list[idx]
-                if pr_var.get() != rec["price"]:
-                    pr_var.set(rec["price"])
+                if prev_pr != rec["price"]:
+                    slot[4] = rec["price"]
+                    pr_l.configure(text=rec["price"])
                 lbl_txt = f"{rec['item']['name']}  •  {rec['info']}"
-                if len(lbl_txt) > 46:
-                    lbl_txt = lbl_txt[:45] + "…"
+                if len(lbl_txt) > 48:
+                    lbl_txt = lbl_txt[:47] + "…"
                 if prev_lbl != lbl_txt:
                     slot[3] = lbl_txt
-                    sel_b.configure(text=lbl_txt)
+                    sel_l.configure(text=lbl_txt)
                 if row.winfo_manager() != "pack":
                     row.pack(fill="x", pady=2)
             else:
@@ -12605,11 +12618,48 @@ class BSSPhoenixCTkApp:
         self._render_inventory()
 
     def _on_inv_search(self, _e=None):
+        if getattr(self, "_inv_search_after", None):
+            try:
+                self.root.after_cancel(self._inv_search_after)
+            except Exception:
+                pass
+        def _do():
+            self._inv_search_after = None
+            try:
+                self.inv_query = self.inv_search_entry.get().strip().lower()
+            except Exception:
+                self.inv_query = ""
+            self._render_inventory()
+        self._inv_search_after = self.root.after(55, _do)
+
+    def _inv_selected_entry(self):
+        sel = self.inv_tree.selection()
+        if not sel:
+            if self._inv_visible_entries:
+                return self._inv_visible_entries[0]
+            return None
         try:
-            self.inv_query = self.inv_search_entry.get().strip().lower()
+            idx = int(sel[0])
+            if 0 <= idx < len(self._inv_visible_entries):
+                return self._inv_visible_entries[idx]
         except Exception:
-            self.inv_query = ""
-        self._render_inventory()
+            pass
+        return None
+
+    def _inv_action_sel(self, act):
+        e = self._inv_selected_entry()
+        if not e:
+            return
+        if act == "open":
+            self._inv_open_item(e)
+        elif act == "give":
+            self._inv_add_to_trade(e, "give")
+        elif act == "plus":
+            self._inv_adjust_qty(e["id"], 1)
+        elif act == "minus":
+            self._inv_adjust_qty(e["id"], -1)
+        elif act == "delete":
+            self._inv_delete(e["id"])
 
     def _inv_adjust_qty(self, entry_id, delta):
         for i, e in enumerate(self.inventory_list):
@@ -12620,7 +12670,7 @@ class BSSPhoenixCTkApp:
                 else:
                     e["qty"] = min(999, nq)
                 save_inventory(self.inventory_list)
-                self._render_inventory()
+                self._render_inventory(select_id=entry_id)
                 return
 
     def _inv_delete(self, entry_id):
@@ -12725,12 +12775,8 @@ class BSSPhoenixCTkApp:
         if self._copy_text(hdr + "\n" + "\n".join(lines)):
             self._set_status("Inventory copied!" if en else "Инвентарь скопирован!")
 
-    def _render_inventory(self):
+    def _render_inventory(self, select_id=None):
         self._inv_dirty = False
-        for w in self.inv_scroll.winfo_children():
-            w.destroy()
-        ctk = self.ctk
-        P = self.P
         en = (CURRENT_LANG == "en")
         tot_lo, tot_hi, tot_cnt = 0.0, 0.0, 0
         evaluated = []
@@ -12750,76 +12796,35 @@ class BSSPhoenixCTkApp:
             f"{tot_cnt} шт.  •  Итого: {fmt_signs(tot_lo, tot_hi)}"
         )
 
+        self.inv_tree.delete(*self.inv_tree.get_children())
+        self._inv_visible_entries = []
         if not evaluated:
-            ctk.CTkLabel(
-                self.inv_scroll,
-                text=(
-                    "Your Bag is empty.\nScan or open any item in Check and click '★ Save' to track your net worth."
-                    if en else
-                    "Сумка пока пуста.\nОткройте или просканируйте предмет в Поиске и нажмите «★ Сохр.», чтобы отслеживать общую стоимость."
-                ),
-                text_color=P["MUTED"], font=(FONT, 12), justify="center", wraplength=440,
-            ).pack(padx=12, pady=36)
+            self.inv_tree_wrap.pack_forget()
+            self.inv_empty_lbl.pack(expand=True, padx=16, pady=36)
             return
 
-        shown = 0
+        self.inv_empty_lbl.pack_forget()
+        if self.inv_tree_wrap.winfo_manager() != "pack":
+            self.inv_tree_wrap.pack(fill="both", expand=True, padx=4, pady=4)
+
         q_txt = (self.inv_query or "").strip().lower()
+        sel_iid = None
         for e, it, q, lo, hi, disp, detail in evaluated:
             if self.inv_filter != "all" and classify_item_group(it) != self.inv_filter:
                 continue
             if q_txt and q_txt not in it["name"].lower() and q_txt not in detail.lower():
                 continue
-            shown += 1
-            card = tk.Frame(self.inv_scroll, bg=P["CARD"], highlightbackground=P["BORDER"], highlightthickness=1)
-            card.pack(fill="x", padx=4, pady=3)
-            eid = e["id"]
-
-            # Right controls packed first so never clipped
-            right = tk.Frame(card, bg=P["CARD"])
-            right.pack(side="right", padx=(4, 8), pady=5)
-
-            b_del = tk.Label(right, text="✕", bg=P["CARD"], fg=P["MUTED"], font=(FONT, 9, "bold"), padx=5, pady=2, cursor="hand2")
-            b_del.pack(side="right", padx=(2, 0))
-            b_del.bind("<Button-1>", lambda _ev, xid=eid: self._inv_delete(xid))
-
-            b_give = tk.Label(right, text="+Give" if en else "+Отд", bg=P["RED_BG"], fg="#fecaca", font=(FONT, 8, "bold"), padx=6, pady=2, cursor="hand2")
-            b_give.pack(side="right", padx=(4, 2))
-            b_give.bind("<Button-1>", lambda _ev, ent=e: self._inv_add_to_trade(ent, "give"))
-            self._add_tooltip(b_give, "Add this exact item to Trade (Give)" if en else "Добавить этот предмет в Трейд (Отдаю)")
-
-            qbox = tk.Frame(right, bg=P["SIDEBAR"])
-            qbox.pack(side="right", padx=(6, 2))
-            b_m = tk.Label(qbox, text="−", bg=P["SIDEBAR"], fg=P["MUTED"], font=(FONT, 9, "bold"), padx=5, pady=1, cursor="hand2")
-            b_m.pack(side="left")
-            b_m.bind("<Button-1>", lambda _ev, xid=eid: self._inv_adjust_qty(xid, -1))
-            tk.Label(qbox, text=str(q), bg=P["SIDEBAR"], fg=P["TEXT"], font=(FONT, 9, "bold"), padx=3).pack(side="left")
-            b_p = tk.Label(qbox, text="+", bg=P["SIDEBAR"], fg=P["TEXT"], font=(FONT, 9, "bold"), padx=5, pady=1, cursor="hand2")
-            b_p.pack(side="left")
-            b_p.bind("<Button-1>", lambda _ev, xid=eid: self._inv_adjust_qty(xid, 1))
-
+            idx = len(self._inv_visible_entries)
+            self._inv_visible_entries.append(e)
             val_str = fmt_signs(lo * q, hi * q) if q > 1 else disp
-            tk.Label(right, text=val_str, bg=P["CARD"], fg=P["GOLD"], font=(FONT, 10, "bold"), anchor="e").pack(side="right", padx=(4, 4))
-
-            # Left clickable name + detail
-            left = tk.Frame(card, bg=P["CARD"], cursor="hand2")
-            left.pack(side="left", fill="x", expand=True, padx=(10, 4), pady=5)
-            l_nm = tk.Label(left, text=it["name"], bg=P["CARD"], fg=P["TEXT"], font=(FONT, 10, "bold"), anchor="w", cursor="hand2")
-            l_nm.pack(fill="x")
-            open_fn = lambda _ev=None, ent=e: self._inv_open_item(ent)
-            for bw in (left, l_nm):
-                bw.bind("<Button-1>", open_fn)
-            if detail:
-                sub_s = detail if len(detail) <= 44 else (detail[:43] + "…")
-                l_dt = tk.Label(left, text=sub_s, bg=P["CARD"], fg=P["MUTED"], font=(FONT, 8), anchor="w", cursor="hand2")
-                l_dt.pack(fill="x")
-                l_dt.bind("<Button-1>", open_fn)
-
-        if shown == 0:
-            ctk.CTkLabel(
-                self.inv_scroll,
-                text="No saved items match this filter." if en else "Нет сохранённых предметов по этому фильтру.",
-                text_color=P["MUTED"], font=(FONT, 11),
-            ).pack(padx=12, pady=24)
+            tag = "even" if (idx % 2 == 0) else "odd"
+            self.inv_tree.insert("", "end", iid=str(idx), values=(it["name"], detail or "—", f"×{q}", val_str), tags=(tag,))
+            if select_id and e["id"] == select_id:
+                sel_iid = str(idx)
+        if sel_iid is not None:
+            self.inv_tree.selection_set(sel_iid)
+        elif self._inv_visible_entries:
+            self.inv_tree.selection_set("0")
 
     # ───────────── TRADE CALCULATOR ─────────────
     def add_current_to_trade(self, side):
@@ -12840,6 +12845,16 @@ class BSSPhoenixCTkApp:
         if 0 <= idx < len(arr):
             arr.pop(idx)
             self._render_trade()
+
+    def _rm_trade_sel(self, side):
+        tree = self.give_tree if side == "give" else self.get_tree
+        sel = tree.selection()
+        if not sel:
+            return
+        try:
+            self._rm_trade(side, int(sel[0]))
+        except Exception:
+            pass
 
     def swap_trade_sides(self):
         self.trade_give, self.trade_get = self.trade_get, self.trade_give
@@ -12869,6 +12884,7 @@ class BSSPhoenixCTkApp:
             self._set_status("Trade copied!" if en else "Трейд скопирован!")
 
     def _hide_trade_suggest(self):
+        self._trade_suggest_open = False
         try:
             self.trade_suggest_frame.place_forget()
         except Exception:
@@ -12915,6 +12931,18 @@ class BSSPhoenixCTkApp:
             self._add_item_direct_to_trade(res[0], side)
 
     def _on_trade_search_change(self, _e=None):
+        if getattr(self, "_trade_search_after", None):
+            try:
+                self.root.after_cancel(self._trade_search_after)
+            except Exception:
+                pass
+        if not self.trade_search_entry.get().strip():
+            self._hide_trade_suggest()
+            return
+        self._trade_search_after = self.root.after(50, self._render_trade_suggest)
+
+    def _render_trade_suggest(self):
+        self._trade_search_after = None
         q = self.trade_search_entry.get().strip()
         if not q:
             self._hide_trade_suggest()
@@ -12927,35 +12955,29 @@ class BSSPhoenixCTkApp:
         for w in self.trade_suggest_frame.winfo_children():
             w.destroy()
         P = self.P
-        ctk = self.ctk
         en = (CURRENT_LANG == "en")
         for it in res:
             _, _, _, pr = self._item_quick_trade_vals(it)
-            row = ctk.CTkFrame(self.trade_suggest_frame, fg_color="transparent")
-            row.pack(fill="x", padx=4, pady=2)
-            ctk.CTkLabel(row, text=f"{it['name']}  •  {pr}", text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w").pack(side="left", fill="x", expand=True, padx=6)
-            ctk.CTkButton(
-                row, text="+ Give" if en else "+ Отд.", width=54, height=24, corner_radius=6,
-                fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fecaca", font=(FONT, 10, "bold"),
-                command=lambda item=it: self._add_item_direct_to_trade(item, "give"),
-            ).pack(side="left", padx=(4, 3))
-            ctk.CTkButton(
-                row, text="+ Get" if en else "+ Пол.", width=54, height=24, corner_radius=6,
-                fg_color=P["GREEN_BG"], hover_color=P["GREEN"], text_color="#bbf7d0", font=(FONT, 10, "bold"),
-                command=lambda item=it: self._add_item_direct_to_trade(item, "get"),
-            ).pack(side="left")
+            row = tk.Frame(self.trade_suggest_frame, bg=P["SIDEBAR"])
+            row.pack(fill="x", padx=6, pady=2)
+            bg_get = tk.Label(row, text="+Get" if en else "+Пол", bg=P["GREEN_BG"], fg="#bbf7d0", font=(FONT, 9, "bold"), padx=7, pady=3, cursor="hand2")
+            bg_get.pack(side="right", padx=(3, 0))
+            bg_get.bind("<Button-1>", lambda _ev, item=it: self._add_item_direct_to_trade(item, "get"))
+            bg_give = tk.Label(row, text="+Give" if en else "+Отд", bg=P["RED_BG"], fg="#fecaca", font=(FONT, 9, "bold"), padx=7, pady=3, cursor="hand2")
+            bg_give.pack(side="right", padx=(4, 0))
+            bg_give.bind("<Button-1>", lambda _ev, item=it: self._add_item_direct_to_trade(item, "give"))
+            tk.Label(row, text=f"{it['name']}  •  {pr}", bg=P["SIDEBAR"], fg=P["TEXT"], font=(FONT, 9, "bold"), anchor="w").pack(side="left", fill="x", expand=True, padx=4, pady=3)
         sc = self._ctk_scale()
         x = (self.trade_search_entry.winfo_rootx() - self.root.winfo_rootx()) / sc
         y = (self.trade_search_entry.winfo_rooty() - self.root.winfo_rooty() + self.trade_search_entry.winfo_height() + 4) / sc
         w = max(360, (self.trade_search_entry.winfo_width() / sc) + 140)
         self.trade_suggest_frame.configure(width=w)
+        self._trade_suggest_open = True
         self.trade_suggest_frame.place(x=x, y=y)
         self.trade_suggest_frame.lift()
 
     def _render_trade(self):
         P = self.P
-        ctk = self.ctk
-        en = (CURRENT_LANG == "en")
         info = analyze_trade(self.trade_give, self.trade_get, self.db.items, lang=CURRENT_LANG)
         self.give_sum_var.set(fmt_signs(info["g_lo"], info["g_hi"]))
         self.get_sum_var.set(fmt_signs(info["r_lo"], info["r_hi"]))
@@ -12975,28 +12997,13 @@ class BSSPhoenixCTkApp:
             if self.trade_hint_lbl.winfo_manager() == "pack":
                 self.trade_hint_lbl.pack_forget()
 
-        for box, arr, side in [(self.give_box, self.trade_give, "give"), (self.get_box, self.trade_get, "get")]:
-            for w in box.winfo_children():
-                w.destroy()
-            if not arr:
-                hint = (
-                    "No items yet.\nSearch above or click '+ Give' on any item." if (side == "give" and en)
-                    else ("No items yet.\nSearch above or click '+ Get' on any item." if en
-                          else ("Пока пусто.\nНайдите предмет выше или нажмите «+ Отдаю»." if side == "give"
-                                else "Пока пусто.\nНайдите предмет выше или нажмите «+ Получаю»."))
-                )
-                ctk.CTkLabel(box, text=hint, text_color=P["MUTED"], font=(FONT, 11), justify="center", wraplength=210).pack(expand=True, pady=36)
-                continue
+        for tree, arr in [(self.give_tree, self.trade_give), (self.get_tree, self.trade_get)]:
+            tree.delete(*tree.get_children())
             for i, x in enumerate(arr):
-                r = ctk.CTkFrame(box, fg_color=P["SIDEBAR"], corner_radius=7)
-                r.pack(fill="x", pady=2)
-                ctk.CTkButton(r, text="✕", width=22, height=22, corner_radius=5, fg_color="transparent", hover_color=P["RED_BG"], text_color=P["MUTED"], font=(FONT, 10), command=lambda s=side, idx=i: self._rm_trade(s, idx)).pack(side="right", padx=3)
-                ctk.CTkLabel(r, text=x["disp"], text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="right", padx=4)
-                nm_s = x["name"]
-                if len(nm_s) > 26:
-                    nm_s = nm_s[:25] + "…"
-                ctk.CTkLabel(r, text=nm_s, text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w", width=10).pack(side="left", padx=(8, 4), pady=5, fill="x", expand=True)
+                tag = "even" if (i % 2 == 0) else "odd"
+                tree.insert("", "end", iid=str(i), values=(x["name"], x["disp"]), tags=(tag,))
 
+    # ───────────── MARKET WATCH (ULTRA-FAST TREEVIEW) ─────────────
     def _open_market_watch_item(self, item, preset_state=None):
         self.switch_tab("inspector")
         if preset_state and item.get("type") == "beequip":
@@ -13026,6 +13033,25 @@ class BSSPhoenixCTkApp:
             else f"Добавлено в {'Отдаю' if side == 'give' else 'Получаю'}: {item['name']}"
         )
 
+    def _mw_action_sel(self, act):
+        sel = self.mw_tree.selection()
+        if not sel:
+            if not self._mw_visible_rows:
+                return
+            idx = 0
+        else:
+            try:
+                idx = int(sel[0])
+            except Exception:
+                return
+        if not (0 <= idx < len(self._mw_visible_rows)):
+            return
+        it, lo_v, hi_v, lp, _sp, _td, note, pstate, _grp = self._mw_visible_rows[idx]
+        if act == "open":
+            self._open_market_watch_item(it, pstate)
+        elif act in ("give", "get"):
+            self._add_market_row_to_trade(it, lo_v, hi_v, lp, note, act)
+
     def _set_mw_filter(self, fk):
         self.mw_filter = fk
         P = self.P
@@ -13035,11 +13061,19 @@ class BSSPhoenixCTkApp:
         self._render_market_watch(rebuild_rows=False)
 
     def _on_mw_search(self, _e=None):
-        try:
-            self.mw_query = self.mw_search_entry.get().strip().lower()
-        except Exception:
-            self.mw_query = ""
-        self._render_market_watch(rebuild_rows=False)
+        if getattr(self, "_mw_search_after", None):
+            try:
+                self.root.after_cancel(self._mw_search_after)
+            except Exception:
+                pass
+        def _do():
+            self._mw_search_after = None
+            try:
+                self.mw_query = self.mw_search_entry.get().strip().lower()
+            except Exception:
+                self.mw_query = ""
+            self._render_market_watch(rebuild_rows=False)
+        self._mw_search_after = self.root.after(55, _do)
 
     def _find_waxed_rule_coords(self, item, rule):
         rs = norm_compact(rule.get("sub", ""))
@@ -13069,7 +13103,6 @@ class BSSPhoenixCTkApp:
             covs = dict(LIVE_MARKET.get("caustic_overrides", {}))
             upd = LIVE_MARKET.get("updated_at", "")
         rows = []
-        # 1) Waxed beequip highlights
         for wk, rules in wovs.items():
             it = self.db.items.get(wk)
             if not it:
@@ -13084,7 +13117,6 @@ class BSSPhoenixCTkApp:
                 pstate = {"pot": 5, "wax_slots": ["hard"] * 5, "sub": si, "row": ri, "col": ci, "unw_stat": 0, "req_ab": True}
                 lo_v, hi_v = float(rule["low"]), float(rule.get("high", rule["low"]))
                 rows.append((it, lo_v, hi_v, fmt_signs(lo_v, hi_v), sp, str(rule.get("trend") or "down"), sub_lbl, pstate, "beequips"))
-        # 2) Unwaxed beequips
         for uk, uov in uovs.items():
             parts = uk.split(":")
             it = self.db.items.get(parts[0])
@@ -13111,13 +13143,11 @@ class BSSPhoenixCTkApp:
             pstate = {"pot": pot_val, "wax_slots": ["", "", "", "", ""], "sub": 0, "row": 0, "col": 0, "unw_stat": unw_idx, "req_ab": True}
             lo_v, hi_v = float(uov["low"]), float(uov.get("high", uov["low"]))
             rows.append((it, lo_v, hi_v, fmt_signs(lo_v, hi_v), sp, str(uov.get("trend") or "down"), sub_lbl, pstate, "beequips"))
-        # 3) Cubs, vouchers, hive skins & stickers
         for k, ov in ovs.items():
             it = self.db.items.get(k)
             if it and ov.get("low") is not None:
                 lo_v, hi_v = float(ov["low"]), float(ov.get("high", ov["low"]))
                 rows.append((it, lo_v, hi_v, fmt_signs(lo_v, hi_v), it["price_pretty"], str(ov.get("trend") or ""), str(ov.get("note") or tr_cat(it["category"])), None, classify_item_group(it)))
-        # 4) Caustic overrides
         for ck, cov in covs.items():
             it = self.db.items.get(ck.split(":")[0])
             if it and cov.get("low") is not None:
@@ -13127,10 +13157,6 @@ class BSSPhoenixCTkApp:
 
     def _render_market_watch(self, rebuild_rows=True):
         self._market_dirty = False
-        for w in self.mw_scroll.winfo_children():
-            w.destroy()
-        ctk = self.ctk
-        P = self.P
         en = (CURRENT_LANG == "en")
         if rebuild_rows or self._mw_rows_cache is None:
             self._mw_rows_cache = self._build_market_rows()
@@ -13150,64 +13176,25 @@ class BSSPhoenixCTkApp:
                 continue
             rows.append(row)
 
+        self._mw_visible_rows = rows
         cnt_s = f"{len(rows)}/{len(all_rows)}" if len(rows) != len(all_rows) else f"{len(all_rows)}"
         self.mw_sub_var.set(
             f"{cnt_s} {'items' if en else 'поз.'}  •  Turp: {fmt_num(get_turp_cost())}s  •  "
             + (f"Updated: {upd[:16].replace('T',' ')} UTC" if upd else "Live prices")
         )
-        if not rows:
-            ctk.CTkLabel(
-                self.mw_scroll,
-                text=(
-                    ("No items match this filter." if all_rows else "No active live price shifts right now.")
-                    if en else
-                    ("По этому фильтру ничего не найдено." if all_rows else "Сейчас нет активных рыночных сдвигов.")
-                ),
-                text_color=P["MUTED"], font=(FONT, 12), wraplength=480,
-            ).pack(padx=12, pady=24)
-            return
-        for it, lo_v, hi_v, lp, sp, td, note, pstate, _grp in rows:
-            col = P["RED"] if td == "down" else (P["GREEN"] if td == "up" else P["GOLD"])
+        self.mw_tree.delete(*self.mw_tree.get_children())
+        for idx, (it, _lo, _hi, lp, sp, td, note, _ps, _grp) in enumerate(rows):
             arrow = "▼ " if td == "down" else ("▲ " if td == "up" else "")
-            card = tk.Frame(self.mw_scroll, bg=P["CARD"], highlightbackground=P["BORDER"], highlightthickness=1, cursor="hand2")
-            card.pack(fill="x", padx=4, pady=3)
-            open_fn = lambda _e=None, item=it, ps=pstate: self._open_market_watch_item(item, ps)
-
-            # Quick +Trade actions on far right
-            tbox = tk.Frame(card, bg=P["CARD"])
-            tbox.pack(side="right", padx=(2, 8), pady=6)
-            b_get = tk.Label(tbox, text="+Get" if en else "+Пол", bg=P["GREEN_BG"], fg="#bbf7d0", font=(FONT, 8, "bold"), padx=5, pady=2, cursor="hand2")
-            b_get.pack(side="right", padx=(3, 0))
-            b_get.bind("<Button-1>", lambda _ev, item=it, lv=lo_v, hv=hi_v, lps=lp, nt=note: self._add_market_row_to_trade(item, lv, hv, lps, nt, "get"))
-            b_give = tk.Label(tbox, text="+Give" if en else "+Отд", bg=P["RED_BG"], fg="#fecaca", font=(FONT, 8, "bold"), padx=5, pady=2, cursor="hand2")
-            b_give.pack(side="right")
-            b_give.bind("<Button-1>", lambda _ev, item=it, lv=lo_v, hv=hi_v, lps=lp, nt=note: self._add_market_row_to_trade(item, lv, hv, lps, nt, "give"))
-
-            # Right price column packed before left so it NEVER gets clipped!
-            right = tk.Frame(card, bg=P["CARD"])
-            right.pack(side="right", padx=(6, 6), pady=6)
-            l_pr = tk.Label(right, text=f"{arrow}{lp}", bg=P["CARD"], fg=col, font=(FONT, 10, "bold"), anchor="e", cursor="hand2")
-            l_pr.pack(anchor="e")
-            bind_list = [card, right, l_pr]
+            was_clean = ""
             if sp:
-                old_clean = sp.replace(" signs", "").strip()
-                if old_clean != lp.replace(" signs", "").strip():
-                    l_old = tk.Label(right, text=f"was {old_clean}" if en else f"было {old_clean}", bg=P["CARD"], fg=P["MUTED"], font=(FONT, 8), anchor="e", cursor="hand2")
-                    l_old.pack(anchor="e")
-                    bind_list.append(l_old)
-
-            # Left clickable name + subtext (лёгкие нативные tk.Label — в 8 раз быстрее и 0 лишних Canvas!)
-            left = tk.Frame(card, bg=P["CARD"])
-            left.pack(side="left", fill="x", expand=True, padx=(10, 4), pady=6)
-            l_nm = tk.Label(left, text=it["name"], bg=P["CARD"], fg=P["TEXT"], font=(FONT, 10, "bold"), anchor="w", cursor="hand2")
-            l_nm.pack(fill="x")
-            bind_list.extend([left, l_nm])
-            if note:
-                l_nt = tk.Label(left, text=note, bg=P["CARD"], fg=P["MUTED"], font=(FONT, 8), anchor="w", cursor="hand2")
-                l_nt.pack(fill="x")
-                bind_list.append(l_nt)
-            for bw in bind_list:
-                bw.bind("<Button-1>", open_fn)
+                oc = sp.replace(" signs", "").strip()
+                if oc != lp.replace(" signs", "").strip():
+                    was_clean = oc
+            base_t = "down" if td == "down" else ("up" if td == "up" else "stable")
+            tag = base_t if (idx % 2 == 0) else (base_t + "_odd")
+            self.mw_tree.insert("", "end", iid=str(idx), values=(it["name"], note, f"{arrow}{lp}", was_clean), tags=(tag,))
+        if rows:
+            self.mw_tree.selection_set("0")
 
     def _render_log_table(self):
         self.log_tree.delete(*self.log_tree.get_children())
@@ -13265,6 +13252,7 @@ class BSSPhoenixCTkApp:
             self.settings_win.lift()
             return
         win = ctk.CTkToplevel(self.root)
+        win.withdraw()
         self.settings_win = win
         win.title("Settings & Updates — BSS Value Inspector" if en else "Настройки и обновления")
         win.geometry("500x456")
@@ -13380,9 +13368,9 @@ class BSSPhoenixCTkApp:
             if en else
             [
                 ("1. Выделение области (Alt+Q)", "Обведите любую карточку предмета на экране. Определяет звёзды (0–5★), иконки, статы и все 4 типа воска (Caustic / Hard / Soft / Swirled).", P["GOLD"]),
-                ("2. 🧪 1/5 Caustic Gamble EV", "Выживший 1 Caustic Wax (шанс 25%) с 4 свободными слотами даёт доплату за реролл Swirled. Кликайте по слотам для расчёта!", P["GREEN"]),
-                ("3. 📈 Живой рынок (Market)", "Отслеживает актуальные сдвиги цен каждые 20 минут. Кликните по любому предмету в списке, чтобы открыть его.", P["CYAN"]),
-                ("4. 📋 Буфер и Мини-режим", "Ctrl+V сканирует скопированный скрин или текст. Мини-режим (◱) делает компактную полоску — двойной клик возвращает полное окно.", P["PURPLE"]),
+                ("2. 🎒 Сумка (Мой инвентарь)", "Нажмите «★ Сохр.» на любом предмете, чтобы добавить его в Сумку. Там считается общая стоимость всех вещей в сигнах.", P["GREEN"]),
+                ("3. 🤝 Трейд и 📈 Рынок", "Двойной клик в Рынке открывает предмет, а кнопки внизу сразу кидают в Трейд. В Трейде есть % выгоды, своп сторон (⇄) и копирование.", P["CYAN"]),
+                ("4. 💡 Совет и шансы воска", "На карточке биквипа есть короткий совет (продать / смыть / докрутить). Нажмите на него или «Таблица ▾», чтобы увидеть шансы Hard/Caustic.", P["PURPLE"]),
             ]
         )
         for ttl, desc, col in guide_items:
@@ -13390,6 +13378,9 @@ class BSSPhoenixCTkApp:
             gc.pack(fill="x", pady=4)
             ctk.CTkLabel(gc, text=ttl, text_color=col, font=(FONT, 12, "bold"), anchor="w").pack(fill="x", padx=10, pady=(6, 1))
             ctk.CTkLabel(gc, text=desc, text_color=P["MUTED"], font=(FONT, 10), anchor="w", justify="left", wraplength=435).pack(fill="x", padx=10, pady=(0, 6))
+        win.update_idletasks()
+        _apply_dwm_dark_titlebar(win, P["RAIL"], P["TEXT"])
+        win.deiconify()
 
     def _set_lang(self, l):
         global CURRENT_LANG
@@ -14296,7 +14287,11 @@ class BSSValueInspectorApp(BSSPhoenixCTkApp):
 def run_best_ui():
     import customtkinter as ctk
     root = ctk.CTk()
+    root.withdraw()
     BSSPhoenixCTkApp(root)
+    root.update_idletasks()
+    _apply_dwm_dark_titlebar(root, PHOENIX_THEMES.get(load_settings().get("phoenix_theme") or "phoenix", PHOENIX_THEMES["phoenix"])["RAIL"], "#f2f3f5")
+    root.deiconify()
     root.mainloop()
 
 

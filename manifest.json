@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.27",
+  "app_version": "1.28",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-18T14:30:36Z",
+  "released_at": "2026-12-18T14:41:34Z",
   "changelog": [
-    "Wax Odds & Verdict advisor: shows an instant Sell / Turp / Keep Waxing recommendation on every beequip card plus real Hard, Soft & Caustic upgrade odds inside Table. Refreshed website and README with all v1.26-v1.27 features and FAQ."
+    "Major speed & UX overhaul: Market Watch, Bag (Inventory), and Trade Calculator rebuilt on fast native tables (up to 150x faster, ~770 fewer OS widgets, zero lag when scrolling, filtering, typing, or dragging windows). Cleaner 1-line Wax Tips & 3-line Wax Odds inside Table, obvious labeled action bars, and instant 1-frame startup & Settings windows."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "4fe5641b232d1bc53ec4d74bf039c07d164268c35d990422e863bddb29f31093",
-    "size": 697563,
+    "sha256": "726bc03a3cdd2f3a867fa5f70f6ffd00d1a575aab448271acf250c07328aa660",
+    "size": 699343,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "fee494e42f5e327929d59453c025b79c202065ad6887b674a586fc346a0e3279",
-    "size": 21812066,
+    "sha256": "13c0d619e29aa611b8ba673612e6a55e6366b037fb74f78cfa77899b0187beb2",
+    "size": 21812943,
     "url": ""
   }
 }
