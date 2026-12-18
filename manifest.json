@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.26",
+  "app_version": "1.27",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-18T14:21:43Z",
+  "released_at": "2026-12-18T14:30:36Z",
   "changelog": [
-    "My Inventory (Bag): save exact beequips with stars, waxes & rolled stats, track live net worth in signs, adjust quantities, and send items straight to Trade. Upgraded Trade Calculator with W/F/L percentage verdict, liquidity & bulk-item warnings, 1-click side swap, and clean multi-line Copy Offer. Live Market Watch now includes trend/category filters (Rising, Falling, Beequips, Cubs, Vouchers, Stickers), instant search, and quick +Give/+Get buttons."
+    "Wax Odds & Verdict advisor: shows an instant Sell / Turp / Keep Waxing recommendation on every beequip card plus real Hard, Soft & Caustic upgrade odds inside Table. Refreshed website and README with all v1.26-v1.27 features and FAQ."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "3369234a56d434fc4c0cca6b4446d21e6d4a17d6a618082b532ee26291245e4a",
-    "size": 678909,
+    "sha256": "4fe5641b232d1bc53ec4d74bf039c07d164268c35d990422e863bddb29f31093",
+    "size": 697563,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "860a2927df6158ce5980f2912e4d406bffff97fdd467a67e40e9b5201bd4d472",
-    "size": 21808558,
+    "sha256": "fee494e42f5e327929d59453c025b79c202065ad6887b674a586fc346a0e3279",
+    "size": 21812066,
     "url": ""
   }
 }

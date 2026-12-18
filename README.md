@@ -1,6 +1,6 @@
 # 🐝 BSS Value Inspector
 
-A lightweight Windows app for checking **Bee Swarm Simulator** beequip, sticker, cub, and voucher values. Highlight any card on your screen, paste a screenshot, or search by name.
+A lightweight Windows desktop app for checking **Bee Swarm Simulator** beequip, sticker, cub, hive skin, and voucher values. Highlight any card on your screen, paste a screenshot, track your own inventory net worth, or calculate trades in seconds.
 
 ---
 
@@ -13,16 +13,17 @@ A lightweight Windows app for checking **Bee Swarm Simulator** beequip, sticker,
 
 ### How to Install
 1. **Download `BSS_Value_Inspector.exe`** using the button above.
-2. **Run it** and click **Install & Pin** in the top bar if you want a Desktop shortcut and a clean folder in `C:\Users\<Name>\BSS Value Inspector`.
+2. **Run it** and click **Install & Pin** in the top bar for a Desktop shortcut and a clean folder in `C:\Users\<Name>\BSS Value Inspector`.
    > If Windows SmartScreen says *"Windows protected your PC"*, click **More info → Run anyway**. This happens because it's a free unsigned app.
-3. **That's it.** No Python needed. When an update comes out, a banner shows up at the top and only installs if you click **Update**.
+3. **Done.** No Python needed. Updates are strictly manual — a banner appears when a new version is out, and it only installs when you click **Update**.
 
 ---
 
-### What It Does
-* **Screen & Screenshot Scan (`Alt+Q` / `Alt+X` / `Ctrl+V`)** — drag over any item card on your screen or paste a screenshot. Works even if the item name is cropped out by matching the icon and stats.
-* **0–5★ Potential & Wax Pricing** — detects stars and wax slots (Caustic / Hard / Soft / Swirled), lets you edit each slot manually, and estimates value for **1/5 Caustic** beequips with open slots left.
-* **Live Market Prices** — stays up to date as trades move, with trend arrows and a quick Turpentine check.
-* **Trade Calculator** — add items to Give / Get right from the built-in search bar to see if a trade is a win, fair, or loss.
-* **Sticker History** — reads local Roblox logs when you click a sticker in-game to show Creator, Trades, and Duped / Locked flags.
-* **Light on Your PC** — runs around ~52 MB of RAM and ~0% idle CPU, with dark themes, a compact mini mode, EN / RU toggle, and 1-click uninstall.
+### Features
+* **Screen & Screenshot Scan (`Alt+Q` / `Alt+X` / `Ctrl+V`)** — drag over any item card on your screen or paste a screenshot. Built-in 346-item icon recognition works even if the item name is cropped out.
+* **Exact Wax Physics & Wax Odds Advisor** — detects 0–5★ potential, 4 wax types (Caustic / Hard / Soft / Swirled), and dual Hive Bonuses across all 41 beequips. Estimates open-slot value and shows real upgrade chances + a quick **Sell / Turp / Keep Waxing** verdict inside `Table ▾`.
+* **My Inventory (`★ Save` & `Bag` tab)** — save your exact beequips (stars, waxes & stats), cubs, vouchers, and stickers. Tracks your live net worth in signs, supports quantities & filters, and sends items straight into Trade.
+* **Smart Trade Calculator** — clear **BIG WIN / WIN / FAIR / LOSE / BIG LOSE** percentage verdicts, liquidity & bulk-item warnings, 1-click **⇄ Swap**, and clean multi-line **Copy Offer**.
+* **Live Market Watch** — browse active price shifts with `▲ Up / ▼ Down` & category filters (`Beequips`, `Cubs`, `Vouchers`, `Stickers`), instant search, automatic Turpentine checks, and quick `+Give / +Get` buttons.
+* **Sticker Log** — read-only inspection of local Roblox log files when you click a sticker in-game (Creator, Trades, Duped / Locked flags + CSV export).
+* **Ultra-Light & Clean** — ~44 MB RAM, ~0% idle CPU, zero leftover background processes on exit, Mini Mode, dark themes, EN / RU switch, and 1-click uninstall.

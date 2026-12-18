@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.26"
+APP_VERSION = "1.27"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -7116,6 +7116,282 @@ def _estimate_below_min_value(item, sub_idx, row_idx, col_idx, below_min):
     }
 
 
+
+
+def compute_wax_odds_and_verdict(
+    item, ev, pot, wax_slots, sub_idx=0, row_idx=0, col_idx=0, lang=None
+):
+    """
+    Считает реальные шансы докрута (Hard / Soft / Caustic / Swirled) по физике BSS
+    и выдаёт практический вердикт: Sell as-is / Turp & resell / Keep waxing / Caustic gamble.
+    """
+    if not item or item.get("type") != "beequip" or not ev:
+        return None
+    en = ((lang or CURRENT_LANG) == "en")
+    slots = [str(s or "").lower() for s in (wax_slots or [])[:5]]
+    used = sum(1 for s in slots if s)
+    rem = max(0, 5 - used)
+    caustics = sum(1 for s in slots if s == "caustic")
+    pot = max(0, min(5, int(pot)))
+    turp_cost = get_turp_cost()
+
+    # Текущие значения из evaluate_beequip
+    lo = float(ev["lo"]) if ev.get("lo") is not None else 0.0
+    hi = float(ev["hi"]) if ev.get("hi") is not None else lo
+    eff_mid = (lo + hi) / 2.0
+    stat_lo = ev.get("stat_lo")
+    stat_hi = ev.get("stat_hi")
+    stat_mid = ((float(stat_lo) + float(stat_hi if stat_hi is not None else stat_lo)) / 2.0) if stat_lo is not None else 0.0
+    unw_lo = ev.get("unw_lo")
+    unw_hi = ev.get("unw_hi")
+    unw_mid = ((float(unw_lo) + float(unw_hi if unw_hi is not None else unw_lo)) / 2.0) if unw_lo is not None else 0.0
+    turp_lo = ev.get("turp_lo")
+    turp_hi = ev.get("turp_hi")
+    turp_mid = ((float(turp_lo) + float(turp_hi if turp_hi is not None else turp_lo)) / 2.0) if turp_lo is not None else 0.0
+    turp_better = bool(ev.get("turp_better"))
+    wev = ev.get("wax_ev")
+    is_imp = bool(ev.get("is_impossible"))
+
+    target_lo, target_hi = _get_item_top_waxed_target(item)
+    target_mid = ((target_lo + target_hi) / 2.0) if target_lo is not None else 0.0
+
+    # Шансы апгрейда на 1 очко апгрейда и на оставшиеся слоты (по той же шкале, что estimate_wax_ev)
+    p_safe_5, col_step = WAX_SAFE_UPGRADE_ODDS.get(item["key"], (0.055, 1))
+    pot_scale = {0: 0.35, 1: 0.45, 2: 0.58, 3: 0.72, 4: 0.86, 5: 1.00}.get(pot, 0.72)
+    p_pt = p_safe_5 * (0.25 + 0.75 * pot_scale)
+
+    # Hard Wax: 60% успех (+2 upg pt) -> 1.2 очк./слот, 0% риск уничтожения
+    p_hard_1 = (1.0 - (1.0 - p_pt) ** 1.20) if (p_pt > 0 and rem > 0) else 0.0
+    p_hard_rem = (1.0 - (1.0 - p_pt) ** (rem * 1.20)) if (p_pt > 0 and rem > 0) else 0.0
+    # Soft Wax: 100% успех (+1 upg pt) -> 1.0 очк./слот
+    p_soft_rem = (1.0 - (1.0 - p_pt) ** (rem * 1.00)) if (p_pt > 0 and rem > 0) else 0.0
+    # Caustic Wax: 25% успех (+4 upg pt), 75% уничтожение
+    p_caustic_survive_hit = (1.0 - (1.0 - p_pt) ** 4.0) if p_pt > 0 else 0.0
+    p_caustic_net_hit = 0.25 * p_caustic_survive_hit if rem > 0 else 0.0
+
+    # Следующий тир в таблице
+    next_mid = None
+    if used > 0 and stat_mid > 0:
+        next_mid = _get_next_tier_mid(item, sub_idx, row_idx, col_idx, stat_mid, col_step=col_step)
+    elif used == 0 and target_mid > 0:
+        next_mid = target_mid
+
+    hard_pct = int(round(max(0, min(98, p_hard_rem * 100))))
+    hard1_pct = int(round(max(0, min(95, p_hard_1 * 100))))
+    soft_pct = int(round(max(0, min(98, p_soft_rem * 100))))
+    caustic_pct = int(round(max(1, min(25, p_caustic_net_hit * 100)))) if (rem > 0 and p_pt > 0) else 0
+
+    turp_gain = max(0.0, turp_mid - stat_mid) if (turp_mid > 0 and used > 0) else 0.0
+    # Определяем вердикт
+    if is_imp:
+        action, color = "impossible", "RED"
+        badge = "⛔ Impossible roll — check wax slots" if en else "⛔ Невозможный ролл — проверьте слоты"
+        advice = (
+            "Current stat exceeds what the selected wax slots can physically produce."
+            if en else
+            "Текущий стат выше физически возможного для выбранных восков."
+        )
+    elif used == 0:
+        if unw_mid >= 8.0:
+            action, color = "unwaxed_hold", "GOLD"
+            badge = (
+                f"💎 Clean {pot}★ base — sell unwaxed or Hard-wax"
+                if en else
+                f"💎 Чистая {pot}★ база — продать без воска или Hard"
+            )
+            advice = (
+                f"High-value unwaxed base (~{fmt_num(unw_mid)}s). Avoid risky Caustic unless you accept a 75% destroy chance."
+                if en else
+                f"Дорогая чистая база (~{fmt_num(unw_mid)}s). Осторожнее с Caustic — 75% шанс сломать предмет."
+            )
+        elif target_mid >= 12.0 and unw_mid <= 2.5:
+            action, color = "wax_caustic", "PURPLE"
+            badge = (
+                "⚡ Cheap base — good Caustic gamble"
+                if en else
+                "⚡ Дешёвая база — можно пробовать Caustic"
+            )
+            advice = (
+                f"Low unwaxed cost (~{fmt_num(unw_mid)}s) vs strong waxed ceiling (~{fmt_num(target_mid)}s). Caustic has 25% survival / +4 upg pts."
+                if en else
+                f"Низкая цена чистой базы (~{fmt_num(unw_mid)}s) при высоком потолке (~{fmt_num(target_mid)}s). У Caustic 25% выживания и +4 очк."
+            )
+        else:
+            action, color = "wax_safe", "GREEN"
+            badge = (
+                f"🎲 Ready to wax • Hard ~{hard_pct}% hit (5 slots)"
+                if (en and p_pt > 0) else
+                (f"🎲 Готов к воску • Hard ~{hard_pct}% за 5 слотов" if p_pt > 0 else ("🎲 Ready to wax" if en else "🎲 Готов к воску"))
+            )
+            advice = (
+                "Start with Hard Wax (60% safe) or Soft Wax (100% safe) depending on your target stat."
+                if en else
+                "Начинайте с Hard Wax (60% без риска) или Soft Wax (100% надёжно) под нужный стат."
+            )
+    elif wev and wev.get("is_open_slots"):
+        if p_pt > 0 and hard_pct >= 25 and next_mid and next_mid >= max(stat_mid * 1.25, unw_mid * 1.15):
+            action, color = "wax_safe", "PURPLE"
+            badge = (
+                f"🎲 Keep Hard-waxing (~{hard_pct}% next tier) or sell w/ {rem} open"
+                if en else
+                f"🎲 Докрут Hard (~{hard_pct}% след. тир) или продажа ({rem} своб.)"
+            )
+            advice = (
+                f"Safe Hard Wax has ~{hard_pct}% chance across {rem} open slots to hit ~{fmt_num(next_mid)}s. Do NOT risk Caustic here."
+                if en else
+                f"Безопасный Hard Wax даёт ~{hard_pct}% за {rem} своб. сл. выйти на ~{fmt_num(next_mid)}s. Caustic тут слишком рискован."
+            )
+        else:
+            action, color = "sell", "PURPLE"
+            badge = (
+                f"✅ Strong roll — sell as-is ({rem} open slots ↑)"
+                if en else
+                f"✅ Сильный ролл — продавайте как есть ({rem} своб. сл. ↑)"
+            )
+            advice = (
+                f"Buyers overpay for {rem} open slots on an already landed roll. Selling now avoids bad-RNG downside."
+                if en else
+                f"Игроки переплачивают за {rem} свободных слота на готовом ролле — продажа сейчас фиксирует профит."
+            )
+    elif turp_better and (not wev or turp_mid >= eff_mid * 0.95):
+        action, color = "turp", "GREEN"
+        badge = (
+            f"🧪 Turp & resell (+{fmt_num(turp_gain)}s net)"
+            if en else
+            f"🧪 Смыть Turpentine (+{fmt_num(turp_gain)}s чистыми)"
+        )
+        advice = (
+            f"Wiping with Turpentine ({fmt_num(turp_cost)}s) recovers a clean {pot}★ base worth ~{fmt_num(unw_mid)}s (+{fmt_num(turp_gain)}s over current roll)."
+            if en else
+            f"Смывка Turpentine ({fmt_num(turp_cost)}s) вернёт чистую {pot}★ базу за ~{fmt_num(unw_mid)}s (+{fmt_num(turp_gain)}s к текущему роллу)."
+        )
+    elif rem > 0 and caustics >= 1:
+        action, color = "wax_caustic", "PURPLE"
+        badge = (
+            f"🌀 Swirl-wax or sell Caustic base ({rem} open)"
+            if en else
+            f"🌀 Крутить Swirled или продать базу Caustic ({rem} своб.)"
+        )
+        advice = (
+            f"Caustic already survived ({caustics}x). Use Swirled Wax to reroll bonuses or sell as a Caustic gamble base."
+            if en else
+            f"Caustic уже выжил ({caustics}x). Можно ловить бонусы через Swirled Wax или продать как базу под докрут."
+        )
+    elif rem > 0:
+        if stat_mid >= 5.0:
+            action, color = "wax_safe", "GREEN"
+            badge = (
+                f"🎲 Safe Hard/Soft finish ({rem} open • ~{hard_pct}% upg)"
+                if (en and p_pt > 0) else
+                (f"🎲 Добить Hard/Soft ({rem} своб. • ~{hard_pct}%)" if p_pt > 0 else ("✅ Finish safely or sell" if en else "✅ Добить воском или продать"))
+            )
+            advice = (
+                f"Too valuable to risk Caustic. Finish the remaining {rem} slot(s) safely with Hard or Soft Wax."
+                if en else
+                f"Слишком ценный ролл для риска Caustic. Оставшиеся {rem} сл. лучше безопасно добить Hard или Soft Wax."
+            )
+        elif unw_mid <= 2.5 and target_mid >= 12.0:
+            action, color = "wax_caustic", "GOLD"
+            badge = (
+                f"⚡ Low roll — finish Hard or gamble Caustic ({rem} open)"
+                if en else
+                f"⚡ Слабый ролл — добить Hard или рискнуть Caustic ({rem} своб.)"
+            )
+            advice = (
+                "Current roll has little value. Either finish cheaply with Hard Wax or take a 25% Caustic gamble."
+                if en else
+                "Текущий ролл стоит немного. Можно дёшево добить Hard Wax или рискнуть Caustic (25% шанс)."
+            )
+        else:
+            action, color = "sell", "GOLD"
+            badge = (
+                f"🎲 {rem} open slot(s) left — finish Hard/Soft"
+                if en else
+                f"🎲 Осталось {rem} своб. сл. — добить Hard/Soft"
+            )
+            advice = (
+                f"Hard Wax (~{hard_pct}% next-tier chance across {rem} slots) is the safest way to finish."
+                if en else
+                f"Hard Wax (~{hard_pct}% шанс на след. тир за {rem} сл.) — самый безопасный вариант."
+            )
+    else:
+        # 5/5 waxed and turp is not better
+        if stat_mid >= 5.0:
+            action, color = "sell", "GOLD"
+            badge = "✅ Sell as-is (5/5 maxed)" if en else "✅ Продавать как есть (5/5)"
+            advice = (
+                f"All 5 wax slots used. Current roll (~{fmt_num(stat_mid)}s) beats Turpentine — best sold as-is."
+                if en else
+                f"Все 5 слотов заняты. Текущий ролл (~{fmt_num(stat_mid)}s) выгоднее смывки — продавайте как есть."
+            )
+        else:
+            action, color = "sell", "MUTED"
+            badge = "📦 Low-tier 5/5 — keep or use as add" if en else "📦 Бюджетный 5/5 — себе или в доплату"
+            advice = (
+                "All 5 slots used and Turpentine is not profitable at this potential."
+                if en else
+                "Все 5 слотов заняты, а смывка Turpentine на этих звёздах не окупится."
+            )
+
+    # Строки для компактной таблицы Wax Odds внутри Table ▾
+    if rem > 0:
+        hard_line = (
+            f"Hard Wax (60% safe): ~{hard_pct}% next-tier across {rem} slot(s) (~{hard1_pct}% / slot)  •  Soft (100%): ~{soft_pct}%"
+            if (en and p_pt > 0) else
+            (f"Hard Wax (60% безоп.): ~{hard_pct}% за {rem} сл. (~{hard1_pct}% / сл.)  •  Soft (100%): ~{soft_pct}%" if p_pt > 0 else
+             ("Hard Wax: 60% safe (+2 pts)  •  Soft Wax: 100% safe (+1 pt)" if en else "Hard Wax: 60% безоп. (+2 очк.)  •  Soft Wax: 100% (+1 очк.)"))
+        )
+        caustic_warn = (
+            "⚠ High value — avoid Caustic!" if (eff_mid >= 8.0 or unw_mid >= 8.0) else f"~{caustic_pct}% net upgrade hit"
+        ) if en else (
+            "⚠ Дорогой предмет — не рискуйте!" if (eff_mid >= 8.0 or unw_mid >= 8.0) else f"~{caustic_pct}% чистый шанс апа"
+        )
+        caustic_line = (
+            f"Caustic (25% survive / 75% destroy, +4 pts): {caustic_warn}"
+            if en else
+            f"Caustic (25% выжит. / 75% слом, +4 очк.): {caustic_warn}"
+        )
+    else:
+        hard_line = (
+            "Slots full (5/5) — use Swirled Wax to reroll stats or Turpentine to reset to 0/5."
+            if en else
+            "Слоты заполнены (5/5) — реролл только через Swirled Wax или сброс через Turpentine."
+        )
+        caustic_line = (
+            f"Turpentine reset ({fmt_num(turp_cost)}s): " + (f"+{fmt_num(turp_gain)}s profit (worth it)" if turp_better else "Not worth wiping")
+            if en else
+            f"Сброс Turpentine ({fmt_num(turp_cost)}s): " + (f"+{fmt_num(turp_gain)}s профита (выгодно)" if turp_better else "Смывать невыгодно")
+        )
+
+    next_line = ""
+    if next_mid and next_mid > stat_mid * 1.05:
+        next_line = (
+            f"Next tier target: ~{fmt_num(next_mid)} signs  •  Swirled Wax rerolls existing bonuses (no slot used)"
+            if en else
+            f"Следующий тир: ~{fmt_num(next_mid)} signs  •  Swirled Wax перебрасывает бонусы без траты слота"
+        )
+    else:
+        next_line = (
+            f"Turp cost: {fmt_num(turp_cost)}s  •  Top table tier: ~{fmt_num(target_mid)}s"
+            if en else
+            f"Цена Turp: {fmt_num(turp_cost)}s  •  Топ таблицы: ~{fmt_num(target_mid)}s"
+        )
+
+    return {
+        "action": action,
+        "color": color,
+        "badge": badge,
+        "advice": advice,
+        "hard_pct": hard_pct,
+        "soft_pct": soft_pct,
+        "caustic_pct": caustic_pct,
+        "rem": rem,
+        "hard_line": hard_line,
+        "caustic_line": caustic_line,
+        "next_line": next_line,
+    }
+
+
 def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count=None,
                      has_req_ability=True, unw_stat_idx=0, wax_slots=None, below_min=None,
                      prewax_unw_idx=None, wax_deltas=None, extra_hb_idx=0, extra_hb_detected=None):
@@ -7219,6 +7495,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                     "show_turp": False, "turp_title": "", "turp_price_str": "",
                     "turp_lo": None, "turp_hi": None, "turp_color_key": "MUTED", "turp_better": False,
                     "wax_ev": None,
+                    "unw_lo": unw_lo, "unw_hi": unw_hi, "is_impossible": False,
                     "price_str": p_str, "lo": unw_lo, "hi": unw_hi, "color_key": ck,
                     "mini_price": p_str, "trade_disp": p_str,
                     "why": why_s,
@@ -7243,6 +7520,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
                 "show_turp": False, "turp_title": "", "turp_price_str": "",
                 "turp_lo": None, "turp_hi": None, "turp_color_key": "MUTED", "turp_better": False,
                 "wax_ev": None,
+                "unw_lo": unw_lo, "unw_hi": unw_hi, "is_impossible": False,
                 "price_str": p_str, "lo": unw_lo, "hi": unw_hi, "color_key": ck,
                 "mini_price": p_str, "trade_disp": p_str,
                 "why": f"{tr('unwaxed_title')} • {pot}★{stat_suffix}",
@@ -7543,6 +7821,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         "show_turp": True, "turp_title": turp_title, "turp_price_str": turp_price_str, "turp_sub": turp_sub,
         "turp_lo": turp_lo, "turp_hi": turp_hi, "turp_color_key": turp_color_key, "turp_better": turp_better,
         "wax_ev": wax_ev,
+        "unw_lo": unw_lo, "unw_hi": unw_hi, "is_impossible": wax_impossible,
         "price_str": recent_price, "lo": best_lo, "hi": best_hi, "color_key": best_color,
         "mini_price": mini_price, "trade_disp": trade_disp,
         "why": why_txt, "extra": extra_txt, "label": label,
@@ -10657,6 +10936,13 @@ class BSSPhoenixCTkApp:
         # Breakdown strip
         self.why_strip = ctk.CTkFrame(hero, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BORDER"], corner_radius=8)
         self.why_strip.pack(fill="x", pady=(2, 8))
+        self.verdict_var = tk.StringVar(value="")
+        self.verdict_lbl = ctk.CTkLabel(self.why_strip, textvariable=self.verdict_var, text_color=P["GREEN"], font=(FONT, 11, "bold"), anchor="w", justify="left", wraplength=440, cursor="hand2")
+        self.verdict_lbl.bind("<Button-1>", lambda _e: self._open_wax_odds_panel())
+        self._add_tooltip(
+            self.verdict_lbl,
+            "Click to view detailed Wax Odds & full stat table" if en else "Нажмите, чтобы открыть шансы восков и полную таблицу",
+        )
         self.why_main_var = tk.StringVar(value="")
         self.why_main_lbl = ctk.CTkLabel(self.why_strip, textvariable=self.why_main_var, text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w", justify="left", wraplength=440)
         self.why_main_lbl.pack(fill="x", padx=10, pady=(6, 1))
@@ -10678,12 +10964,22 @@ class BSSPhoenixCTkApp:
         self.btn_tbl = ctk.CTkButton(arow, text=tr("btn_tbl_show"), height=28, width=82, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 11, "bold"), command=self.toggle_raw_table)
         self.btn_tbl.pack(side="right")
 
-        # Raw Table (collapsible inside hero)
+        # Raw Table + Wax Odds Panel (collapsible inside hero)
         self.raw_tbl_wrap = ctk.CTkFrame(hero, fg_color=P["SIDEBAR"], border_width=1, border_color=P["BORDER"], corner_radius=8, height=160)
         self.raw_tbl_wrap.pack_propagate(False)
-        self.raw_tree = ttk.Treeview(self.raw_tbl_wrap, show="headings", height=5)
-        r_vsb = ttk.Scrollbar(self.raw_tbl_wrap, orient="vertical", command=self.raw_tree.yview)
-        r_hsb = ttk.Scrollbar(self.raw_tbl_wrap, orient="horizontal", command=self.raw_tree.xview)
+
+        self.wax_odds_box = ctk.CTkFrame(self.raw_tbl_wrap, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=7)
+        self.wo_hdr_var = tk.StringVar(value="")
+        self.wo_hdr_lbl = ctk.CTkLabel(self.wax_odds_box, textvariable=self.wo_hdr_var, text_color=P["GOLD"], font=(FONT, 11, "bold"), anchor="w", justify="left", wraplength=430)
+        self.wo_hdr_lbl.pack(fill="x", padx=8, pady=(5, 2))
+        self.wo_body_var = tk.StringVar(value="")
+        ctk.CTkLabel(self.wax_odds_box, textvariable=self.wo_body_var, text_color=P["MUTED"], font=(FONT, 10), anchor="w", justify="left", wraplength=430).pack(fill="x", padx=8, pady=(0, 5))
+
+        self.raw_tree_box = ctk.CTkFrame(self.raw_tbl_wrap, fg_color="transparent")
+        self.raw_tree_box.pack(fill="both", expand=True)
+        self.raw_tree = ttk.Treeview(self.raw_tree_box, show="headings", height=5)
+        r_vsb = ttk.Scrollbar(self.raw_tree_box, orient="vertical", command=self.raw_tree.yview)
+        r_hsb = ttk.Scrollbar(self.raw_tree_box, orient="horizontal", command=self.raw_tree.xview)
         self.raw_tree.configure(yscrollcommand=r_vsb.set, xscrollcommand=r_hsb.set)
         r_vsb.pack(side="right", fill="y")
         r_hsb.pack(side="bottom", fill="x")
@@ -11520,6 +11816,10 @@ class BSSPhoenixCTkApp:
         else:
             self.bq_card.pack_forget()
             self.ev_card.pack_forget()
+            self.verdict_lbl.pack_forget()
+            self.wax_odds_box.pack_forget()
+            self.raw_tbl_wrap.configure(height=160)
+            self.current_wax_odds = None
             self.raw_tbl_wrap.pack_forget()
             self.raw_tbl_open = False
             self.btn_tbl.pack_forget()
@@ -11999,6 +12299,22 @@ class BSSPhoenixCTkApp:
         else:
             self.ev_card.pack_forget()
 
+        self.current_wax_odds = compute_wax_odds_and_verdict(
+            self.current_item, ev, self.bq_pot, self.bq_wax_slots,
+            sub_idx=self.bq_sub_idx, row_idx=self.bq_row_idx, col_idx=self.bq_col_idx,
+            lang=CURRENT_LANG,
+        )
+        wo = self.current_wax_odds
+        if wo:
+            self.verdict_var.set(wo["badge"])
+            self.verdict_lbl.configure(text_color=col_map.get(wo["color"], P["GOLD"]))
+            if self.verdict_lbl.winfo_manager() != "pack":
+                self.verdict_lbl.pack(fill="x", padx=10, pady=(6, 0), before=self.why_main_lbl)
+            if self.raw_tbl_open:
+                self._refresh_wax_odds_panel()
+        else:
+            self.verdict_lbl.pack_forget()
+
         self.why_main_var.set(ev["why"])
         self.why_main_lbl.configure(text_color=P["TEXT"])
         ex = [ev["extra"]]
@@ -12017,12 +12333,33 @@ class BSSPhoenixCTkApp:
             ev["mini_price"],
         )
 
+    def _refresh_wax_odds_panel(self):
+        P = self.P
+        wo = getattr(self, "current_wax_odds", None)
+        if wo and self.current_item and self.current_item.get("type") == "beequip":
+            col_map = {"GOLD": P["GOLD"], "GREEN": P["GREEN"], "PURPLE": P["PURPLE"], "RED": P["RED"], "MUTED": P["MUTED"]}
+            self.wo_hdr_var.set(wo["badge"])
+            self.wo_hdr_lbl.configure(text_color=col_map.get(wo["color"], P["GOLD"]))
+            body_lines = [wo["advice"], wo["hard_line"], wo["caustic_line"], wo["next_line"]]
+            self.wo_body_var.set("\n".join(ln for ln in body_lines if ln))
+            if self.wax_odds_box.winfo_manager() != "pack":
+                self.wax_odds_box.pack(fill="x", padx=5, pady=(5, 2), before=self.raw_tree_box)
+            self.raw_tbl_wrap.configure(height=275)
+        else:
+            self.wax_odds_box.pack_forget()
+            self.raw_tbl_wrap.configure(height=160)
+
+    def _open_wax_odds_panel(self):
+        if not self.raw_tbl_open:
+            self.toggle_raw_table()
+
     def toggle_raw_table(self):
         self.raw_tbl_open = not self.raw_tbl_open
         if self.raw_tbl_open:
             if getattr(self, "_raw_tbl_dirty_item", None) is not None:
                 self._fill_raw_table(self._raw_tbl_dirty_item)
                 self._raw_tbl_dirty_item = None
+            self._refresh_wax_odds_panel()
             self.raw_tbl_wrap.pack(fill="x", pady=(8, 0))
             self.btn_tbl.configure(text=tr("btn_tbl_hide"))
         else:
