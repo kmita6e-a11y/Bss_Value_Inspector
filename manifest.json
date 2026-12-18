@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.29",
+  "app_version": "1.30",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-18T14:48:00Z",
+  "released_at": "2026-12-18T15:46:33Z",
   "changelog": [
-    "Hotfix: fixed CustomTkinter startup visibility issue where v1.28 could launch hidden in the background on Windows, while keeping all 100x speedups, native tables for Market/Bag/Trade, and cleaner Wax Tips."
+    "Pricing & clarity update: calibrated Toy Drum 3% BAP (18-22s at 5/5, ~28-42s at 1/5 Hard 5-star) and clearly labeled the base stat tile as IF 5/5 WAXED whenever open-slot EV is active so partial-wax valuations are unmistakable."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "8268044d31fca57e53fc4c1318b9dbf8e59f54c51dce1eeecfe51b91638a7daf",
-    "size": 698984,
+    "sha256": "c32b0506b427b5c3c63ccacf701ab20259b9ca98313dda59acda98566f923fed",
+    "size": 699107,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "b48ceef7821db87034da33909b59db7582f61c9f6a6042695a6bf612d7ed9f22",
-    "size": 21811772,
+    "sha256": "0051bcfd1c74fc118c2cee7fc6f7e949617d7d827e288cd03d463114667cef8e",
+    "size": 21812958,
     "url": ""
   }
 }

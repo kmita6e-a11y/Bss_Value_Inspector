@@ -503,6 +503,17 @@
       },
       {
         "sub": "main",
+        "row": "3 bap",
+        "col": "",
+        "low": 18,
+        "high": 22,
+        "trend": "down",
+        "label": "3% BAP",
+        "note": "Rolled market update",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
         "row": "4 bap",
         "col": "",
         "low": 35,

@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.29"
+APP_VERSION = "1.30"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -7708,7 +7708,7 @@ def evaluate_beequip(item, wax_mode, pot, sub_idx, row_idx, col_idx, waxes_count
         mini_price = stat_price_str
 
     return {
-        "stat_title": (tr("stats_title") + (" • LIVE" if waxed_live else (" • EST." if (waxed_est and CURRENT_LANG == "en") else (" • ОРИЕНТИР" if waxed_est else "")))),
+        "stat_title": (("IF 5/5 WAXED" if CURRENT_LANG == "en" else "ЕСЛИ 5/5 ВОСКОВ") if (wax_ev and wax_ev.get("is_open_slots")) else tr("stats_title")) + (" • LIVE" if waxed_live else (" • EST." if (waxed_est and CURRENT_LANG == "en") else (" • ОРИЕНТИР" if waxed_est else ""))),
         "stat_sub": waxed_live_sub,
         "stat_price_str": stat_price_str, "stat_lo": stat_lo, "stat_hi": stat_hi, "stat_color_key": stat_color_key,
         "show_turp": True, "turp_title": turp_title, "turp_price_str": turp_price_str, "turp_sub": turp_sub,
