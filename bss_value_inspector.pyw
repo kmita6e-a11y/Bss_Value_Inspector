@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.31"
+APP_VERSION = "1.32"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -2278,6 +2278,186 @@ def extract_extra_subtables(rows, tab_name):
     return extras
 
 
+def enrich_beequip_subtables(item_key, subtables):
+    """
+    Дополняет подтаблицы биквипов достижимыми с восками промежуточными и верхними тирами,
+    упорядочивает строки (Beesmas Tree Hat), убирает мусорные ячейки ('Legend') и различает
+    одноимённые ветки ('with token link' у Bead Lizard), сохраняя совместимость с LIVE_MARKET.
+    """
+    if not subtables:
+        return subtables
+
+    def _has_row(sub, norm_target):
+        return any(norm_compact(r[0]) == norm_target for r in sub["rows"])
+
+    def _has_col(sub, norm_target):
+        return any(norm_compact(c) == norm_target for c in sub["cols"])
+
+    def _append_rows(sub, labels):
+        ncols = len(sub["cols"])
+        for lb in labels:
+            if not _has_row(sub, norm_compact(lb)):
+                sub["rows"].append((lb, ["TBD"] * ncols))
+
+    def _insert_row_after(sub, after_norm, new_label):
+        if _has_row(sub, norm_compact(new_label)):
+            return
+        ncols = len(sub["cols"])
+        for i, (rl, _) in enumerate(sub["rows"]):
+            if norm_compact(rl) == after_norm:
+                sub["rows"].insert(i + 1, (new_label, ["TBD"] * ncols))
+                return
+        sub["rows"].append((new_label, ["TBD"] * ncols))
+
+    def _append_cols(sub, labels):
+        for lb in labels:
+            if not _has_col(sub, norm_compact(lb)):
+                sub["cols"].append(lb)
+                for _, vals in sub["rows"]:
+                    vals.append("TBD")
+
+    def _insert_col_after(sub, after_norm, new_label):
+        if _has_col(sub, norm_compact(new_label)):
+            return
+        for i, cl in enumerate(sub["cols"]):
+            if norm_compact(cl) == after_norm:
+                sub["cols"].insert(i + 1, new_label)
+                for _, vals in sub["rows"]:
+                    while len(vals) < i + 1:
+                        vals.append("TBD")
+                    vals.insert(i + 1, "TBD")
+                return
+        _append_cols(sub, [new_label])
+
+    # Базовая нормализация длины строк и очистка артефактов таблицы ('Legend', пустых ячеек)
+    for sub in subtables:
+        ncols = len(sub.get("cols") or [])
+        cleaned_rows = []
+        for rl, vals in sub.get("rows") or []:
+            vlist = list(vals[:ncols])
+            while len(vlist) < ncols:
+                vlist.append("TBD")
+            clean_v = []
+            for v in vlist:
+                vs = str(v or "").strip()
+                clean_v.append("TBD" if (not vs or vs.lower() == "legend") else vs)
+            cleaned_rows.append((rl, clean_v))
+        sub["rows"] = cleaned_rows
+
+    ik = norm_compact(item_key)
+    if ik == "sweatband":
+        for sub in subtables:
+            tl = sub["title"].lower()
+            if "wga" in tl:
+                _append_rows(sub, ["2wp HB", "3wp HB"])
+                _append_cols(sub, ["30 wga"])
+            elif "rga" in tl:
+                _append_rows(sub, ["2rp HB", "3rp HB"])
+                _append_cols(sub, ["30 rga"])
+            elif "bga" in tl:
+                _append_rows(sub, ["2bp HB", "3bp HB"])
+                _append_cols(sub, ["30 BGA"])
+    elif ik == "thimble":
+        for sub in subtables:
+            _insert_col_after(sub, "2cr", "3 CR")
+            _append_rows(sub, ["1.02x crah", "1.03x crah"])
+    elif ik == "roseheadband":
+        for sub in subtables:
+            tl = sub["title"].lower()
+            if "bee attack" in tl:
+                _insert_col_after(sub, "0bahb", "1% BA HB")
+            elif "instant red" in tl:
+                _insert_col_after(sub, "0irc", "1% IRC")
+    elif ik == "pinkshades":
+        for sub in subtables:
+            _insert_col_after(sub, "0scp", "1scp")
+    elif ik == "camphorlipbalm":
+        for sub in subtables:
+            if sub["title"].lower() == "main":
+                _insert_row_after(sub, "0gbp", "1 gbp")
+    elif ik == "smileysticker":
+        for sub in subtables:
+            tl = sub["title"].lower()
+            if "with hm" in tl:
+                _append_cols(sub, ["2 MD HB With HM"])
+            elif "no hm" in tl:
+                _append_cols(sub, ["3md HB"])
+    elif ik == "beesmastreehat":
+        for sub in subtables:
+            def _crah_sort_key(pair):
+                rl = pair[0].lower()
+                if "<" in rl:
+                    return -1.0
+                m = re.search(r"(\d+(?:\.\d+)?)", rl)
+                return float(m.group(1)) if m else 999.0
+            sub["rows"].sort(key=_crah_sort_key)
+            _append_rows(sub, ["7.9-8.0 crah", "8.1+ crah"])
+    elif ik == "poinsettia":
+        for sub in subtables:
+            _append_cols(sub, ["15rp", "16rp"])
+    elif ik == "beadlizard":
+        for sub in subtables:
+            tl = sub["title"].lower()
+            if tl == "main":
+                _append_rows(sub, ["3bp"])
+            elif tl == "with token link":
+                cols_j = " ".join(sub["cols"]).lower()
+                rows_j = " ".join(r[0] for r in sub["rows"]).lower()
+                if "gfc" in cols_j:
+                    sub["title"] = "With Token Link (GFC / Flame)"
+                elif "bap" in rows_j:
+                    sub["title"] = "With Token Link (GBC / BAP)"
+                    _append_cols(sub, ["18gbc", "19gbc", "20gbc"])
+                else:
+                    sub["title"] = "With Token Link (GBC / Bubble)"
+    elif ik == "snowtiara":
+        for sub in subtables:
+            _append_rows(sub, ["5.3-5.8 WFC", "5.9+ WFC"])
+            _append_cols(sub, ["7.0 bfc", "7.1+ bfc"])
+    elif ik == "thumbtack":
+        for sub in subtables:
+            _append_cols(sub, ["2 bee attack"])
+    elif ik == "electriccandle":
+        for sub in subtables:
+            _append_cols(sub, ["3 FP%", "4 FP%"])
+    elif ik == "bandage":
+        for sub in subtables:
+            _append_rows(sub, ["1.02x Bee Attack", "1.03x Bee Attack"])
+    elif ik == "beret":
+        for sub in subtables:
+            if sub["title"].lower() == "main":
+                _append_rows(sub, ["3 Capacity"])
+                _append_cols(sub, ["5 BFC"])
+    elif ik == "bubblelight":
+        for sub in subtables:
+            _append_rows(sub, ["3 BMS"])
+            _append_cols(sub, ["4 BP"])
+    elif ik == "paperclip":
+        for sub in subtables:
+            if "token link" in sub["title"].lower():
+                _append_rows(sub, ["6 atl", "7 atl"])
+    elif ik == "kazoo":
+        for sub in subtables:
+            _append_rows(sub, ["3 scp"])
+            _append_cols(sub, ["8crp"])
+    elif ik == "candyring":
+        for sub in subtables:
+            if "with hft" in sub["title"].lower():
+                _append_cols(sub, ["4 hpg", "5+ hpg"])
+    elif ik == "whistle":
+        for sub in subtables:
+            if "melody" in sub["title"].lower():
+                _insert_col_after(sub, "4scp", "5scp")
+    elif ik == "pinecone":
+        for sub in subtables:
+            _append_cols(sub, ["12% Pollen / no AR", "12% Pollen / AR", "12% Pollen / 2 AR"])
+    elif ik == "elfcap":
+        for sub in subtables:
+            _append_cols(sub, ["6.6+ crah"])
+            _append_rows(sub, ["9 hah"])
+    return subtables
+
+
 def split_beequip_sections(rows, tab_name):
     if not rows:
         return [], [], {}, None, [], []
@@ -2397,6 +2577,7 @@ def split_beequip_sections(rows, tab_name):
             if _st.get("title", "").lower() == "wp values":
                 _st["title"] = "White Pollen (WP Values)"
     subtables.extend(extract_extra_subtables(rows, tab_name))
+    enrich_beequip_subtables(tab_name, subtables)
 
     all_text = " ".join(" ".join(r) for r in rows).lower()
     tokens = set(re.findall(r"[a-z]{2,5}", all_text))
@@ -5332,10 +5513,35 @@ def _match_num_cond(cond_text, actual_val):
         return actual_val >= float(m_plus.group(1)) - 0.05
     m_num = re.search(r"(\d+(?:\.\d+)?)", s)
     if m_num:
-        target = float(m_num.group(1))
-        tol = 0.04 if ("." in m_num.group(1)) else 0.15
+        ns = m_num.group(1)
+        target = float(ns)
+        if "." in ns:
+            dec_len = len(ns.split(".", 1)[1])
+            tol = 0.004 if dec_len >= 2 else 0.04
+        else:
+            tol = 0.15
         return abs(actual_val - target) <= tol
     return False
+
+
+def _num_cond_miss_penalty(cond_text, actual_val):
+    """Плавный штраф расстояния при несовпадении тира (всегда в [-20, -2], строго ниже точного +14/+26).
+    Гарантирует, что стат ВЫШЕ максимума таблицы выберет максимальный тир (а не строку 0),
+    а стат НИЖЕ минимума выберет минимальный тир (чтобы сработал below_min)."""
+    if actual_val is None:
+        return -10.0
+    s = cond_text.lower().replace("%", "").strip()
+    m_rng = re.search(r"(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)", s)
+    if m_rng:
+        lo_t, hi_t = float(m_rng.group(1)), float(m_rng.group(2))
+        d = (lo_t - actual_val) if actual_val < lo_t else max(0.0, actual_val - hi_t)
+        return -2.0 - min(18.0, d)
+    m_num = re.search(r"(\d+(?:\.\d+)?)", s)
+    if m_num:
+        target = float(m_num.group(1))
+        d = abs(actual_val - target)
+        return -2.0 - min(18.0, d)
+    return -10.0
 
 
 def _score_axis(label, info, item_key=""):
@@ -5470,7 +5676,7 @@ def _score_axis(label, info, item_key=""):
             # На Sweatband '0bp HB' / '1bp HB' означает Blue Pollen ('blp'), а не Bubble Pollen ('bp')!
             eff_abbr = "blp" if (abbr == "bp" and item_key == "sweatband") else abbr
             act = gval(eff_abbr, force_hb=force_hb)
-            score += (26 if act > 0 else 14) if _match_num_cond(s, act) else -10
+            score += (26 if act > 0 else 14) if _match_num_cond(s, act) else _num_cond_miss_penalty(s, act)
             if "(no ar)" in s:
                 ar_v = hb.get("ar", base.get("ar", 0))
                 score += 12 if ar_v == 0 else -12
@@ -5484,12 +5690,12 @@ def _score_axis(label, info, item_key=""):
             if re.search(pat, s):
                 matched_stat = True
                 act = gval(skey, force_hb=force_hb)
-                score += (26 if act > 0 else 14) if _match_num_cond(s, act) else -10
+                score += (26 if act > 0 else 14) if _match_num_cond(s, act) else _num_cond_miss_penalty(s, act)
                 break
     # Elf Cap и Beesmas Tree Hat: колонки '3.1-4', '4.1-5.5', '5.6-6.5', '4.5-5' в таблице не имеют суффикса 'crah'
     if not matched_stat and item_key in ("elfcap", "beesmastreehat") and re.match(r"^[<>]?\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?$", s):
         act = gval("crah", force_hb=False)
-        score += (26 if act > 0 else 14) if _match_num_cond(s, act) else -10
+        score += (26 if act > 0 else 14) if _match_num_cond(s, act) else _num_cond_miss_penalty(s, act)
     return score
 
 
@@ -6198,6 +6404,20 @@ _TBD_SPECIAL_CELLS = {
     ("sweatband", "bluegatherbgavalues", "0bphb", "28bga"): (14.0, 18.0),
     ("sweatband", "bluegatherbgavalues", "0bphb", "29bga"): (28.0, 36.0),
     ("sweatband", "bluegatherbgavalues", "1bphb", "27bga"): (14.0, 18.0),
+    ("sweatband", "redgatherrgavalues", "2rphb", "22rga"): (3.0, 4.5),
+    ("sweatband", "redgatherrgavalues", "3rphb", "22rga"): (9.0, 13.0),
+    ("sweatband", "whitegatherwgavalues", "2wphb", "22wga"): (0.75, 1.0),
+    ("sweatband", "whitegatherwgavalues", "3wphb", "22wga"): (2.0, 3.0),
+    ("sweatband", "bluegatherbgavalues", "2bphb", "27bga"): (28.0, 36.0),
+    ("sweatband", "bluegatherbgavalues", "3bphb", "27bga"): (55.0, 75.0),
+    ("roseheadband", "beeattackhb", "roseheadband", "1bahb"): (2.5, 4.0),
+    ("roseheadband", "instantredconversionhb", "roseheadband", "1irc"): (0.0, 0.1),
+    ("electriccandle", "main", "value", "3fp"): (2.0, 3.5),
+    ("electriccandle", "main", "value", "4fp"): (8.0, 12.0),
+    ("bandage", "main", "102xbeeattack", "value"): (18.0, 25.0),
+    ("bandage", "main", "103xbeeattack", "value"): (60.0, 85.0),
+    ("thimble", "main", "0crah", "3cr"): (0.0, 0.0),
+    ("thimble", "main", "101xcrah", "3cr"): (0.25, 0.4),
 }
 
 
@@ -6264,6 +6484,13 @@ def estimate_tbd_cell(item, sub_idx, row_idx, col_idx):
                 lo = _round_market_val(base_m * 0.90)
                 hi = _round_market_val(base_m * 1.10)
                 return (lo, max(lo, hi))
+    if ik == "thumbtack" and cl_t == "2beeattack":
+        for ci, c_lbl in enumerate(cols):
+            if norm_compact(c_lbl) == "1beeattack" and mat[row_idx][ci]:
+                base_m = mat[row_idx][ci] * (2.2 if mat[row_idx][ci] < 100.0 else 1.85)
+                lo = _round_market_val(base_m * 0.90)
+                hi = _round_market_val(base_m * 1.10)
+                return (lo, max(lo, hi))
 
     def _med(vals_l, default_v, lo_b, hi_b):
         if not vals_l:
@@ -6327,11 +6554,15 @@ def estimate_tbd_cell(item, sub_idx, row_idx, col_idx):
                     r_step = col_r_rats.get(ci, g_r_rat)
                     est = None
 
-                    # Фаза 0: точная интерполяция и 2D-пропорция (максимальная точность!)
-                    if L and R:
+                    # Фаза 0: точная интерполяция и 2D-пропорция (с защитой монотонности от боковых спец-столбцов вроде BMS!)
+                    if L and R and R >= L * 0.95:
                         est = (L * R) ** 0.5
-                    elif U and D:
+                        if U and est < U * 1.04:
+                            est = U * 1.06
+                    elif U and D and D >= U * 0.95:
                         est = (U * D) ** 0.5
+                        if L and est < L * 1.04:
+                            est = L * 1.06
                     elif L and U and UL and UL >= 0.25:
                         raw_2d = L * (U / UL)
                         base_m = max(L, U)
@@ -6673,8 +6904,8 @@ def _calc_cell_upgrade_requirements(item_key, sub_title, row_lbl, col_lbl, extra
 
     if item_key == "thimble":
         req_pts += _pts_for_stat(item_key, "cr", _extract_low_bound(cl))
-        if "1.01" in rl:
-            req_pts += 1
+        if "1.0" in rl:
+            req_pts += _pts_for_stat(item_key, "crah", _extract_low_bound(rl))
         return req_pts, needs_caustic
 
     if item_key == "beadlizard":
