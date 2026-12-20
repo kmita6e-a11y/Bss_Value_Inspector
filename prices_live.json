@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "updated_at": "2026-12-16",
+  "updated_at": "2026-12-20T19:15:00Z",
   "turp_cost": 1.5,
   "wax_ev_config": {
     "caustic_survive_chance": 0.25,
@@ -30,26 +30,26 @@
     },
     "beegathervoucher": {
       "low": 5,
-      "high": 6,
-      "trend": "down",
-      "note": "Market update"
+      "high": 5.5,
+      "trend": "stable",
+      "note": "Active trade range"
     },
     "2xconvertspeedvoucher": {
-      "low": 3,
-      "high": 4,
-      "trend": "down",
-      "note": "Market update"
+      "low": 3.25,
+      "high": 3.5,
+      "trend": "stable",
+      "note": "Active trade range"
     },
     "beecub": {
-      "low": 225,
-      "high": 242,
+      "low": 190,
+      "high": 205,
       "trend": "down",
       "note": "Market drop",
       "demand": "7/10"
     },
     "snowcub": {
-      "low": 115,
-      "high": 132,
+      "low": 105,
+      "high": 118,
       "trend": "down",
       "note": "Market drop",
       "demand": "7/10"
@@ -128,10 +128,10 @@
       "demand": "7/10"
     },
     "nessie": {
-      "low": 28,
-      "high": 33,
-      "trend": "down",
-      "note": "Market drop",
+      "low": 32,
+      "high": 37,
+      "trend": "up",
+      "note": "Market bounce",
       "demand": "7/10"
     },
     "icycrownedhiveskin": {
@@ -302,8 +302,8 @@
   },
   "unwaxed_overrides": {
     "toydrum:5": {
-      "low": 19,
-      "high": 21,
+      "low": 16,
+      "high": 18,
       "trend": "down",
       "note": "Market drop"
     },
@@ -486,6 +486,12 @@
       "high": 12,
       "trend": "down",
       "note": "Market drop"
+    },
+    "elfcap:5": {
+      "low": 0.75,
+      "high": 1,
+      "trend": "up",
+      "note": "Market bounce"
     }
   },
   "waxed_overrides": {
