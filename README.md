@@ -8,6 +8,7 @@ A lightweight Windows desktop app for checking **Bee Swarm Simulator** beequip, 
 
 [![Download BSS_Value_Inspector.exe](https://img.shields.io/badge/⬇_DOWNLOAD-BSS__Value__Inspector.exe-2ea44f?style=for-the-badge&logo=windows)](https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases/latest/download/BSS_Value_Inspector.exe)
 [![Download Website](https://img.shields.io/badge/🌐_WEBSITE-Open_Download_Page-38bdf8?style=for-the-badge)](https://kmita6e-a11y.github.io/Bss_Value_Inspector/)
+[![Watch Demo](https://img.shields.io/badge/▶_YOUTUBE-Watch_48s_Demo-ff0000?style=for-the-badge&logo=youtube)](https://www.youtube.com/watch?v=OamzTR78Rmk)
 
 **[Direct Download: `BSS_Value_Inspector.exe`](https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases/latest/download/BSS_Value_Inspector.exe)** *(always grabs the latest version)*
 
