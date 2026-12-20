@@ -21,10 +21,10 @@ A lightweight Windows desktop app for checking **Bee Swarm Simulator** beequip, 
 ---
 
 ### Features
-* **Screen & Screenshot Scan (`Alt+Q` / `Alt+X` / `Ctrl+V`)** — drag over any item card on your screen or paste a screenshot. Built-in 346-item icon recognition works even if the item name is cropped out.
-* **Exact Wax Physics & Wax Odds Advisor** — detects 0–5★ potential, 4 wax types (Caustic / Hard / Soft / Swirled), and dual Hive Bonuses across all 41 beequips. Estimates open-slot value and shows real upgrade chances + a quick **Sell / Turp / Keep Waxing** verdict inside `Table ▾`.
+* **Screen, Screenshot & Multi-Item Scan (`Alt+Q` / `Alt+X` / `Ctrl+V`)** — drag over any item card, trade offering window, or sticker grid (or paste from clipboard). Built-in 346-item icon recognition works even if item names are cropped out, and Multi-Scan sends batches straight to Trade or Bag.
+* **Exact Wax Physics, Wax Odds & Share PNG Cards** — detects 0–5★ potential, 4 wax types (Caustic / Hard / Soft / Swirled), and dual Hive Bonuses across all 41 beequips. Estimates open-slot value, shows real upgrade chances + **Sell / Turp / Keep Waxing** verdicts inside `Table ▾`, and copies clean dark **PNG** value cards straight to your clipboard.
 * **My Inventory (`★ Save` & `Bag` tab)** — save your exact beequips (stars, waxes & stats), cubs, vouchers, and stickers. Tracks your live net worth in signs, supports quantities & filters, and sends items straight into Trade.
-* **Smart Trade Calculator** — clear **BIG WIN / WIN / FAIR / LOSE / BIG LOSE** percentage verdicts, liquidity & bulk-item warnings, 1-click **⇄ Swap**, and clean multi-line **Copy Offer**.
+* **Smart Trade Calculator & Balance Helper** — clear **BIG WIN / WIN / FAIR / LOSE / BIG LOSE** percentage verdicts, liquidity & bulk-item warnings, automatic liquid add suggestions to balance uneven trades, 1-click **⇄ Swap**, formatted **Copy**, and **PNG** trade verdict cards.
 * **Live Market Watch** — browse active price shifts with `▲ Up / ▼ Down` & category filters (`Beequips`, `Cubs`, `Vouchers`, `Stickers`), instant search, automatic Turpentine checks, and quick `+Give / +Get` buttons.
 * **Sticker Log** — read-only inspection of local Roblox log files when you click a sticker in-game (Creator, Trades, Duped / Locked flags + CSV export).
 * **Ultra-Light & Clean** — ~44 MB RAM, ~0% idle CPU, zero leftover background processes on exit, Mini Mode, dark themes, EN / RU switch, and 1-click uninstall.

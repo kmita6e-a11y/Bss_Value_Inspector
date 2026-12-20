@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.30",
+  "app_version": "1.31",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-18T15:46:33Z",
+  "released_at": "2026-12-20T19:57:45Z",
   "changelog": [
-    "Pricing & clarity update: calibrated Toy Drum 3% BAP (18-22s at 5/5, ~28-42s at 1/5 Hard 5-star) and clearly labeled the base stat tile as IF 5/5 WAXED whenever open-slot EV is active so partial-wax valuations are unmistakable."
+    "Share PNG value & trade verdict cards directly to clipboard (Ctrl+V), Multi-Icon Scanner for trade offering windows & sticker grids (+All to Trade/Bag), Smart Trade Balance liquid add suggestions, improved dark-card fractional star & cropped-card OCR detection, and updated live market pricing."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "c32b0506b427b5c3c63ccacf701ab20259b9ca98313dda59acda98566f923fed",
-    "size": 699107,
+    "sha256": "dcf5704d84640f4e58565f12bf30b9d6ba1c46a5262484451fa2cee100d806d3",
+    "size": 748806,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "0051bcfd1c74fc118c2cee7fc6f7e949617d7d827e288cd03d463114667cef8e",
-    "size": 21812958,
+    "sha256": "dd3361599f9ff7b1a0af820efa3ac22190643c0840494e575fc3c333c26c7e90",
+    "size": 21824851,
     "url": ""
   }
 }

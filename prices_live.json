@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "updated_at": "2026-12-20T19:15:00Z",
+  "updated_at": "2026-12-20T20:45:00Z",
   "turp_cost": 1.5,
   "wax_ev_config": {
     "caustic_survive_chance": 0.25,
@@ -492,6 +492,24 @@
       "high": 1,
       "trend": "up",
       "note": "Market bounce"
+    },
+    "autumnsunhat:5": {
+      "low": 14,
+      "high": 18,
+      "trend": "up",
+      "note": "High-pot white hive base"
+    },
+    "autumnsunhat:4": {
+      "low": 5,
+      "high": 7,
+      "trend": "stable",
+      "note": "Active trade range"
+    },
+    "autumnsunhat:3": {
+      "low": 1.5,
+      "high": 2.5,
+      "trend": "stable",
+      "note": "Active trade range"
     }
   },
   "waxed_overrides": {
@@ -533,8 +551,8 @@
         "sub": "main",
         "row": "5 bap",
         "col": "",
-        "low": 110,
-        "high": 125,
+        "low": 95,
+        "high": 110,
         "trend": "down",
         "label": "5% BAP",
         "note": "Rolled market drop",

@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.30"
+APP_VERSION = "1.31"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -1199,12 +1199,126 @@ def analyze_trade(give_list, get_list, db_items=None, lang="en"):
             )
             hint_color = "MUTED"
 
+    bal_hint = suggest_trade_balance(give_list, get_list, db_items=db_items, lang=lang)
     return {
         "g_lo": g_lo, "g_hi": g_hi, "r_lo": r_lo, "r_hi": r_hi,
         "g_mid": g_mid, "r_mid": r_mid, "diff": diff, "pct": pct,
         "prog": prog, "code": code, "color": color,
         "verdict": verdict, "hint": hint, "hint_color": hint_color,
+        "balance_hint": bal_hint,
     }
+
+def suggest_trade_balance(give_list, get_list, db_items=None, lang="en"):
+    """Suggests liquid add items (vouchers, cubs, star signs) to balance an uneven trade."""
+    if not give_list or not get_list:
+        return ""
+    en = (lang == "en")
+    g_mid = sum((float(x.get("low") or 0.0) + float(x.get("high") or 0.0)) / 2.0 for x in give_list)
+    r_mid = sum((float(x.get("low") or 0.0) + float(x.get("high") or 0.0)) / 2.0 for x in get_list)
+    diff = r_mid - g_mid
+    fair_tol = max(0.35, g_mid * 0.05)
+    if abs(diff) <= fair_tol:
+        return ""
+
+    need = abs(diff)
+    # Liquid benchmark items ordered high -> low
+    bench_keys = [
+        ("snowcub", "Snow Cub"),
+        ("noobcub", "Noob Cub"),
+        ("offlinevoucher", "Offline Voucher"),
+        ("doodlecub", "Doodle Cub"),
+        ("bearbeevoucher", "Bear Bee Voucher"),
+        ("robocub", "Robo Cub"),
+        ("cubbuddyvoucher", "Cub Buddy Voucher"),
+        ("beegathervoucher", "Bee Gather Voucher"),
+        ("2xconvertspeedvoucher", "2x Convert Voucher"),
+    ]
+    benchmarks = []
+    for bk, bname in bench_keys:
+        ov = get_live_override(bk)
+        val = None
+        if ov and ov.get("low") is not None:
+            lo = float(ov["low"])
+            hi = float(ov.get("high", lo))
+            val = (lo + hi) / 2.0
+        elif db_items and bk in db_items:
+            it = db_items[bk]
+            if it.get("low") is not None:
+                lo = float(it["low"])
+                hi = float(it.get("high", lo))
+                val = (lo + hi) / 2.0
+        if val and val >= 2.0:
+            benchmarks.append((val, bname))
+    benchmarks.sort(key=lambda x: -x[0])
+
+    # Build up to 2 crisp, human-friendly liquid suggestions
+    options = []
+    if need < 2.75:
+        n_lo = max(1, int(math.floor(need)))
+        n_hi = max(n_lo, int(math.ceil(need)))
+        s_txt = f"{n_lo}× Star Sign" if n_lo == n_hi else f"{n_lo}–{n_hi}× Star Signs"
+        if need < 0.85:
+            s_txt = "small sticker add" if en else "небольшой стикер"
+        options.append(s_txt)
+    else:
+        # Option A: Closest single liquid item (or 1-2x same voucher) within 18%
+        best_single = None
+        for val, nm in benchmarks:
+            for qty in (1, 2):
+                tot = val * qty
+                err = abs(tot - need) / max(need, 0.1)
+                if err <= 0.16:
+                    score = err + (0.04 if qty == 2 else 0.0)
+                    if best_single is None or score < best_single[0]:
+                        best_single = (score, f"{qty}× {nm}")
+        if best_single:
+            options.append(best_single[1])
+
+        # Option B: Largest liquid item <= need + remainder in Star Signs
+        for val, nm in benchmarks:
+            if val <= need * 0.96 and val >= max(2.8, need * 0.32):
+                qty = int(need // val)
+                if qty > 4:
+                    qty = 4
+                rem = need - qty * val
+                if rem < 0.65:
+                    cand = f"{qty}× {nm}"
+                elif rem < 3.0:
+                    cand = f"{qty}× {nm} + {fmt_num(rem)}s"
+                else:
+                    # Try second smaller liquid voucher for remainder
+                    sub = None
+                    for v2, n2 in benchmarks:
+                        if v2 < val and abs(v2 - rem) <= max(0.75, rem * 0.22):
+                            sub = f"1× {n2}"
+                            break
+                    cand = f"{qty}× {nm} + {sub}" if sub else f"{qty}× {nm} + {fmt_num(rem)}s"
+                if cand not in options:
+                    options.append(cand)
+                break
+
+        # Fallback: Star Signs count
+        if not options or (len(options) == 1 and need <= 16.0 and "Star Sign" not in options[0]):
+            ss = int(round(need))
+            if ss >= 2:
+                options.append(f"~{ss}× Star Signs")
+
+    if not options:
+        return ""
+    sep = "  or  " if en else "  или  "
+    combo = sep.join(options[:2])
+    if diff > 0:
+        return (
+            f"⚖ To balance (you add +{fmt_num(need)}s): {combo}"
+            if en else
+            f"⚖ Для ровного (вам добить +{fmt_num(need)}s): {combo}"
+        )
+    return (
+        f"⚖ Ask them to add (+{fmt_num(need)}s): {combo}"
+        if en else
+        f"⚖ Попросите добить (+{fmt_num(need)}s): {combo}"
+    )
+
 
 
 
@@ -5186,6 +5300,7 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
             seen.add(t)
             uniq.append(t)
 
+    has_from_wax_ability = bool(re.search(r"ability\s*:[^\n]{0,42}\(\s*from\s*wax\s*\)", full_low))
     return {
         "waxes": waxes, "wax_types": wax_types, "pot": pot,
         "hb_stats": hb_stats, "base_stats": base_stats,
@@ -5193,6 +5308,7 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
         "wax_deltas": wax_deltas, "rounded_prewax": rounded_prewax,
         "exact_prewax_keys": exact_prewax_keys,
         "has_parens_breakdown": has_parens_breakdown,
+        "has_from_wax_ability": has_from_wax_ability,
         "abilities": abilities, "tags": uniq[:6],
         "is_roblox_ui": is_roblox_ui,
     }
@@ -8302,6 +8418,15 @@ def count_stars_from_pil(img, pot_bbox):
             if res is not None:
                 return res
 
+        # 1b. Тёмные/веб-карточки с выравниванием звёзд по правому краю (Potential: слева, ★★★★ справа)
+        if rx2 < img.width and img.width <= 680:
+            fx1 = max(rx1, rx2 - 14)
+            fx2 = img.width
+            if fx2 - fx1 >= 18 and ry2 - ry1 >= 5:
+                res = _count_stars_in_crop(img.crop((fx1, ry1, fx2, ry2)))
+                if res is not None:
+                    return res
+
         # 2. Если справа пусто — пробуем СНИЗУ под "Potential:" (карточки Discord!)
         bx1 = max(0, x1 - 4)
         bx2 = min(img.width, x1 + int(w_word * 2.05))
@@ -8485,6 +8610,20 @@ Function CountStarsBox($bmp, $x1, $y1, $x2, $y2) {
     }
     if ($clean.Count -eq 0) { return -1 }
 
+    # On dark-mode web/bot cards (gold stars on black, no hollow outline for empty stars),
+    # a fractional 4.4★ shows 4 full stars + 1 narrow clipped partial star at the end -> count only full stars!
+    if ($bgLum -lt 120.0 -and $clean.Count -ge 2 -and $clean.Count -le 5) {
+        $maxW = 0
+        foreach ($bl in $clean) { $w = $bl[1] - $bl[0]; if ($w -gt $maxW) { $maxW = $w } }
+        $lastW = $clean[$clean.Count - 1][1] - $clean[$clean.Count - 1][0]
+        if ($maxW -ge 6 -and $lastW -lt [int]($maxW * 0.72)) {
+            $fullCnt = 0
+            foreach ($bl in $clean) {
+                if (($bl[1] - $bl[0]) -ge [int]($maxW * 0.72)) { $fullCnt++ }
+            }
+            if ($fullCnt -ge 1 -and $fullCnt -le 4) { return $fullCnt }
+        }
+    }
     $slots = $null
     if ($clean.Count -eq 5) {
         $minW = 9999; $maxW = 0
@@ -8998,6 +9137,7 @@ if ($null -ne $engine) {
     $levelRect = $null
     $waxBox = $null
     $btnTopY = 0
+    $lastStatY = 0
     $isCardHint = $false
     foreach ($line in $res.Lines) {
         $lx1 = 99999; $ly1 = 99999; $lx2 = 0; $ly2 = 0
@@ -9011,11 +9151,20 @@ if ($null -ne $engine) {
             if ($wd.Text -match "^Lim[il1ug]t") { $limitRect = $r }
             if ($wd.Text -match "^Colo[rc]") { $colorRect = $r }
             if ($wd.Text -match "^Leve[l1i]") { $levelRect = $r }
+            if ($wd.Text -match "^[xX]([1-9][0-9]?)$") {
+                $qx = [int](($r.X + $r.Width * 0.5) / $sc)
+                $qy = [int](($r.Y + $r.Height * 0.5) / $sc)
+                Write-Output ("__QTY__:" + $qx + "," + $qy + "," + $Matches[1])
+            }
         }
         if ($line.Text -match "(?:Waxes?|Boxes?)\s*(?:Used|[A-Za-z]{3,5})") { $waxBox = @([int]($lx1 / $sc), [int]($ly1 / $sc), [int]($lx2 / $sc), [int]($ly2 / $sc)) }
         if ($line.Text -match "Put\s*In\s*Storage|Not\s*Equipped|Unequip|Add\s*To\s*Case|Discard") {
             $byOrig = [int]($ly1 / $sc)
             if ($byOrig -gt [int]($bmp.Height * 0.55) -and ($btnTopY -eq 0 -or $byOrig -lt $btnTopY)) { $btnTopY = $byOrig }
+        }
+        if ($line.Text -match "Hive\s*Bonus|Pollen|Capacity|Convert|Gather|Ability|Crit|Energy|Attack|Mark|Speed|Honey|Duration") {
+            $syOrig = [int]($ly2 / $sc)
+            if ($syOrig -gt $lastStatY) { $lastStatY = $syOrig }
         }
         if ($line.Text -match "Level|Color|Limit|Hive\s*Bonus|Only\s*For|Ability") { $isCardHint = $true }
         $isY = LineHasYellow $bmp ([int]($lx1 / $sc)) ([int]($ly1 / $sc)) ([int]($lx2 / $sc)) ([int]($ly2 / $sc))
@@ -9079,9 +9228,11 @@ if ($null -ne $engine) {
             $fbY = [Math]::Max([int]($bmp.Height * 0.52), $btnTopY - [int]($bmp.Height * 0.17))
             $fbH = [Math]::Max(10, [int]($bmp.Height * 0.04))
             $wtStr = CountWaxesBox $bmp 0 ($fbY - $fbH) ([int]($bmp.Width * 0.5)) $fbY $waxMaxY
-        } else {
+        } elseif ($lastStatY -lt [int]($bmp.Height * 0.76)) {
             $fbY = [int]($bmp.Height * 0.78)
             $wtStr = CountWaxesBox $bmp 0 $fbY ([int]($bmp.Width * 0.5)) ($fbY + [int]($bmp.Height * 0.05)) 0
+        } else {
+            $wtStr = ""
         }
         if ($wtStr -ne "") {
             $wtArr = $wtStr.Split(",")
@@ -9129,6 +9280,10 @@ if ($null -ne $engine) {
         $ry1 = [Math]::Max(0, $py1 - [Math]::Max(3, [int]($ph * 0.25)))
         $ry2 = [Math]::Min($sBmp.Height, $py1 + $ph + [Math]::Max(3, [int]($ph * 0.25)))
         $st = CountStarsBox $sBmp $rx1 $ry1 $rx2 $ry2
+        if ($st -lt 0 -and $rx2 -lt $sBmp.Width -and $sBmp.Width -le 680) {
+            $fx1 = [Math]::Max($rx1, $rx2 - 14)
+            $st = CountStarsBox $sBmp $fx1 $ry1 $sBmp.Width $ry2
+        }
         if ($st -lt 0) {
             $bx1 = [Math]::Max(0, $px1 - 4)
             $bx2 = [Math]::Min($sBmp.Width, $px1 + [int]($pw * 2.05))
@@ -9249,6 +9404,13 @@ def _exec_ps_ocr(ps_code):
             gl = s.split(":", 1)[1].strip()
             if gl:
                 gpass_lines.append(gl)
+        elif s.startswith("__QTY__:"):
+            try:
+                parts = s.split(":", 1)[1].split(",")
+                if len(parts) == 3:
+                    thumbs.setdefault("__qty_badges__", []).append((int(parts[0]), int(parts[1]), int(parts[2])))
+            except Exception:
+                pass
         elif s.startswith("__THUMB__:"):
             parts = s.split(":", 1)[1].split("|", 3)
             if len(parts) == 4:
@@ -9319,6 +9481,598 @@ def run_windows_ocr_clipboard():
         + PS_OCR_RECOGNIZE
     )
     return _exec_ps_ocr(ps)
+
+
+
+
+# ═════════════ v1.31: MULTI-ICON SCANNER & SHARE CARD PNG ═════════════
+def _find_bool_runs(flags, min_len=20, max_gap=3):
+    runs = []
+    n = len(flags)
+    i = 0
+    while i < n:
+        if flags[i]:
+            start = end = i
+            gap = 0
+            j = i + 1
+            while j < n:
+                if flags[j]:
+                    end = j
+                    gap = 0
+                else:
+                    gap += 1
+                    if gap > max_gap:
+                        break
+                j += 1
+            if (end - start + 1) >= min_len:
+                runs.append((start, end + 1))
+            i = end + 1
+        else:
+            i += 1
+    return runs
+
+
+def segment_multi_tiles_pil(img):
+    """Fast pure-Pillow detector for BSS Trade/Offering windows & Sticker Book grids."""
+    if img is None:
+        return []
+    try:
+        from PIL import Image, ImageDraw
+    except Exception:
+        return []
+    rgb = img.convert("RGB")
+    W, H = rgb.size
+    if W < 90 or H < 90:
+        return []
+
+    scale = min(1.0, 360.0 / max(W, H))
+    sw, sh = max(24, int(W * scale)), max(24, int(H * scale))
+    small = rgb.resize((sw, sh), Image.BILINEAR)
+    px = small.load()
+
+    navy_cnt = sky_cnt = lblue_cnt = olive_cnt = 0
+    tot = sw * sh
+    sky_mask = bytearray(tot)
+    lb_mask = bytearray(tot)
+    olive_mask = bytearray(tot)
+    yline_mask = bytearray(tot)
+
+    for y in range(sh):
+        row_off = y * sw
+        for x in range(sw):
+            r, g, b = px[x, y]
+            if b > 105 and b > r + 45 and b > g + 25 and r < 70 and g < 115:
+                navy_cnt += 1
+            if b > 195 and 95 < g < 165 and r < 90 and (b - r) > 125:
+                sky_cnt += 1
+                sky_mask[row_off + x] = 1
+            if b > 210 and g > 195 and r > 175 and 10 <= (b - r) <= 55:
+                lblue_cnt += 1
+                lb_mask[row_off + x] = 1
+            if r > 125 and g > 120 and b < 115 and abs(r - g) < 28 and (r - b) > 40:
+                olive_cnt += 1
+                olive_mask[row_off + x] = 1
+            if r > 190 and g > 180 and b < 120 and abs(r - g) < 30 and (r - b) > 85:
+                yline_mask[row_off + x] = 1
+
+    tiles = []
+    # Mode 1: Offering / Trade Window (navy container + sky-blue item boxes / light-blue beequip cards)
+    if navy_cnt > tot * 0.14 and (sky_cnt > tot * 0.025 or lblue_cnt > tot * 0.08):
+        def _find_boxes(mask, min_area_frac, max_area_frac, kind):
+            vis = bytearray(tot)
+            out = []
+            for y in range(sh):
+                for x in range(sw):
+                    idx = y * sw + x
+                    if mask[idx] and not vis[idx]:
+                        stack = [(x, y)]
+                        vis[idx] = 1
+                        minx = maxx = x
+                        miny = maxy = y
+                        area = 0
+                        while stack:
+                            cx, cy = stack.pop()
+                            area += 1
+                            if cx < minx: minx = cx
+                            if cx > maxx: maxx = cx
+                            if cy < miny: miny = cy
+                            if cy > maxy: maxy = cy
+                            for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                                if 0 <= nx < sw and 0 <= ny < sh:
+                                    ni = ny * sw + nx
+                                    if mask[ni] and not vis[ni]:
+                                        vis[ni] = 1
+                                        stack.append((nx, ny))
+                        bw = maxx - minx + 1
+                        bh = maxy - miny + 1
+                        if area < tot * min_area_frac or area > tot * max_area_frac:
+                            continue
+                        if bw < 14 or bh < 14:
+                            continue
+                        ar = bw / float(bh)
+                        if kind == "trade_icon" and not (0.72 <= ar <= 1.38):
+                            continue
+                        if kind == "trade_bq" and not (0.48 <= ar <= 1.18):
+                            continue
+                        ox1 = max(0, int(minx / scale))
+                        oy1 = max(0, int(miny / scale))
+                        ox2 = min(W, int((maxx + 1) / scale))
+                        oy2 = min(H, int((maxy + 1) / scale))
+                        out.append((oy1, ox1, ox2, oy2, kind))
+            return out
+
+        boxes = _find_boxes(sky_mask, 0.004, 0.18, "trade_icon") + _find_boxes(lb_mask, 0.014, 0.28, "trade_bq")
+        boxes.sort(key=lambda b: (b[0] // max(20, H // 10), b[1]))
+        for oy1, ox1, ox2, oy2, kind in boxes:
+            bw, bh = ox2 - ox1, oy2 - oy1
+            if kind == "trade_icon":
+                pad = max(2, int(bw * 0.04))
+                crop = rgb.crop((ox1 + pad, oy1 + pad, ox2 - pad, oy2 - pad)).copy()
+                cw, ch = crop.size
+                bg_col = crop.getpixel((max(1, cw // 10), max(1, ch // 10)))
+                dr = ImageDraw.Draw(crop)
+                dr.rectangle((int(cw * 0.58), int(ch * 0.72), cw, ch), fill=bg_col)
+                tiles.append({"bbox": (ox1, oy1, ox2, oy2), "kind": kind, "clean_img": crop, "pot": None})
+            else:
+                # Icon sits in top 37-42% strictly above "Potential:" text
+                ic_h = min(int(bh * 0.41), int(bw * 0.58))
+                crop = rgb.crop((ox1 + int(bw * 0.08), oy1 + int(bh * 0.02), ox2 - int(bw * 0.08), oy1 + max(24, ic_h))).copy()
+                # Also try reading stars in middle band of the light-blue offering card
+                pot_est = None
+                try:
+                    scrop = rgb.crop((ox1 + int(bw * 0.04), oy1 + int(bh * 0.44), ox2 - int(bw * 0.22), oy1 + int(bh * 0.72)))
+                    # Find tight horizontal band containing stars below "Potential:"
+                    pot_est = _count_stars_in_crop(scrop)
+                except Exception:
+                    pot_est = None
+                tiles.append({"bbox": (ox1, oy1, ox2, oy2), "kind": kind, "clean_img": crop, "pot": pot_est})
+        if len(tiles) >= 2:
+            return tiles
+
+    # Mode 2: In-game Sticker Book Yellow Grid
+    if olive_cnt > tot * 0.20:
+        row_olive = [sum(olive_mask[y * sw + x] for x in range(sw)) / float(sw) for y in range(sh)]
+        col_olive = [sum(olive_mask[y * sw + x] for y in range(sh)) / float(sh) for x in range(sw)]
+        gy_rows = [y for y, v in enumerate(row_olive) if v >= 0.20]
+        gx_cols = [x for x, v in enumerate(col_olive) if v >= 0.18]
+        if len(gy_rows) >= 24 and len(gx_cols) >= 24:
+            gy1, gy2 = gy_rows[0], gy_rows[-1] + 1
+            gx1, gx2 = gx_cols[0], gx_cols[-1] + 1
+            gh, gw = max(1, gy2 - gy1), max(1, gx2 - gx1)
+            col_yline = [sum(yline_mask[y * sw + x] for y in range(gy1, gy2)) / float(gh) for x in range(gx1, gx2)]
+            row_yline = [sum(yline_mask[y * sw + x] for x in range(gx1, gx2)) / float(gw) for y in range(gy1, gy2)]
+            x_runs = [(a + gx1, b + gx1) for a, b in _find_bool_runs([v < 0.42 for v in col_yline], min_len=max(16, gw // 10), max_gap=2)]
+            y_runs = [(a + gy1, b + gy1) for a, b in _find_bool_runs([v < 0.42 for v in row_yline], min_len=max(16, gh // 16), max_gap=2)]
+            if len(x_runs) >= 2 and len(y_runs) >= 1:
+                med_w = sorted([b - a for a, b in x_runs])[len(x_runs) // 2]
+                x_runs = [(a, b) for a, b in x_runs if 0.65 * med_w <= (b - a) <= 1.35 * med_w]
+                y_runs = [(a, b) for a, b in y_runs if 0.58 * med_w <= (b - a) <= 1.45 * med_w]
+                for ry1, ry2 in y_runs:
+                    for rx1, rx2 in x_runs:
+                        ox1, oy1 = max(0, int(rx1 / scale)), max(0, int(ry1 / scale))
+                        ox2, oy2 = min(W, int(rx2 / scale)), min(H, int(ry2 / scale))
+                        bw, bh = ox2 - ox1, oy2 - oy1
+                        if bw < 28 or bh < 28:
+                            continue
+                        pad = max(2, int(min(bw, bh) * 0.04))
+                        crop = rgb.crop((ox1 + pad, oy1 + pad, ox2 - pad, oy2 - pad)).copy()
+                        cw, ch = crop.size
+                        bg_col = crop.getpixel((cw - max(2, cw // 10), max(2, ch // 10)))
+                        sm_c = crop.resize((20, 20), Image.BILINEAR)
+                        cpx = sm_c.load()
+                        diff_cnt = 0
+                        for cy in range(20):
+                            for cx in range(20):
+                                r, g, b = cpx[cx, cy]
+                                if abs(r - bg_col[0]) + abs(g - bg_col[1]) + abs(b - bg_col[2]) > 45:
+                                    diff_cnt += 1
+                        if diff_cnt < 25:
+                            continue
+                        dr = ImageDraw.Draw(crop)
+                        dr.rectangle((0, int(ch * 0.64), int(cw * 0.36), ch), fill=bg_col)
+                        tl_r, tl_g, tl_b = crop.getpixel((max(2, cw // 8), max(2, ch // 8)))
+                        if tl_r > 150 and tl_g < 75 and tl_b < 75:
+                            dr.rectangle((0, 0, int(cw * 0.36), int(ch * 0.36)), fill=bg_col)
+                        tiles.append({"bbox": (ox1, oy1, ox2, oy2), "kind": "sticker_cell", "clean_img": crop, "pot": None})
+    return tiles
+
+
+def detect_multi_icons_in_pil(img, icon_matcher, db, qty_badges=None):
+    """
+    Detects 2+ BSS items in a Trade/Offering window or Sticker Book grid screenshot.
+    Returns list of grouped dicts: [{item, qty, lo, hi, disp, pot}] or [] if <2 items found.
+    """
+    if img is None or not icon_matcher or not icon_matcher.sigs or not db or not db.items:
+        return []
+    tiles = segment_multi_tiles_pil(img)
+    if len(tiles) < 2:
+        return []
+
+    bq_keys = {k for k, v in db.items.items() if v.get("type") == "beequip"}
+    non_bq_keys = {k for k, v in db.items.items() if v.get("type") != "beequip"}
+    badges = list(qty_badges or [])
+
+    raw_hits = []
+    for tl in tiles[:24]:
+        sig = extract_sig_from_pil(tl["clean_img"], is_template=False)
+        if not sig:
+            continue
+        allowed = bq_keys if tl["kind"] == "trade_bq" else (non_bq_keys if tl["kind"] == "sticker_cell" else None)
+        res = icon_matcher.match_sig(sig, allowed_keys=allowed, top_k=2)
+        if not res:
+            continue
+        dist, key = res[0]
+        margin = (res[1][0] - dist) if len(res) > 1 else 99.0
+        if not (dist <= 48.0 or (dist <= 64.0 and margin >= 6.5)):
+            continue
+
+        # Match optional xN badge near bottom-right corner of trade_icon tiles
+        qty = 1
+        if tl["kind"] == "trade_icon" and badges:
+            ox1, oy1, ox2, oy2 = tl["bbox"]
+            bw, bh = ox2 - ox1, oy2 - oy1
+            best_b = None
+            for bx, by, bn in badges:
+                if (ox1 + bw * 0.35 <= bx <= ox2 + bw * 0.45) and (oy1 + bh * 0.50 <= by <= oy2 + bh * 0.45):
+                    d_br = abs(bx - ox2) + abs(by - oy2)
+                    if best_b is None or d_br < best_b[0]:
+                        best_b = (d_br, bn)
+            if best_b and 1 <= best_b[1] <= 99:
+                qty = best_b[1]
+
+        it = db.items.get(key)
+        if not it:
+            continue
+        raw_hits.append((it, qty, tl.get("pot")))
+
+    if len(raw_hits) < 2:
+        return []
+
+    # Group identical non-beequip items (and same-pot beequips)
+    grouped = []
+    idx_map = {}
+    for it, qty, pot in raw_hits:
+        gkey = (it["key"], pot if it.get("type") == "beequip" else None)
+        if gkey in idx_map:
+            grouped[idx_map[gkey]]["qty"] += qty
+        else:
+            # Compute live unit range
+            if it.get("type") == "beequip":
+                p = pot if (pot is not None and 0 <= pot <= 5) else 4
+                ev = evaluate_beequip(it, "unwaxed", p, 0, 0, 0, waxes_count=0)
+                ulo, uhi = float(ev.get("lo") or 0.0), float(ev.get("hi") or 0.0)
+            else:
+                ov = get_live_override(it["key"])
+                if ov and ov.get("low") is not None:
+                    ulo, uhi = float(ov["low"]), float(ov.get("high", ov["low"]))
+                else:
+                    ulo, uhi = float(it.get("low") or 0.0), float(it.get("high") or 0.0)
+            idx_map[gkey] = len(grouped)
+            grouped.append({"item": it, "qty": qty, "ulo": ulo, "uhi": uhi, "pot": pot})
+
+    for g in grouped:
+        g["lo"] = g["ulo"] * g["qty"]
+        g["hi"] = g["uhi"] * g["qty"]
+        g["disp"] = fmt_signs(g["lo"], g["hi"])
+    return grouped
+
+
+def copy_pil_image_to_clipboard(pil_img):
+    """Copies a PIL Image directly to Windows Clipboard as CF_DIB (instant Ctrl+V into Discord/chat)."""
+    try:
+        buf = io.BytesIO()
+        pil_img.convert("RGB").save(buf, format="BMP")
+        dib_data = buf.getvalue()[14:]  # Strip 14-byte BITMAPFILEHEADER -> pure CF_DIB
+        CF_DIB = 8
+        GMEM_MOVEABLE = 0x0002
+        k32 = ctypes.windll.kernel32
+        u32 = ctypes.windll.user32
+        k32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+        k32.GlobalAlloc.restype = ctypes.c_void_p
+        k32.GlobalLock.argtypes = [ctypes.c_void_p]
+        k32.GlobalLock.restype = ctypes.c_void_p
+        k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        k32.GlobalFree.argtypes = [ctypes.c_void_p]
+        u32.OpenClipboard.argtypes = [ctypes.c_void_p]
+        u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+        u32.SetClipboardData.restype = ctypes.c_void_p
+
+        h_mem = k32.GlobalAlloc(GMEM_MOVEABLE, len(dib_data))
+        if not h_mem:
+            return False
+        ptr = k32.GlobalLock(h_mem)
+        if not ptr:
+            k32.GlobalFree(h_mem)
+            return False
+        ctypes.memmove(ptr, dib_data, len(dib_data))
+        k32.GlobalUnlock(h_mem)
+
+        if not u32.OpenClipboard(None):
+            k32.GlobalFree(h_mem)
+            return False
+        try:
+            u32.EmptyClipboard()
+            res = u32.SetClipboardData(CF_DIB, h_mem)
+            if not res:
+                k32.GlobalFree(h_mem)
+                return False
+            return True
+        finally:
+            u32.CloseClipboard()
+    except Exception:
+        return False
+
+
+def _load_card_font(size, bold=False):
+    from PIL import ImageFont
+    names = ["segoeuib.ttf", "arialbd.ttf"] if bold else ["segoeui.ttf", "arial.ttf"]
+    win_fonts = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+    for nm in names:
+        p = os.path.join(win_fonts, nm)
+        if os.path.exists(p):
+            try:
+                return ImageFont.truetype(p, size)
+            except Exception:
+                pass
+    return ImageFont.load_default()
+
+
+def _draw_vector_stars(draw, x, y, pot, size=14, gap=4):
+    """Draws 5 crisp vector potential stars (filled gold / hollow dark) with zero font-glyph issues."""
+    for i in range(5):
+        cx = x + i * (size + gap) + size / 2.0
+        cy = y + size / 2.0
+        r_out = size * 0.48
+        r_in = size * 0.21
+        pts = []
+        for k in range(10):
+            ang = math.radians(-90 + k * 36)
+            rad = r_out if (k % 2 == 0) else r_in
+            pts.append((cx + rad * math.cos(ang), cy + rad * math.sin(ang)))
+        if i < pot:
+            draw.polygon(pts, fill="#f5b83d", outline="#ffd66b")
+        else:
+            draw.polygon(pts, fill="#222633", outline="#4a5064")
+
+
+def _clean_card_text(s):
+    """Strips non-BMP emoji characters that Pillow Segoe UI renders as empty boxes."""
+    if not s:
+        return ""
+    s = str(s).replace("★", "*").replace("☆", "")
+    out = []
+    for ch in s:
+        cp = ord(ch)
+        if cp <= 0x26FF or (0x2700 <= cp <= 0x27BF and ch in "✓✗✕✔✖✦★☆"):
+            if ch in "★☆💡⚠💎⚖📸📋🎒🤝📈":
+                continue
+            out.append(ch)
+        elif cp < 0x10000 and not (0xD800 <= cp <= 0xDFFF):
+            out.append(ch)
+    return re.sub(r"\s{2,}", " ", "".join(out)).strip()
+
+
+def _hex_to_rgb(hx, fallback=(245, 184, 61)):
+    try:
+        hx = hx.lstrip("#")
+        return (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+    except Exception:
+        return fallback
+
+
+def render_item_share_card_pil(item, ev, wax_slots=None, pot=5, wax_odds=None, icon_pil=None, lang="en"):
+    """Renders a sleek, crisp dark PNG summary card for any inspected Beequip/Cub/Voucher/Sticker."""
+    from PIL import Image, ImageDraw
+    en = (lang == "en")
+    W = 680
+    is_bq = (item.get("type") == "beequip")
+    has_ev = bool(is_bq and ev and ev.get("wax_ev"))
+    tip_txt = _clean_card_text((wax_odds or {}).get("badge", "") or (wax_odds or {}).get("tip", "")) if is_bq else ""
+    note_txt = _clean_card_text((ev or {}).get("why", "") or (ev or {}).get("label", ""))
+    sub_txt = _clean_card_text((ev or {}).get("extra", "") or (ev or {}).get("note", ""))
+
+    H = 264 + (62 if has_ev else 0) + (34 if tip_txt else 0) + (22 if sub_txt else 0)
+    img = Image.new("RGB", (W, H), "#0d0f14")
+    dr = ImageDraw.Draw(img)
+
+    # Outer card panel + left accent bar
+    accent_hex = "#f5b83d"
+    if is_bq and ev:
+        if ev.get("is_impossible"):
+            accent_hex = "#ef4444"
+        elif has_ev:
+            accent_hex = "#a855f7"
+        elif (ev.get("lo") or 0) >= 20:
+            accent_hex = "#22c55e"
+    else:
+        lo_v = float((ev or {}).get("lo") or item.get("low") or 0)
+        if lo_v >= 20:
+            accent_hex = "#22c55e"
+        elif lo_v >= 5:
+            accent_hex = "#5865f2"
+
+    dr.rounded_rectangle((10, 10, W - 10, H - 10), radius=16, fill="#151822", outline="#2a2f42", width=2)
+    dr.rounded_rectangle((18, 22, 24, H - 22), radius=3, fill=accent_hex)
+
+    f_meta = _load_card_font(12, bold=True)
+    f_name = _load_card_font(24, bold=True)
+    f_lbl = _load_card_font(12, bold=True)
+    f_val = _load_card_font(28, bold=True)
+    f_mid = _load_card_font(15, bold=True)
+    f_sub = _load_card_font(13, bold=False)
+
+    # Icon box
+    ix, iy = 40, 26
+    dr.rounded_rectangle((ix, iy, ix + 68, iy + 68), radius=12, fill="#1d2230", outline="#2e3449", width=1)
+    if icon_pil is not None:
+        try:
+            ic = icon_pil.convert("RGBA")
+            ic.thumbnail((56, 56), Image.LANCZOS)
+            ox = ix + (68 - ic.width) // 2
+            oy = iy + (68 - ic.height) // 2
+            img.paste(ic, (ox, oy), ic)
+        except Exception:
+            pass
+
+    # Title + category + stars/waxes
+    tx = 122
+    cat_s = _clean_card_text(tr_cat(item.get("category", "")).upper())
+    dr.text((tx, 26), f"{cat_s}  •  VALUE ESTIMATE", font=f_meta, fill="#8b94a8")
+    dr.text((tx, 44), _clean_card_text(item.get("name", ""))[:32], font=f_name, fill="#f3f5f8")
+    if is_bq:
+        _draw_vector_stars(dr, tx, 78, int(pot or 0), size=14, gap=4)
+        w_cnt = sum(1 for s in (wax_slots or []) if s)
+        c_cnt = sum(1 for s in (wax_slots or []) if s == "caustic")
+        if w_cnt == 0:
+            w_desc = "0/5 Unwaxed"
+        elif c_cnt:
+            w_desc = f"{w_cnt}/5 ({c_cnt} Caustic)"
+        else:
+            w_desc = f"{w_cnt}/5 Waxed"
+        dr.text((tx + 98, 77), f"•  {w_desc}", font=f_sub, fill="#a5b4fc" if c_cnt else "#9ca3b5")
+    else:
+        dem = _clean_card_text(pretty_demand(item.get("demand", "")))
+        if dem:
+            dr.text((tx, 77), f"Demand: {dem}", font=f_sub, fill="#9ca3b5")
+
+    # Main value boxes
+    y = 112
+    price_str = _clean_card_text((ev or {}).get("stat_price_str") or (ev or {}).get("price_str") or (ev or {}).get("trade_disp") or item.get("price_pretty") or "—")
+    if is_bq:
+        show_turp = bool((ev or {}).get("show_turp"))
+        b1_lbl = _clean_card_text((ev or {}).get("stat_title") or ("IF 5/5 WAXED" if has_ev else "ROLLED STATS"))
+        b1_x2 = 424 if show_turp else (W - 26)
+        dr.rounded_rectangle((40, y, b1_x2, y + 76), radius=12, fill="#11141c", outline="#282d3f", width=1)
+        dr.text((54, y + 10), b1_lbl[:34], font=f_lbl, fill="#8b94a8")
+        dr.text((54, y + 31), price_str[:24], font=f_val, fill=accent_hex if not has_ev else "#f5b83d")
+
+        if show_turp:
+            dr.rounded_rectangle((438, y, W - 26, y + 76), radius=12, fill="#11141c", outline="#282d3f", width=1)
+            t_lbl = _clean_card_text((ev or {}).get("turp_title") or f"TURPENTINE ({int(pot or 0)}*)")
+            dr.text((452, y + 10), t_lbl[:22], font=f_lbl, fill="#8b94a8")
+            t_str = _clean_card_text((ev or {}).get("turp_price_str") or "—")
+            t_col = "#22c55e" if (ev or {}).get("turp_better") else "#cbd5e1"
+            dr.text((452, y + 34), t_str[:18], font=_load_card_font(20, bold=True), fill=t_col)
+    else:
+        dr.rounded_rectangle((40, y, W - 26, y + 76), radius=12, fill="#11141c", outline="#282d3f", width=1)
+        dr.text((54, y + 10), "LIVE MARKET VALUE", font=f_lbl, fill="#8b94a8")
+        dr.text((54, y + 31), price_str[:34], font=f_val, fill=accent_hex)
+    y += 88
+
+    # Optional Open-Slots Wax EV Highlight Box
+    if has_ev:
+        we = ev["wax_ev"]
+        dr.rounded_rectangle((40, y, W - 26, y + 54), radius=10, fill="#1c1630", outline="#7c3aed", width=2)
+        we_title = _clean_card_text(we.get("badge") or we.get("title") or "Open Wax Slots EV")
+        we_p = _clean_card_text(we.get("ev_str") or we.get("price_str") or "")
+        we_sub = _clean_card_text(we.get("detail") or we.get("sub") or "")
+        dr.text((54, y + 8), we_title[:42], font=f_lbl, fill="#c4b5fd")
+        dr.text((54, y + 27), we_sub[:60], font=f_sub, fill="#9ca3b5")
+        f_evp = _load_card_font(20, bold=True)
+        tw = dr.textlength(we_p, font=f_evp)
+        dr.text((W - 40 - tw, y + 13), we_p, font=f_evp, fill="#d8b4fe")
+        y += 64
+
+    # Details / Stats summary
+    if note_txt:
+        dr.text((42, y), note_txt[:74], font=f_mid, fill="#e2e8f0")
+        y += 22
+    if sub_txt:
+        dr.text((42, y), sub_txt[:84], font=f_sub, fill="#8b94a8")
+        y += 20
+    if tip_txt:
+        dr.rounded_rectangle((40, y + 2, W - 26, y + 28), radius=7, fill="#1a1f2e", outline="#2c344a", width=1)
+        dr.text((52, y + 7), tip_txt[:76], font=f_lbl, fill="#fbbf24")
+        y += 34
+
+    # Footer
+    today_s = datetime.now().strftime("%Y-%m-%d")
+    dr.line((40, H - 36, W - 26, H - 36), fill="#242938", width=1)
+    dr.text((40, H - 29), f"BSS Value Inspector v{APP_VERSION}  •  Bee Swarm Simulator", font=f_lbl, fill="#64748b")
+    rt = f"Live Est.  {today_s}"
+    rw = dr.textlength(rt, font=f_lbl)
+    dr.text((W - 26 - rw, H - 29), rt, font=f_lbl, fill="#64748b")
+    return img
+
+
+def render_trade_share_card_pil(give_list, get_list, info, lang="en"):
+    """Renders a sleek, crisp dark PNG trade verdict card for instant Ctrl+V sharing."""
+    from PIL import Image, ImageDraw
+    W = 720
+    max_rows = max(len(give_list), len(get_list), 1)
+    shown_rows = min(max_rows, 8)
+    extra_hint = bool(info.get("hint"))
+    extra_bal = bool(info.get("balance_hint"))
+    H = 192 + shown_rows * 24 + (24 if max_rows > 8 else 0) + (24 if extra_hint else 0) + (24 if extra_bal else 0)
+
+    img = Image.new("RGB", (W, H), "#0d0f14")
+    dr = ImageDraw.Draw(img)
+
+    col_hex = {"GOLD": "#f5b83d", "GREEN": "#22c55e", "RED": "#ef4444", "MUTED": "#94a3b8"}.get(info.get("color", "GOLD"), "#f5b83d")
+    dr.rounded_rectangle((10, 10, W - 10, H - 10), radius=16, fill="#151822", outline="#2a2f42", width=2)
+    dr.rounded_rectangle((18, 22, 24, H - 22), radius=3, fill=col_hex)
+
+    f_lbl = _load_card_font(12, bold=True)
+    f_ver = _load_card_font(22, bold=True)
+    f_sum = _load_card_font(16, bold=True)
+    f_row = _load_card_font(13, bold=False)
+    f_rowb = _load_card_font(13, bold=True)
+
+    # Header Verdict
+    dr.text((40, 22), "TRADE CALCULATOR VERDICT", font=f_lbl, fill="#8b94a8")
+    dr.text((40, 39), _clean_card_text(info.get("verdict", ""))[:52], font=f_ver, fill=col_hex)
+
+    # Progress bar
+    bx1, bx2, by1, by2 = 40, W - 26, 74, 84
+    dr.rounded_rectangle((bx1, by1, bx2, by2), radius=5, fill="#2c1d24")
+    fill_w = max(14, int((bx2 - bx1) * float(info.get("prog", 0.5))))
+    dr.rounded_rectangle((bx1, by1, bx1 + fill_w, by2), radius=5, fill=col_hex)
+
+    # Two columns: YOU GIVE vs YOU GET
+    cy = 98
+    col_w = (W - 78) // 2
+    c1x, c2x = 40, 40 + col_w + 12
+    box_h = 44 + shown_rows * 24 + (20 if max_rows > 8 else 0)
+
+    for cx, title, accent, total_s, arr in [
+        (c1x, "YOU GIVE", "#ef4444", fmt_signs(info["g_lo"], info["g_hi"]), give_list),
+        (c2x, "YOU GET", "#22c55e", fmt_signs(info["r_lo"], info["r_hi"]), get_list),
+    ]:
+        dr.rounded_rectangle((cx, cy, cx + col_w, cy + box_h), radius=11, fill="#11141c", outline="#272d3e", width=1)
+        dr.text((cx + 12, cy + 10), title, font=f_lbl, fill=accent)
+        tw = dr.textlength(total_s, font=f_sum)
+        dr.text((cx + col_w - 12 - tw, cy + 8), total_s, font=f_sum, fill="#f3f5f8")
+        dr.line((cx + 12, cy + 32, cx + col_w - 12, cy + 32), fill="#232838", width=1)
+        ry = cy + 38
+        if not arr:
+            dr.text((cx + 12, ry), "— Empty —", font=f_row, fill="#64748b")
+        else:
+            for item_x in arr[:8]:
+                nm = _clean_card_text(item_x.get("name", ""))
+                if len(nm) > 25:
+                    nm = nm[:24] + "…"
+                dp = _clean_card_text(item_x.get("disp", ""))
+                dr.text((cx + 12, ry), nm, font=f_row, fill="#e2e8f0")
+                dw = dr.textlength(dp, font=f_rowb)
+                dr.text((cx + col_w - 12 - dw, ry), dp, font=f_rowb, fill="#cbd5e1")
+                ry += 24
+            if len(arr) > 8:
+                dr.text((cx + 12, ry), f"+ {len(arr) - 8} more item(s)...", font=f_lbl, fill="#8b94a8")
+
+    fy = cy + box_h + 10
+    if extra_hint:
+        dr.text((40, fy), _clean_card_text(info["hint"])[:90], font=f_lbl, fill="#f5b83d")
+        fy += 22
+    if extra_bal:
+        dr.text((40, fy), _clean_card_text(info["balance_hint"])[:90], font=f_lbl, fill="#93c5fd")
+        fy += 22
+
+    today_s = datetime.now().strftime("%Y-%m-%d")
+    dr.line((40, H - 34, W - 26, H - 34), fill="#242938", width=1)
+    dr.text((40, H - 27), f"BSS Value Inspector v{APP_VERSION}  •  Trade Calculator", font=f_lbl, fill="#64748b")
+    rw = dr.textlength(today_s, font=f_lbl)
+    dr.text((W - 26 - rw, H - 27), today_s, font=f_lbl, fill="#64748b")
+    return img
 
 
 # ───────────── Roblox API и лёгкое чтение логов ─────────────
@@ -10748,6 +11502,22 @@ class BSSPhoenixCTkApp:
         self.cand_inner = ctk.CTkFrame(self.cand_bar, fg_color="transparent")
         self.cand_inner.pack(fill="x", padx=8, pady=6)
 
+        # Multi-Scan Batch Card (shown only when 2+ items detected in a trade window or sticker grid)
+        self.multi_items = []
+        self.multi_card = ctk.CTkFrame(body, fg_color="#171b2b", border_width=1, border_color=P["BLURPLE"], corner_radius=12)
+        mh = ctk.CTkFrame(self.multi_card, fg_color="transparent")
+        mh.pack(fill="x", padx=10, pady=(8, 4))
+        self.multi_title_var = tk.StringVar(value="")
+        ctk.CTkLabel(mh, textvariable=self.multi_title_var, text_color="#a5b4fc", font=(FONT, 12, "bold"), anchor="w").pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(mh, text="✕", width=24, height=22, corner_radius=6, fg_color=P["SIDEBAR"], hover_color=P["RED"], text_color=P["MUTED"], font=(FONT, 10, "bold"), command=self._dismiss_multi_scan).pack(side="right")
+        self.multi_list_box = tk.Frame(self.multi_card, bg="#171b2b", bd=0, highlightthickness=0)
+        self.multi_list_box.pack(fill="x", padx=10, pady=(0, 6))
+        m_act = ctk.CTkFrame(self.multi_card, fg_color="transparent")
+        m_act.pack(fill="x", padx=10, pady=(0, 8))
+        ctk.CTkButton(m_act, text="+ All Give" if en else "+ Все в Отдаю", height=26, width=88, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 10, "bold"), command=lambda: self._add_multi_to_trade("give")).pack(side="left", padx=(0, 5))
+        ctk.CTkButton(m_act, text="+ All Get" if en else "+ Все в Получаю", height=26, width=88, corner_radius=7, fg_color=P["GOLD"], hover_color="#fbbf24", text_color="#0e1015", font=(FONT, 10, "bold"), command=lambda: self._add_multi_to_trade("get")).pack(side="left", padx=(0, 5))
+        ctk.CTkButton(m_act, text="★ All Bag" if en else "★ Все в Сумку", height=26, width=88, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], border_width=1, border_color=P["GOLD"], text_color=P["GOLD"], font=(FONT, 10, "bold"), command=self._add_multi_to_bag).pack(side="left")
+
         # Welcome Onboarding Card
         self.welcome_card = ctk.CTkFrame(body, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=14)
         self.welcome_card.pack(fill="x", padx=6, pady=(2, 8))
@@ -10878,7 +11648,13 @@ class BSSPhoenixCTkApp:
             self.btn_save_inv,
             "Save exact item, stars & waxes to My Inventory" if en else "Сохранить предмет (звёзды, воски и статы) в Мой инвентарь",
         )
-        ctk.CTkButton(arow, text=tr("btn_copy"), height=28, width=76, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"), command=self.copy_current_for_discord).pack(side="left")
+        ctk.CTkButton(arow, text=tr("btn_copy"), height=28, width=68, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 11, "bold"), command=self.copy_current_for_discord).pack(side="left", padx=(0, 4))
+        self.btn_share_png = ctk.CTkButton(arow, text="PNG", height=28, width=48, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["BLURPLE"], border_width=1, border_color=P["BORDER"], text_color="#a5b4fc", font=(FONT, 11, "bold"), command=self.share_current_card_png)
+        self.btn_share_png.pack(side="left")
+        self._add_tooltip(
+            self.btn_share_png,
+            "Copy clean PNG value card to clipboard (paste with Ctrl+V)" if en else "Скопировать PNG-карточку оценки в буфер (вставка Ctrl+V)",
+        )
         self.btn_tbl = ctk.CTkButton(arow, text=tr("btn_tbl_show"), height=28, width=82, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 11, "bold"), command=self.toggle_raw_table)
         self.btn_tbl.pack(side="right")
 
@@ -11138,11 +11914,17 @@ class BSSPhoenixCTkApp:
         self.trade_verdict_var = tk.StringVar(value="Add items below to compare trade" if en else "Добавьте предметы ниже для расчёта")
         self.trade_verdict_lbl = ctk.CTkLabel(tr1, textvariable=self.trade_verdict_var, text_color=P["GOLD"], font=(FONT, 14, "bold"), anchor="w")
         self.trade_verdict_lbl.pack(side="left", fill="x", expand=True)
-        ctk.CTkButton(tr1, text="📋 Copy" if en else "📋 Копировать", width=82, height=28, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], font=(FONT, 11, "bold"), command=self.copy_trade_summary).pack(side="right", padx=(5, 0))
+        self.btn_trade_png = ctk.CTkButton(tr1, text="PNG", width=46, height=28, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["BLURPLE"], border_width=1, border_color=P["BORDER"], text_color="#a5b4fc", font=(FONT, 11, "bold"), command=self.share_trade_card_png)
+        self.btn_trade_png.pack(side="right", padx=(5, 0))
+        self._add_tooltip(
+            self.btn_trade_png,
+            "Copy PNG trade verdict card to clipboard (paste with Ctrl+V)" if en else "Скопировать PNG-карточку трейда в буфер (вставка Ctrl+V)",
+        )
+        ctk.CTkButton(tr1, text="📋 Copy" if en else "📋 Копировать", width=76, height=28, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], font=(FONT, 11, "bold"), command=self.copy_trade_summary).pack(side="right", padx=(5, 0))
         btn_sw = ctk.CTkButton(tr1, text="⇄", width=32, height=28, corner_radius=7, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 13, "bold"), command=self.swap_trade_sides)
         btn_sw.pack(side="right", padx=(5, 0))
         self._add_tooltip(btn_sw, "Swap Give & Get sides" if en else "Поменять местами Отдаю и Получаю")
-        ctk.CTkButton(tr1, text=tr("trade_reset"), width=58, height=28, corner_radius=7, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 11, "bold"), command=self.clear_trade).pack(side="right")
+        ctk.CTkButton(tr1, text=tr("trade_reset"), width=56, height=28, corner_radius=7, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 11, "bold"), command=self.clear_trade).pack(side="right")
 
         self.trade_prog = ctk.CTkProgressBar(top, height=9, corner_radius=5, fg_color=P["RED_BG"], progress_color=P["GOLD"])
         self.trade_prog.set(0.5)
@@ -11150,6 +11932,8 @@ class BSSPhoenixCTkApp:
 
         self.trade_hint_var = tk.StringVar(value="")
         self.trade_hint_lbl = ctk.CTkLabel(top, textvariable=self.trade_hint_var, text_color=P["MUTED"], font=(FONT, 10, "bold"), anchor="w", justify="left", wraplength=520)
+        self.trade_bal_var = tk.StringVar(value="")
+        self.trade_bal_lbl = ctk.CTkLabel(top, textvariable=self.trade_bal_var, text_color="#93c5fd", font=(FONT, 10, "bold"), anchor="w", justify="left", wraplength=520)
 
         # Quick-Add Search Bar (debounced, 0 lag!)
         tbar = ctk.CTkFrame(v, fg_color="transparent")
@@ -11787,6 +12571,22 @@ class BSSPhoenixCTkApp:
                     self.bq_pot = bq_info["pot"] if bq_info.get("pot") is not None else 3
                     si, ri, ci = find_best_cell_for_ocr(item, bq_info)
                     self.bq_sub_idx, self.bq_row_idx, self.bq_col_idx = si, ri, ci
+                    # If wax icons were cropped out of the screenshot (no visual wax types detected),
+                    # and OCR saw a "(from Wax)" ability OR default "hard" is impossible while "caustic" makes it valid -> promote slot 0 to caustic!
+                    if (not wtypes) and (w is not None and 1 <= w <= 5) and ("caustic" not in self.bq_wax_slots):
+                        req_ok_tmp = check_required_ability(req_rule[0], bq_info["abilities"]) if req_rule else True
+                        need_caustic = bool(bq_info.get("has_from_wax_ability"))
+                        if not need_caustic:
+                            f_hard = check_wax_stat_feasibility(item, self.bq_wax_slots, si, ri, ci, 0, req_ok_tmp)
+                            if (f_hard or {}).get("level") == "impossible":
+                                test_slots = list(self.bq_wax_slots)
+                                test_slots[0] = "caustic"
+                                f_caust = check_wax_stat_feasibility(item, test_slots, si, ri, ci, 0, req_ok_tmp)
+                                if not f_caust or f_caust.get("level") != "impossible":
+                                    need_caustic = True
+                        if need_caustic:
+                            self.bq_wax_slots[0] = "caustic"
+                            self._sync_wax_mode()
                     self.bq_extra_hb_idx = find_best_extra_hb_for_ocr(item, si, bq_info)
                     self.bq_below_min = check_below_min_tier_for_ocr(item, si, ri, ci, bq_info)
                     self.bq_unw_stat_idx = find_best_unwaxed_stat_for_ocr(item, bq_info)
@@ -12412,6 +13212,182 @@ class BSSPhoenixCTkApp:
         if self._copy_text(line):
             self._set_status(tr("copied"))
 
+
+    def _load_cached_pil_icon(self, item_key):
+        try:
+            from PIL import Image
+            p = os.path.join(ICONS_CACHE_DIR, f"{item_key}.png")
+            if os.path.exists(p):
+                return Image.open(p).convert("RGBA")
+        except Exception:
+            pass
+        return None
+
+    def share_current_card_png(self):
+        if not self.current_item or not self.current_eval:
+            return
+        en = (CURRENT_LANG == "en")
+        ic = self._load_cached_pil_icon(self.current_item["key"])
+        card = render_item_share_card_pil(
+            self.current_item,
+            self.current_eval,
+            wax_slots=list(self.bq_wax_slots),
+            pot=self.bq_pot,
+            wax_odds=self.current_wax_odds,
+            icon_pil=ic,
+            lang=CURRENT_LANG,
+        )
+        if copy_pil_image_to_clipboard(card):
+            self._set_status("PNG card copied — press Ctrl+V to paste!" if en else "PNG-карточка скопирована — вставьте через Ctrl+V!")
+            if hasattr(self, "btn_share_png"):
+                self.btn_share_png.configure(text="✓ PNG", text_color=self.P["GREEN"])
+                self.root.after(1600, lambda: self.btn_share_png.winfo_exists() and self.btn_share_png.configure(text="PNG", text_color="#a5b4fc"))
+        else:
+            self._set_status("Could not copy PNG to clipboard" if en else "Не удалось скопировать PNG в буфер")
+
+    def share_trade_card_png(self):
+        en = (CURRENT_LANG == "en")
+        if not self.trade_give and not self.trade_get:
+            self._set_status("Add items to Trade first" if en else "Сначала добавьте предметы в Трейд")
+            return
+        info = analyze_trade(self.trade_give, self.trade_get, self.db.items, lang=CURRENT_LANG)
+        card = render_trade_share_card_pil(self.trade_give, self.trade_get, info, lang=CURRENT_LANG)
+        if copy_pil_image_to_clipboard(card):
+            self._set_status("Trade PNG copied — press Ctrl+V to paste!" if en else "PNG трейда скопирован — вставьте через Ctrl+V!")
+            if hasattr(self, "btn_trade_png"):
+                self.btn_trade_png.configure(text="✓", text_color=self.P["GREEN"])
+                self.root.after(1600, lambda: self.btn_trade_png.winfo_exists() and self.btn_trade_png.configure(text="PNG", text_color="#a5b4fc"))
+        else:
+            self._set_status("Could not copy PNG to clipboard" if en else "Не удалось скопировать PNG в буфер")
+
+    def _adjust_multi_qty(self, idx, delta):
+        if 0 <= idx < len(self.multi_items):
+            g = self.multi_items[idx]
+            nq = max(0, min(99, int(g["qty"]) + delta))
+            if nq == 0:
+                self.multi_items.pop(idx)
+            else:
+                g["qty"] = nq
+                g["lo"] = g["ulo"] * nq
+                g["hi"] = g["uhi"] * nq
+                g["disp"] = fmt_signs(g["lo"], g["hi"])
+            if len(self.multi_items) < 1:
+                self._dismiss_multi_scan()
+            else:
+                self._show_multi_scan_results(self.multi_items, source="Scan")
+
+    def _dismiss_multi_scan(self):
+        self.multi_items = []
+        if hasattr(self, "multi_card") and self.multi_card.winfo_manager() == "pack":
+            self.multi_card.pack_forget()
+
+    def _show_multi_scan_results(self, hits, source="Scan"):
+        self.multi_items = list(hits or [])
+        if len(self.multi_items) < 1:
+            self._dismiss_multi_scan()
+            return
+        en = (CURRENT_LANG == "en")
+        P = self.P
+        tot_lo = sum(x["lo"] for x in self.multi_items)
+        tot_hi = sum(x["hi"] for x in self.multi_items)
+        tot_cnt = sum(x["qty"] for x in self.multi_items)
+        self.multi_title_var.set(
+            f"Multi-Scan ({source}): {tot_cnt} items  •  Est. {fmt_signs(tot_lo, tot_hi)}"
+            if en else
+            f"Мульти-скан ({source}): {tot_cnt} предм.  •  ≈ {fmt_signs(tot_lo, tot_hi)}"
+        )
+        for w in self.multi_list_box.winfo_children():
+            w.destroy()
+        bg_row = "#1e2336"
+        bg_alt = "#191d2e"
+        for idx, g in enumerate(self.multi_items[:12]):
+            rbg = bg_row if (idx % 2 == 0) else bg_alt
+            row = tk.Frame(self.multi_list_box, bg=rbg, cursor="hand2")
+            row.pack(fill="x", pady=1)
+            it = g["item"]
+            pot_s = f" ({g['pot']}★)" if (it.get("type") == "beequip" and g.get("pot") is not None) else ""
+            lbl_txt = f"  {g['qty']}×  {it['name']}{pot_s}"
+            l1 = tk.Label(row, text=lbl_txt, bg=rbg, fg=P["TEXT"], font=(FONT, 10, "bold"), anchor="w", padx=4, pady=3)
+            l1.pack(side="left", fill="x", expand=True)
+            b_plus = tk.Label(row, text=" + ", bg="#262c42", fg=P["TEXT"], font=(FONT, 9, "bold"), cursor="hand2")
+            b_plus.pack(side="right", padx=(2, 4), pady=2)
+            b_minus = tk.Label(row, text=" − ", bg="#262c42", fg=P["MUTED"], font=(FONT, 9, "bold"), cursor="hand2")
+            b_minus.pack(side="right", padx=(4, 0), pady=2)
+            b_plus.bind("<Button-1>", lambda _e, i=idx: self._adjust_multi_qty(i, +1))
+            b_minus.bind("<Button-1>", lambda _e, i=idx: self._adjust_multi_qty(i, -1))
+            l2 = tk.Label(row, text=g["disp"] + " ", bg=rbg, fg=P["GOLD"], font=(FONT, 10, "bold"), anchor="e", padx=4, pady=3)
+            l2.pack(side="right")
+            cb = lambda _e, item_obj=it: self.show_item(item_obj, source="Multi-Scan")
+            row.bind("<Button-1>", cb)
+            l1.bind("<Button-1>", cb)
+            l2.bind("<Button-1>", cb)
+        if len(self.multi_items) > 12:
+            more_t = f"  +{len(self.multi_items) - 12} more items…" if en else f"  + ещё {len(self.multi_items) - 12} предм.…"
+            tk.Label(self.multi_list_box, text=more_t, bg="#171b2b", fg=P["MUTED"], font=(FONT, 9, "bold"), anchor="w").pack(fill="x", pady=(2, 0))
+
+        # Pack multi_card at top of inspector scroll area
+        self.welcome_card.pack_forget()
+        if self.multi_card.winfo_manager() != "pack":
+            if self.hero_outer.winfo_manager() == "pack":
+                self.multi_card.pack(fill="x", padx=6, pady=(2, 8), before=self.hero_outer)
+            elif self.rec_card.winfo_manager() == "pack":
+                self.multi_card.pack(fill="x", padx=6, pady=(2, 8), before=self.rec_card)
+            else:
+                self.multi_card.pack(fill="x", padx=6, pady=(2, 8))
+        # Also open the top-value item in the inspector below for immediate details
+        top_g = max(self.multi_items, key=lambda x: x["hi"])
+        self.show_item(top_g["item"], source="Multi-Scan")
+
+    def _add_multi_to_trade(self, side):
+        if not self.multi_items:
+            return
+        en = (CURRENT_LANG == "en")
+        added = 0
+        for g in self.multi_items:
+            it = g["item"]
+            qty = int(g["qty"])
+            lo, hi = g["lo"], g["hi"]
+            nm = f"{qty}× {it['name']}" if qty > 1 else it["name"]
+            if it.get("type") == "beequip" and g.get("pot") is not None:
+                nm += f" ({g['pot']}★)"
+            entry = {"key": it["key"], "name": nm, "low": lo, "high": hi, "disp": fmt_signs(lo, hi)}
+            if side == "give":
+                self.trade_give.append(entry)
+            else:
+                self.trade_get.append(entry)
+            added += qty
+        self._render_trade()
+        self.switch_tab("trade")
+        side_s = ("Give" if side == "give" else "Get") if en else ("Отдаю" if side == "give" else "Получаю")
+        self._set_status(f"Added {added} items to {side_s}!" if en else f"Добавлено {added} предм. в «{side_s}»!")
+
+    def _add_multi_to_bag(self):
+        if not self.multi_items:
+            return
+        en = (CURRENT_LANG == "en")
+        added = 0
+        for g in self.multi_items:
+            it = g["item"]
+            qty = int(g["qty"])
+            st = None
+            if it.get("type") == "beequip":
+                p = g["pot"] if (g.get("pot") is not None and 0 <= g["pot"] <= 5) else 4
+                st = {"pot": p, "wax_slots": ["", "", "", "", ""], "sub": 0, "row": 0, "col": 0, "hb2": 0, "unw_stat": 0, "req_ab": True}
+            sig = self._inv_state_sig(it["key"], st)
+            found = next((x for x in self.inventory_list if self._inv_state_sig(x["key"], x.get("state")) == sig), None)
+            if found:
+                found["qty"] = min(999, int(found.get("qty") or 1) + qty)
+            else:
+                self.inventory_list.append({
+                    "id": f"inv_{int(time.time()*1000)}_{len(self.inventory_list)}",
+                    "key": it["key"], "name": it["name"], "type": it.get("type", "item"),
+                    "qty": qty, "state": st,
+                })
+            added += qty
+        save_inventory(self.inventory_list)
+        self._inv_dirty = True
+        self._set_status(f"Saved {added} items to My Bag!" if en else f"Сохранено {added} предм. в Сумку!")
+
     # ───────────── RECENT, TRADE, MARKET WATCH, STICKER LOG ─────────────
     def _push_recent(self, item, price_str, info_str, state=None):
         entry = {"item": item, "price": price_str, "info": info_str, "state": state}
@@ -12992,10 +13968,18 @@ class BSSPhoenixCTkApp:
             self.trade_hint_var.set(info["hint"])
             self.trade_hint_lbl.configure(text_color=col_map.get(info["hint_color"], P["MUTED"]))
             if self.trade_hint_lbl.winfo_manager() != "pack":
-                self.trade_hint_lbl.pack(fill="x", padx=12, pady=(0, 8))
+                self.trade_hint_lbl.pack(fill="x", padx=12, pady=(0, 4 if info.get("balance_hint") else 8))
         else:
             if self.trade_hint_lbl.winfo_manager() == "pack":
                 self.trade_hint_lbl.pack_forget()
+
+        if info.get("balance_hint"):
+            self.trade_bal_var.set(info["balance_hint"])
+            if self.trade_bal_lbl.winfo_manager() != "pack":
+                self.trade_bal_lbl.pack(fill="x", padx=12, pady=(0, 8))
+        else:
+            if self.trade_bal_lbl.winfo_manager() == "pack":
+                self.trade_bal_lbl.pack_forget()
 
         for tree, arr in [(self.give_tree, self.trade_give), (self.get_tree, self.trade_get)]:
             tree.delete(*tree.get_children())
@@ -13743,6 +14727,16 @@ class BSSPhoenixCTkApp:
         def worker():
             try:
                 lines, stars, ic, wv, thumbs = self._ocr_box(x, y, w, h, app_rect=None, pre_img=pre_img)
+                # Multi-Scan check for Trade/Offering windows & Sticker Book grids (skip if single open beequip card)
+                if pre_img is not None and not is_beequip_card_open(lines or []):
+                    self._ensure_icon_matcher_loaded()
+                    m_hits = detect_multi_icons_in_pil(
+                        pre_img, self.icon_matcher, self.db,
+                        qty_badges=(thumbs or {}).get("__qty_badges__"),
+                    )
+                    if len(m_hits) >= 2:
+                        self.ev_queue.put(("multi_match", (m_hits, source)))
+                        return
                 it, bq, co, cands, err = self._resolve_ocr(lines, stars, ic, wv, thumbs, source)
                 if it:
                     self.ev_queue.put(("ocr_match", (it, source, bq, co, cands)))
@@ -13774,7 +14768,24 @@ class BSSPhoenixCTkApp:
 
         def worker():
             try:
+                clip_img = None
+                try:
+                    from PIL import ImageGrab
+                    raw_c = ImageGrab.grabclipboard()
+                    if hasattr(raw_c, "convert"):
+                        clip_img = raw_c.convert("RGB")
+                except Exception:
+                    clip_img = None
                 lines, stars, ic, wv, thumbs = run_windows_ocr_clipboard()
+                if clip_img is not None and not is_beequip_card_open(lines or []):
+                    self._ensure_icon_matcher_loaded()
+                    m_hits = detect_multi_icons_in_pil(
+                        clip_img, self.icon_matcher, self.db,
+                        qty_badges=(thumbs or {}).get("__qty_badges__"),
+                    )
+                    if len(m_hits) >= 2:
+                        self.ev_queue.put(("multi_match", (m_hits, "Clipboard")))
+                        return
                 if lines is None and clip_txt.strip():
                     lines = [ln.strip() for ln in clip_txt.splitlines() if ln.strip()]
                 if not lines:
@@ -14254,8 +15265,14 @@ class BSSPhoenixCTkApp:
                         self._refresh_upd_modal(payload)
                     elif kind == "upd_apply_done":
                         self._on_upd_apply_done(payload)
+                    elif kind == "multi_match":
+                        m_hits, src = payload
+                        self.switch_tab("inspector")
+                        self._show_multi_scan_results(m_hits, source=src)
+                        self._set_status(f"Multi-Scan ({src}): {sum(x['qty'] for x in m_hits)} items")
                     elif kind == "ocr_match":
                         it, src, bq, co, cands = payload
+                        self._dismiss_multi_scan()
                         self.switch_tab("inspector")
                         self.show_item(it, source=src, bq_info=bq, card_open=co, candidates=cands)
                         self._set_status(f"{src}: {it['name']}")
