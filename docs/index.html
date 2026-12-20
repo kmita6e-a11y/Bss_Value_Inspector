@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BSS Value Inspector — Bee Swarm Simulator Value Checker</title>
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/kmita6e-a11y/Bss_Value_Inspector/main/assets/app_icon.png" />
-  <meta name="description" content="Lightweight Windows desktop app for checking Bee Swarm Simulator beequip, sticker, cub, and voucher values with screen scan, exact wax physics, Wax Odds, personal inventory tracker, and trade calculator." />
+  <meta name="description" content="Lightweight Windows desktop app for checking Bee Swarm Simulator beequip, sticker, cub, and voucher values with screen & multi-icon scan, exact wax physics, Share PNG cards, personal bag tracker, and smart trade calculator." />
   <style>
     :root {
       --bg: #0b0e14;
@@ -32,7 +32,7 @@
       min-height: 100vh;
     }
     .wrap {
-      max-width: 1000px;
+      max-width: 1040px;
       margin: 0 auto;
       padding: 36px 20px 64px;
     }
@@ -97,7 +97,7 @@
       -webkit-text-fill-color: transparent;
     }
     .subtitle {
-      max-width: 660px;
+      max-width: 680px;
       margin: 0 auto 28px;
       color: var(--muted);
       font-size: 1.07rem;
@@ -152,7 +152,7 @@
 
     .stats-strip {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
       gap: 12px;
       margin: 28px 0 12px;
     }
@@ -176,7 +176,7 @@
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
       gap: 16px;
       margin: 30px 0 36px;
     }
@@ -297,11 +297,11 @@
     .showcase {
       margin: 34px 0 38px;
       display: grid;
-      grid-template-columns: 1.25fr 1fr;
+      grid-template-columns: 1.15fr 1fr;
       gap: 18px;
       align-items: stretch;
     }
-    @media (max-width: 820px) {
+    @media (max-width: 840px) {
       .showcase { grid-template-columns: 1fr; }
     }
     .video-panel, .shot-panel {
@@ -352,8 +352,8 @@
       color: var(--muted);
       border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 5px 12px;
-      font-size: 0.80rem;
+      padding: 5px 11px;
+      font-size: 0.78rem;
       font-weight: 700;
       cursor: pointer;
       transition: background 0.15s, color 0.15s, border-color 0.15s;
@@ -377,9 +377,15 @@
     }
     .shot-frame img {
       max-width: 100%;
-      max-height: 360px;
+      max-height: 410px;
       border-radius: 8px;
       display: block;
+    }
+    .shot-caption {
+      margin-top: 9px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-align: center;
     }
     footer {
       text-align: center;
@@ -409,12 +415,12 @@
     <section class="hero">
       <div class="pill">
         <span class="dot"></span>
-        <span id="ver-pill">Latest v1.31 • Windows 10 / 11</span>
+        <span id="ver-pill">Latest v1.33 • Windows 10 / 11</span>
       </div>
       <h1><span>Bee Swarm Simulator</span><br />Value Inspector</h1>
       <p class="subtitle">
-        Check beequip, sticker, cub, hive skin, and voucher prices in seconds.
-        Drag over any card on your screen, paste a screenshot, track your own bag's net worth, and calculate fair trades.
+        Check beequip, sticker, cub, hive skin, and voucher values in seconds.
+        Scan single cards, stretched collages, or full trade grids — share crisp PNG cards, track your bag's net worth, and balance trades automatically.
       </p>
       <div class="cta-row">
         <a class="btn-primary" href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases/latest/download/BSS_Value_Inspector.exe">
@@ -424,7 +430,7 @@
           Release Notes
         </a>
       </div>
-      <div class="meta-note" id="meta-note">One .exe file • ~44 MB RAM • ~0% idle CPU • 1-click uninstall</div>
+      <div class="meta-note" id="meta-note">One .exe file (20.8 MB) • ~45 MB RAM • ~0% idle CPU • 1-click uninstall</div>
 
       <div class="stats-strip">
         <div class="stat-box">
@@ -432,16 +438,16 @@
           <div class="stat-lbl">Beequips, Stickers, Cubs &amp; Vouchers</div>
         </div>
         <div class="stat-box">
+          <div class="stat-num">190+ Live</div>
+          <div class="stat-lbl">Active Market Trends &amp; Turp Checks</div>
+        </div>
+        <div class="stat-box">
           <div class="stat-num">41 Beequips</div>
-          <div class="stat-lbl">Exact Wax Physics &amp; Dual Hive Bonuses</div>
+          <div class="stat-lbl">Exact Wax Physics &amp; Expanded Tiers</div>
         </div>
         <div class="stat-box">
-          <div class="stat-num">~44 MB RAM</div>
-          <div class="stat-lbl">Zero WebView bloat, 0% idle CPU</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-num">EN / RU</div>
-          <div class="stat-lbl">Mini Overlay, Dark Themes &amp; Hotkeys</div>
+          <div class="stat-num">~45 MB RAM</div>
+          <div class="stat-lbl">Zero WebView Bloat • EN / RU • Hotkeys</div>
         </div>
       </div>
     </section>
@@ -459,50 +465,53 @@
       <div class="shot-panel">
         <div class="panel-kicker">
           <h2>App Screenshots</h2>
-          <span style="color:var(--muted);font-size:0.82rem;">Real Windows UI</span>
+          <span style="color:var(--muted);font-size:0.82rem;">Real Windows UI (v1.33)</span>
         </div>
         <div class="shot-tabs" id="shot-tabs">
-          <button class="shot-tab active" data-src="assets/screen_check.png">Check &amp; Wax</button>
-          <button class="shot-tab" data-src="assets/screen_bag.png">My Bag</button>
-          <button class="shot-tab" data-src="assets/screen_trade.png">Trade Calc</button>
-          <button class="shot-tab" data-src="assets/screen_market.png">Market</button>
+          <button class="shot-tab active" data-src="assets/screen_check.png" data-cap="Exact 0–5★ &amp; 4-wax detection, open-slot upside, Wax Odds verdicts, and 1-click PNG cards.">Check &amp; Wax</button>
+          <button class="shot-tab" data-src="assets/screen_multiscan.png" data-cap="Scan trade offering windows or sticker grids to detect multiple icons at once with qty steppers.">Multi-Scan</button>
+          <button class="shot-tab" data-src="assets/screen_trade.png" data-cap="Instant WIN / FAIR / LOSE verdicts with automatic Balance Add suggestions and 1-click Swap.">Trade &amp; Balance</button>
+          <button class="shot-tab" data-src="assets/screen_share_png.png" data-cap="Click PNG on Check or Trade to copy crisp dark value &amp; trade cards straight to your clipboard.">Share PNG</button>
+          <button class="shot-tab" data-src="assets/screen_bag.png" data-cap="Save your exact beequip rolls, cubs, and vouchers to track total net worth in signs live.">My Bag</button>
+          <button class="shot-tab" data-src="assets/screen_market.png" data-cap="190+ live market prices with Up/Down &amp; category filters, Turp cost, and instant search.">Market</button>
         </div>
         <div class="shot-frame">
           <img id="shot-img" src="assets/screen_check.png" alt="BSS Value Inspector screenshot" loading="lazy" />
         </div>
+        <div class="shot-caption" id="shot-cap">Exact 0–5★ &amp; 4-wax detection, open-slot upside, Wax Odds verdicts, and 1-click PNG cards.</div>
       </div>
     </section>
 
     <section id="features" class="grid">
       <div class="card">
         <div class="card-icon">🔍</div>
-        <h3>Screen &amp; Screenshot Scan</h3>
-        <p>Press <strong>Alt+Q</strong> to drag around any item card on your screen, or paste a screenshot with <strong>Ctrl+V</strong>. Built-in 346-item icon recognition matches items even when names are cropped out.</p>
+        <h3>Screen, Collage &amp; Multi-Icon Scan</h3>
+        <p>Press <strong>Alt+Q</strong> to drag around any card, trade offering window, or sticker grid — or paste with <strong>Ctrl+V</strong>. Built-in <strong>Auto Un-Squash</strong> fixes stretched collages, 346-item icon matching works without titles, and Multi-Scan sends batches straight to Trade or Bag.</p>
       </div>
       <div class="card">
         <div class="card-icon">🟣</div>
-        <h3>Exact Wax Physics &amp; Wax Odds</h3>
-        <p>Detects 0–5★ potential, 4 wax types (Caustic / Hard / Soft / Swirled), and secondary Hive Bonuses. Shows open-slot value estimates plus a built-in <strong>Wax Odds &amp; Verdict</strong> advisor (Sell, Turp, or Keep Waxing).</p>
+        <h3>Exact Wax Physics &amp; Expanded Tiers</h3>
+        <p>Detects 0–5★ potential, 4 wax types (Caustic / Hard / Soft / Swirled), and dual Hive Bonuses across all 41 beequips with expanded waxable tiers. Shows open-slot upside plus a <strong>Wax Odds &amp; Verdict</strong> advisor (Sell, Turp, or Keep Waxing).</p>
       </div>
       <div class="card">
-        <div class="card-icon">🎒</div>
-        <h3>My Inventory (Bag)</h3>
-        <p>Click <strong>★ Save</strong> on any item to store your exact beequips (stars, wax slots, and rolled stats), cubs, or stickers. Tracks your total net worth in signs live and adds items to Trade in one click.</p>
+        <div class="card-icon">🖼</div>
+        <h3>1-Click Share PNG Cards</h3>
+        <p>Hit <strong>PNG</strong> on any inspected item or trade calculation to generate a crisp dark summary card and copy it straight to your Windows clipboard — ready to paste anywhere with <strong>Ctrl+V</strong>.</p>
       </div>
       <div class="card">
         <div class="card-icon">🤝</div>
-        <h3>Smart Trade Calculator</h3>
-        <p>Compare Give vs. Get with clear <strong>BIG WIN / FAIR / LOSE</strong> percentage verdicts, liquidity warnings, automatic <strong>Balance Add</strong> suggestions, 1-click <strong>⇄ Swap</strong>, and instant <strong>PNG</strong> card sharing.</p>
+        <h3>Smart Trade &amp; Balance Helper</h3>
+        <p>Compare Give vs. Get with clear <strong>BIG WIN / FAIR / LOSE</strong> percentage verdicts, liquidity warnings, automatic <strong>Balance Add</strong> suggestions (vouchers, cubs, signs), 1-click <strong>⇄ Swap</strong>, and formatted text or PNG sharing.</p>
       </div>
       <div class="card">
-        <div class="card-icon">📈</div>
-        <h3>Live Market Watch</h3>
-        <p>Follow active market shifts with <strong>▲ Up / ▼ Down</strong> and category filters (Beequips, Cubs, Vouchers, Stickers), instant search, automatic Turpentine profit checks, and quick +Give / +Get buttons.</p>
+        <div class="card-icon">🎒</div>
+        <h3>My Bag &amp; Live Market Watch</h3>
+        <p>Click <strong>★ Save</strong> to store exact beequip rolls, cubs, and stickers with live net worth tracking. Browse 190+ live market prices with <strong>▲ Up / ▼ Down</strong> and category filters plus automatic Turpentine profit checks.</p>
       </div>
       <div class="card">
         <div class="card-icon">📜</div>
         <h3>Sticker Log &amp; Zero-Lag Design</h3>
-        <p>Reads local Roblox logs when you click a sticker in-game to display Creator, Trade Count, and Duped/Locked flags (with CSV export). Smooth 144Hz-safe overlay with zero background lag.</p>
+        <p>Reads local Roblox logs when you click a sticker in-game to display Creator, Trade Count, and Duped/Locked flags (with CSV export). Native UI uses ~45 MB RAM, ~0% idle CPU, and stays 144Hz-safe.</p>
       </div>
     </section>
 
@@ -512,7 +521,7 @@
         <ol class="steps">
           <li><div>Click <strong>Download for Windows (.exe)</strong> above to grab <code>BSS_Value_Inspector.exe</code>.</div></li>
           <li><div>Open it and hit <strong>Install &amp; Pin</strong> at the top to place it neatly in <code>C:\Users\&lt;Name&gt;\BSS Value Inspector</code> with a Desktop shortcut.</div></li>
-          <li><div>Press <strong>Alt+Q</strong> to scan an item, <strong>Ctrl+V</strong> to paste a screenshot, or search by name. Updates are strictly manual — a banner appears only when a new version is ready.</div></li>
+          <li><div>Press <strong>Alt+Q</strong> to scan an item or grid, <strong>Ctrl+V</strong> to paste a screenshot, or search by name. Updates are strictly manual — a banner appears only when a new version is ready.</div></li>
         </ol>
         <div class="callout">
           <strong>Clean Uninstall:</strong> Remove everything anytime from <strong>⚙ Settings → Uninstall App</strong>, the folder's <em>Uninstall</em> shortcut, or Windows Apps &amp; Features.
@@ -520,12 +529,12 @@
       </div>
 
       <div class="panel">
-        <h2>What's New <span id="cl-ver" style="color:var(--gold); font-size:0.95rem;">v1.31</span></h2>
+        <h2>What's New <span id="cl-ver" style="color:var(--gold); font-size:0.95rem;">v1.33</span></h2>
         <ul class="changelog-list" id="changelog">
-          <li>Share PNG Cards: 1-click dark PNG value &amp; trade verdict cards copied straight to your clipboard for instant Ctrl+V pasting</li>
-          <li>Multi-Icon Scanner: scan trade offering windows and sticker grids to detect multiple items at once and add them straight to Trade or Bag</li>
-          <li>Smart Trade Balance Helper: automatic liquid add suggestions (vouchers, cubs, star signs) to make uneven trades fair</li>
-          <li>Improved OCR &amp; star detection on dark-mode cards, cropped beequips, and updated live market pricing</li>
+          <li>Auto Un-Squash OCR &amp; star detection for horizontally stretched collage cards and improved percent / flat-capacity parsing</li>
+          <li>Expanded waxable stat &amp; condition tier coverage across 21 beequips with smooth above-max estimation and clear variant labels</li>
+          <li>190+ live market price updates across popular cubs, vouchers, high-tier stickers, and waxed/unwaxed beequips</li>
+          <li>Share PNG Cards (1-click item &amp; trade cards to clipboard), Multi-Icon Scanner for trade grids, and Smart Trade Balance Helper</li>
           <li>Ultra-fast native tables (~6 ms filtering), ~45 MB RAM footprint, and ~0% idle CPU</li>
         </ul>
       </div>
@@ -566,9 +575,9 @@
         }
         if (m.exe && m.exe.size) {
           const mb = (m.exe.size / (1024 * 1024)).toFixed(1);
-          document.getElementById("meta-note").textContent = `One .exe file (${mb} MB) • ~44 MB RAM • ~0% idle CPU • 1-click uninstall`;
+          document.getElementById("meta-note").textContent = `One .exe file (${mb} MB) • ~45 MB RAM • ~0% idle CPU • 1-click uninstall`;
         }
-        if (Array.isArray(m.changelog) && m.changelog.length) {
+        if (Array.isArray(m.changelog) && m.changelog.length >= 2) {
           const ul = document.getElementById("changelog");
           ul.innerHTML = "";
           for (const item of m.changelog) {
@@ -584,7 +593,9 @@
         document.querySelectorAll("#shot-tabs .shot-tab").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         const img = document.getElementById("shot-img");
+        const cap = document.getElementById("shot-cap");
         if (img) img.src = btn.dataset.src;
+        if (cap && btn.dataset.cap) cap.textContent = btn.dataset.cap;
       });
     });
   </script>
