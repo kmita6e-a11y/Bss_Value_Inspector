@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.32"
+APP_VERSION = "1.33"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -905,8 +905,8 @@ STAT_PATTERNS = [
     (r"ticket\s*chance", "tc"),
     (r"loot\s*luck", "ll"),
     (r"max\s*bee\s*energy", "mbe"),
-    (r"pine\s*tree\s*forest\s*capacity", "cap"),
-    (r"pine\s*tree\s*forest\s*pollen", "pol"),
+    (r"pine\s*tre[eo0]\s*forest\s*capacity", "cap"),
+    (r"pine\s*tre[eo0]\s*forest\s*pollen", "pol"),
     (r"rose\s*field\s*capacity", "rfc"),
     (r"\bcapacity\b", "cap"),
     (r"\bpollen\b", "pol"),
@@ -5307,6 +5307,8 @@ def analyze_beequip_ocr(ocr_lines, detected_stars=None, detected_waxes=None):
                         tags.append(lbl)
 
         # Полные названия статов (как в Roblox и на карточках BSSTRADES, включая +14,000 Capacity, 6+%, 4,9%, x1.01)
+        ll = re.sub(r"(\d+(?:\.\d+)?)\s*(?:0/0|0/6|0/o|0/ö|o/o|9/0|0<0|0/0\b)", r"\1%", ll)
+        ll = re.sub(r"(\d{1,3})\.(\d{3})(?=\s*(?:capacity|cap\b))", r"\1,\2", ll)
         no_p = re.sub(r"[\(\{\[]\s*\d+(?:\.\d+)?\s*[+•.\-]\s*\d+(?:\.\d+)?\s*[\)\}\]]", "", ll)
         no_p = re.sub(r"\([^)]*\)", "", no_p)
         # Типичные OCR-замены цифр в начале чисел: "IO" -> "10", "i6%" -> "16%", "l5%" -> "15%"
@@ -6342,7 +6344,11 @@ def _summarize_top_wax_rolls(item, max_items=3):
     for si, sub in enumerate(subs):
         stitle = sub.get("title", "")
         cols = sub.get("cols", [])
-        top_c = None
+        top_listed = None
+        top_est = None
+        short_st = ""
+        if len(subs) > 1 and stitle and stitle not in ("Main", "Основная", "Capacity", "CRAH"):
+            short_st = re.sub(r"\s*\([^)]*\)", "", stitle).strip()
         for ri, (r_lbl, vals) in enumerate(sub.get("rows", [])):
             for ci, cell in enumerate(vals):
                 _, lo, hi, _, is_ps = parse_price_info(cell)
@@ -6363,17 +6369,24 @@ def _summarize_top_wax_rolls(item, max_items=3):
                 mid = (lo + hi) / 2.0
                 if mid <= 0.01:
                     continue
-                if top_c is None or mid > top_c[0]:
-                    parts = []
-                    for raw_p in (c_lbl, r_lbl):
-                        ex = expand_stat_readable(raw_p, item_key=ik)
-                        if ex and ex not in ("Base value", "Базовая цена", "Value", "Цена", "Any stats", "Любые статы", "Base", "Базовый", "Rose Headband"):
-                            parts.append(ex)
-                    desc = " + ".join(dict.fromkeys(parts)) or stitle or "Top roll"
-                    rng_txt = ("~" if is_est_cell else "") + _short_range(lo, hi)
-                    top_c = (mid, desc, rng_txt)
-        if top_c:
-            best_per_sub.append(top_c)
+                parts = []
+                for raw_p in (c_lbl, r_lbl):
+                    ex = expand_stat_readable(raw_p, item_key=ik)
+                    if ex and ex not in ("Base value", "Базовая цена", "Value", "Цена", "Any stats", "Любые статы", "Base", "Базовый", "Rose Headband"):
+                        parts.append(ex)
+                desc = " + ".join(dict.fromkeys(parts)) or stitle or "Top roll"
+                if short_st and short_st.lower() not in desc.lower() and not any(w in short_st.lower() for w in ("values", "gather", "pollen", "capacity")):
+                    desc = f"{short_st}: {desc}"
+                rng_txt = ("~" if is_est_cell else "") + _short_range(lo, hi)
+                cand = (mid, desc, rng_txt)
+                if is_est_cell:
+                    if top_est is None or mid > top_est[0]:
+                        top_est = cand
+                else:
+                    if top_listed is None or mid > top_listed[0]:
+                        top_listed = cand
+        if top_listed or top_est:
+            best_per_sub.append(top_listed or top_est)
     if not best_per_sub:
         return ""
     best_per_sub.sort(key=lambda x: -x[0])
@@ -9349,6 +9362,36 @@ Function EmitThumb($bmp, $tag, $x1, $y1, $x2, $y2) {
 """
 
 PS_OCR_RECOGNIZE = r"""
+if ($bmp.Width -ge 180 -and $bmp.Height -ge 180 -and $bmp.Width -le 680 -and $bmp.Height -le 560) {
+    $asp = $bmp.Width / [double]$bmp.Height
+    if ($asp -ge 0.82 -and $asp -le 1.45) {
+        $slateHits = 0; $sampTot = 0
+        for ($sy = 1; $sy -le 15; $sy++) {
+            $py = [int]($bmp.Height * $sy / 16.0)
+            for ($sx = 1; $sx -le 15; $sx++) {
+                $px = [int]($bmp.Width * $sx / 16.0)
+                $c = $bmp.GetPixel($px, $py)
+                $sampTot++
+                if ($c.R -ge 165 -and $c.G -ge 175 -and $c.B -ge 185 -and $c.B -ge ($c.R - 6) -and ($c.B - $c.R) -le 36) {
+                    $slateHits++
+                }
+            }
+        }
+        if ($sampTot -gt 0 -and ($slateHits / [double]$sampTot) -ge 0.18) {
+            $unw = $bmp.Width
+            $unh = [int][Math]::Round($bmp.Width / 0.56)
+            if ($unh -gt $bmp.Height + 40 -and $unh -le 1400) {
+                $unBmp = New-Object System.Drawing.Bitmap($unw, $unh, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+                $ug = [System.Drawing.Graphics]::FromImage($unBmp)
+                $ug.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $ug.DrawImage($bmp, 0, 0, $unw, $unh)
+                $ug.Dispose()
+                $bmp.Dispose()
+                $bmp = $unBmp
+            }
+        }
+    }
+}
 $pair = MakeOcrBitmap $bmp
 $ocrBmp = $pair[0]; $sc = [double]$pair[1]
 $ocrBmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)

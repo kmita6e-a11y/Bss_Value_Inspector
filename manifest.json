@@ -1,22 +1,22 @@
 {
   "schema_version": 2,
-  "app_version": "1.32",
+  "app_version": "1.33",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-20T20:16:14Z",
+  "released_at": "2026-12-20T20:28:01Z",
   "changelog": [
-    "v1.32: Expanded missing high & intermediate stat tiers across 21 beequips (including Sweatband 2-3% Red/White/Blue Pollen HB, Thimble 3% CR & 1.02-1.03x CRAH, Rose Headband 1% BA/IRC, Pink Shades 1% SCP, Camphor Lipbalm 1% GBP, Smiley Sticker 2% MD HB With HM, sorted Beesmas Tree Hat, Snow Tiara, Thumbtack, Electric Candle, Bandage, Beret, Bubble Light, Paperclip, Kazoo, Candy Ring, Whistle, Pinecone, Elf Cap, Bead Lizard). Fixed 2-decimal multiplier OCR matching, nearest-boundary fallback for above-max rolls, and 2D estimate monotonicity."
+    "v1.33: Auto un-squash OCR & star detection for horizontally stretched collage cards, improved OCR percent and flat-capacity parsing, cleaner Top Wax Rolls hints with branch labels, and updated live unwaxed prices (Candy Ring, Pinecone, Snow Tiara, Kazoo)."
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "23e2d11b21547b7e4d40720ab00b628e86532fc79d5717045a346443a31ea0a6",
-    "size": 759170,
+    "sha256": "9af28dc525b3a407d3e05fe77920823adfcf6828c3595de54495e177d013ae0e",
+    "size": 761377,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "035de58ea4d7db74a9af8a3ea3e37daa566728fcd0fa9a6d35eb7212744424d1",
-    "size": 21827520,
+    "sha256": "4b0b94f86769c096958bbd79e6d2beeeb15f98663f083d1d78e8b627e925de28",
+    "size": 21828329,
     "url": ""
   }
 }

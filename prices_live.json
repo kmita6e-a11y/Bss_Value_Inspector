@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "updated_at": "2026-12-20T20:45:00Z",
+  "updated_at": "2026-12-20T20:28:00Z",
   "turp_cost": 1.5,
   "wax_ev_config": {
     "caustic_survive_chance": 0.25,
@@ -434,26 +434,26 @@
       "note": "Market update"
     },
     "pinecone:5:15cap10polar": {
-      "low": 65,
-      "high": 75,
-      "trend": "down",
-      "note": "Market drop"
-    },
-    "pinecone:5:15cap10polnoar": {
       "low": 55,
       "high": 65,
       "trend": "down",
       "note": "Market drop"
     },
+    "pinecone:5:15cap10polnoar": {
+      "low": 44,
+      "high": 52,
+      "trend": "down",
+      "note": "Market drop"
+    },
     "pinecone:5:15cap9polar": {
-      "low": 48,
-      "high": 55,
+      "low": 38,
+      "high": 46,
       "trend": "down",
       "note": "Market drop"
     },
     "pinecone:5:15cap8polar": {
-      "low": 30,
-      "high": 36,
+      "low": 26,
+      "high": 32,
       "trend": "down",
       "note": "Market drop"
     },
@@ -510,6 +510,66 @@
       "high": 2.5,
       "trend": "stable",
       "note": "Active trade range"
+    },
+    "candyring:5:5hah": {
+      "low": 16,
+      "high": 19,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "candyring:4:5hah": {
+      "low": 7,
+      "high": 9,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "candyring:3:5hah": {
+      "low": 1,
+      "high": 1.5,
+      "trend": "stable",
+      "note": "Active trade range"
+    },
+    "candyring:5:24hah": {
+      "low": 2,
+      "high": 3,
+      "trend": "down",
+      "note": "Market update"
+    },
+    "candyring:4:24hah": {
+      "low": 0.75,
+      "high": 1,
+      "trend": "down",
+      "note": "Market update"
+    },
+    "pinecone:5:15cap8polnoar": {
+      "low": 20,
+      "high": 24,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "snowtiara:4:5bfc": {
+      "low": 24,
+      "high": 28,
+      "trend": "up",
+      "note": "5% BFC base"
+    },
+    "kazoo:5:5crp": {
+      "low": 28,
+      "high": 34,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "kazoo:4:5crp": {
+      "low": 14,
+      "high": 18,
+      "trend": "down",
+      "note": "Market drop"
+    },
+    "kazoo:5:4crp": {
+      "low": 12,
+      "high": 15,
+      "trend": "down",
+      "note": "Market drop"
     }
   },
   "waxed_overrides": {
