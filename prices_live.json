@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "updated_at": "2026-12-20T21:45:00Z",
+  "updated_at": "2026-12-26T19:50:00Z",
   "turp_cost": 2.0,
   "wax_ev_config": {
     "caustic_survive_chance": 0.25,
@@ -10,35 +10,39 @@
   },
   "overrides": {
     "offlinevoucher": {
-      "low": 24,
-      "high": 27,
+      "low": 11,
+      "high": 13,
       "trend": "down",
-      "note": "Market update"
+      "note": "Sharp Beesmas drop",
+      "demand": "8/10"
     },
     "bearbeevoucher": {
-      "low": 8,
-      "high": 9,
+      "low": 7.5,
+      "high": 8,
       "trend": "down",
-      "note": "Market update"
+      "note": "Market update",
+      "demand": "9/10"
     },
     "cubbuddyvoucher": {
-      "low": 6,
-      "high": 7,
-      "trend": "stable",
-      "note": "Active trade range",
+      "low": 5.5,
+      "high": 6,
+      "trend": "down",
+      "note": "Market update",
       "demand": "7/10"
     },
     "beegathervoucher": {
-      "low": 5,
-      "high": 5.5,
-      "trend": "stable",
-      "note": "Active trade range"
+      "low": 4.75,
+      "high": 5,
+      "trend": "down",
+      "note": "Market update",
+      "demand": "8/10"
     },
     "2xconvertspeedvoucher": {
-      "low": 3.25,
-      "high": 3.5,
-      "trend": "stable",
-      "note": "Active trade range"
+      "low": 3,
+      "high": 3.25,
+      "trend": "down",
+      "note": "Market update",
+      "demand": "8/10"
     },
     "beecub": {
       "low": 190,
@@ -149,8 +153,8 @@
       "demand": "7/10"
     },
     "wavydoodlehiveskin": {
-      "low": 8,
-      "high": 9,
+      "low": 7,
+      "high": 8.5,
       "trend": "down",
       "note": "Market drop",
       "demand": "7/10"
@@ -184,18 +188,18 @@
       "demand": "6/10"
     },
     "gloweringgummybear": {
-      "low": 11,
-      "high": 12,
+      "low": 9,
+      "high": 11,
       "trend": "down",
       "note": "Market drop",
       "demand": "7/10"
     },
     "roundbasicbee": {
-      "low": 5,
-      "high": 6,
+      "low": 4,
+      "high": 5.5,
       "trend": "down",
       "note": "Market drop",
-      "demand": "7/10"
+      "demand": "6/10"
     },
     "cyanhiltedsword": {
       "low": 4,
@@ -205,11 +209,11 @@
       "demand": "6/10"
     },
     "pinetreeforeststamp": {
-      "low": 2,
-      "high": 3,
-      "trend": "down",
-      "note": "Market drop",
-      "demand": "7/10"
+      "low": 3,
+      "high": 4,
+      "trend": "up",
+      "note": "Beesmas quest demand",
+      "demand": "8/10"
     },
     "leftmythicgemfleuron": {
       "low": 1.5,
@@ -244,11 +248,11 @@
       "demand": "6/10"
     },
     "pepperpatchstamp": {
-      "low": 2,
-      "high": 3,
-      "trend": "down",
-      "note": "Market drop",
-      "demand": "7/10"
+      "low": 3,
+      "high": 4,
+      "trend": "up",
+      "note": "Beesmas quest demand",
+      "demand": "8/10"
     },
     "eviction": {
       "low": 2,
@@ -272,11 +276,11 @@
       "demand": "6/10"
     },
     "ticketvoucher": {
-      "low": 0.9,
-      "high": 1,
-      "trend": "up",
-      "note": "High demand",
-      "demand": "10/10"
+      "low": 0.75,
+      "high": 0.85,
+      "trend": "down",
+      "note": "Beesmas supply drop",
+      "demand": "9/10"
     },
     "rightmythicgemfleuron": {
       "low": 1.5,
@@ -286,25 +290,25 @@
       "demand": "5/10"
     },
     "leftshiningdiamondfleuron": {
-      "low": 1.5,
-      "high": 2,
+      "low": 1,
+      "high": 1.5,
       "trend": "down",
-      "note": "Market update",
+      "note": "Market drop",
       "demand": "5/10"
     },
     "rightshiningdiamondfleuron": {
-      "low": 1.5,
-      "high": 2,
+      "low": 1,
+      "high": 1.5,
       "trend": "down",
-      "note": "Market update",
+      "note": "Market drop",
       "demand": "5/10"
     },
     "royalsymbol": {
-      "low": 9,
-      "high": 10,
+      "low": 7,
+      "high": 9,
       "trend": "down",
       "note": "Market drop",
-      "demand": "6/10"
+      "demand": "5/10"
     },
     "abstractpainting": {
       "low": 3,
@@ -354,6 +358,125 @@
       "trend": "down",
       "note": "Market drop",
       "demand": "5/10"
+    },
+    "walkingsticknymph": {
+      "low": 2.5,
+      "high": 3,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "9/10"
+    },
+    "wobblylookerbee": {
+      "low": 1,
+      "high": 2,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "8/10"
+    },
+    "lightning": {
+      "low": 1,
+      "high": 1.5,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "8/10"
+    },
+    "honeybeebear": {
+      "low": 1,
+      "high": 1.5,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "8/10"
+    },
+    "shiningstar": {
+      "low": 1,
+      "high": 1.5,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "8/10"
+    },
+    "cyanstar": {
+      "low": 1,
+      "high": 1.5,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "8/10"
+    },
+    "blackstar": {
+      "low": 1,
+      "high": 1.5,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "8/10"
+    },
+    "window": {
+      "low": 0.5,
+      "high": 1,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "7/10"
+    },
+    "trafficlight": {
+      "low": 0.5,
+      "high": 1,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "7/10"
+    },
+    "paleheart": {
+      "low": 0.5,
+      "high": 1,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "7/10"
+    },
+    "pinkchair": {
+      "low": 0.5,
+      "high": 1,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "7/10"
+    },
+    "shruggingheart": {
+      "low": 0.5,
+      "high": 1,
+      "trend": "up",
+      "note": "Beesmas quest spike",
+      "demand": "7/10"
+    },
+    "blackdiamond": {
+      "low": 0.33,
+      "high": 0.5,
+      "trend": "down",
+      "note": "Market drop",
+      "demand": "5/10"
+    },
+    "strawberryfieldstamp": {
+      "low": 0.5,
+      "high": 0.65,
+      "trend": "down",
+      "note": "Market drop",
+      "demand": "5/10"
+    },
+    "sunflowerfieldstamp": {
+      "low": 0.5,
+      "high": 0.65,
+      "trend": "down",
+      "note": "Market drop",
+      "demand": "5/10"
+    },
+    "bamboofieldstamp": {
+      "low": 0.5,
+      "high": 0.65,
+      "trend": "down",
+      "note": "Market drop",
+      "demand": "5/10"
+    },
+    "cactusfieldstamp": {
+      "low": 0.5,
+      "high": 0.65,
+      "trend": "down",
+      "note": "Market drop",
+      "demand": "5/10"
     }
   },
   "unwaxed_overrides": {
@@ -364,20 +487,20 @@
       "note": "Market drop"
     },
     "toydrum:4": {
-      "low": 8,
-      "high": 9,
+      "low": 6,
+      "high": 7,
       "trend": "down",
-      "note": "Market drop"
+      "note": "Beesmas supply drop"
     },
     "pinkshades:5": {
-      "low": 24,
-      "high": 27,
+      "low": 19,
+      "high": 22,
       "trend": "down",
       "note": "Market drop"
     },
     "pinkshades:4": {
-      "low": 11,
-      "high": 13,
+      "low": 8,
+      "high": 9,
       "trend": "down",
       "note": "Market drop"
     },
@@ -412,40 +535,40 @@
       "note": "Market update"
     },
     "smileysticker:4": {
-      "low": 0.75,
+      "low": 1,
       "high": 1,
-      "trend": "stable",
-      "note": "Market update"
+      "trend": "up",
+      "note": "Active trade range"
     },
     "smileysticker:3": {
-      "low": 0.4,
-      "high": 0.5,
+      "low": 0.5,
+      "high": 0.75,
       "trend": "up",
       "note": "Market update"
     },
     "snowtiara:5:49bfc": {
-      "low": 26,
-      "high": 27,
-      "trend": "up",
-      "note": "4.9% BFC base"
+      "low": 16,
+      "high": 19,
+      "trend": "down",
+      "note": "Beesmas supply drop"
     },
     "snowtiara:5:4748bfc": {
-      "low": 17,
-      "high": 19,
-      "trend": "up",
-      "note": "4.7-4.8% BFC base"
+      "low": 9,
+      "high": 12,
+      "trend": "down",
+      "note": "Beesmas supply drop"
     },
     "snowtiara:4:49bfc": {
-      "low": 17,
-      "high": 18,
-      "trend": "up",
-      "note": "4.9% BFC base"
+      "low": 10,
+      "high": 13,
+      "trend": "down",
+      "note": "Beesmas supply drop"
     },
     "paperangel:5": {
-      "low": 5.5,
-      "high": 6.5,
-      "trend": "up",
-      "note": "Market update"
+      "low": 5,
+      "high": 5.5,
+      "trend": "down",
+      "note": "Beesmas supply drop"
     },
     "whistle:5": {
       "low": 5.5,
@@ -496,8 +619,8 @@
       "note": "Market drop"
     },
     "pinecone:5:15cap10polnoar": {
-      "low": 44,
-      "high": 52,
+      "low": 35,
+      "high": 42,
       "trend": "down",
       "note": "Market drop"
     },
@@ -514,10 +637,10 @@
       "note": "Market drop"
     },
     "pinecone:5:14cap10polar": {
-      "low": 25,
+      "low": 26,
       "high": 30,
-      "trend": "down",
-      "note": "Market drop"
+      "trend": "stable",
+      "note": "Active trade range"
     },
     "pinecone:5:14cap10polnoar": {
       "low": 14,
@@ -604,10 +727,10 @@
       "note": "Market drop"
     },
     "snowtiara:4:5bfc": {
-      "low": 24,
-      "high": 28,
-      "trend": "up",
-      "note": "5% BFC base"
+      "low": 16,
+      "high": 20,
+      "trend": "down",
+      "note": "Beesmas supply drop"
     },
     "kazoo:5:5crp": {
       "low": 28,
@@ -634,10 +757,10 @@
       "note": "Market update"
     },
     "whistle:4": {
-      "low": 2,
-      "high": 2.5,
-      "trend": "stable",
-      "note": "Active trade range"
+      "low": 2.5,
+      "high": 3,
+      "trend": "up",
+      "note": "Market update"
     },
     "whistle:3": {
       "low": 0.85,
@@ -652,22 +775,22 @@
       "note": "Active trade range"
     },
     "beadlizard:3": {
-      "low": 2,
-      "high": 3,
-      "trend": "up",
-      "note": "Market rise"
+      "low": 1,
+      "high": 1.5,
+      "trend": "down",
+      "note": "Beesmas supply drop"
     },
     "beadlizard:2": {
-      "low": 1.3,
-      "high": 2,
-      "trend": "up",
-      "note": "Market rise"
+      "low": 0.75,
+      "high": 1,
+      "trend": "down",
+      "note": "Beesmas supply drop"
     },
     "beadlizard:1": {
-      "low": 0.85,
-      "high": 1,
-      "trend": "stable",
-      "note": "Active trade range"
+      "low": 0.5,
+      "high": 0.75,
+      "trend": "down",
+      "note": "Beesmas supply drop"
     },
     "paperclip:5": {
       "low": 0.85,
@@ -700,10 +823,16 @@
       "note": "Market rise"
     },
     "camphorlipbalm:4:13bp": {
-      "low": 1.25,
-      "high": 1.5,
+      "low": 1.75,
+      "high": 2,
       "trend": "up",
       "note": "Market update"
+    },
+    "snowtiara:5:144bfc": {
+      "low": 5,
+      "high": 6,
+      "trend": "down",
+      "note": "4.4% BFC base"
     }
   },
   "waxed_overrides": {
@@ -712,12 +841,12 @@
         "sub": "main",
         "row": "2 bap",
         "col": "",
-        "low": 10,
-        "high": 11,
+        "low": 7,
+        "high": 8,
         "trend": "down",
         "label": "2% BAP",
-        "note": "Market update",
-        "show_in_watch": false
+        "note": "Beesmas supply drop",
+        "show_in_watch": true
       },
       {
         "sub": "main",
@@ -762,6 +891,17 @@
         "label": "6% BAP",
         "note": "Rolled market drop",
         "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "1 bap",
+        "col": "",
+        "low": 2,
+        "high": 2.5,
+        "trend": "down",
+        "label": "1% BAP",
+        "note": "Beesmas supply drop",
+        "show_in_watch": false
       }
     ],
     "snowtiara": [
@@ -837,12 +977,34 @@
         "sub": "withhm",
         "row": "11 mark duration",
         "col": "1 md hb with hm",
-        "low": 210,
-        "high": 250,
+        "low": 185,
+        "high": 205,
         "trend": "down",
         "label": "11% MD + 1% MD HB + HM",
         "note": "Rolled market drop",
         "show_in_watch": true
+      },
+      {
+        "sub": "withhm",
+        "row": "10 mark duration",
+        "col": "1 md hb with hm",
+        "low": 175,
+        "high": 185,
+        "trend": "down",
+        "label": "10% MD + 1% MD HB + HM",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "withhm",
+        "row": "12 mark duration",
+        "col": "0 md hb with hm",
+        "low": 96,
+        "high": 112,
+        "trend": "down",
+        "label": "12% MD + HM",
+        "note": "Market update",
+        "show_in_watch": false
       }
     ],
     "elfcap": [
@@ -861,9 +1023,9 @@
         "sub": "main",
         "row": "4 hah",
         "col": "4.1-5.5",
-        "low": 11,
-        "high": 12,
-        "trend": "up",
+        "low": 9,
+        "high": 11,
+        "trend": "down",
         "label": "4% HaH / 4.1–5.5% CRaH",
         "note": "Market update",
         "show_in_watch": false
@@ -918,19 +1080,19 @@
         "sub": "main",
         "row": "2 bap",
         "col": "0 atl",
-        "low": 45,
-        "high": 50,
+        "low": 25,
+        "high": 30,
         "trend": "down",
         "label": "2% BAP",
-        "note": "Rolled market drop",
+        "note": "Beesmas supply drop",
         "show_in_watch": true
       },
       {
         "sub": "main",
         "row": "2 bap",
         "col": "1 atl",
-        "low": 56,
-        "high": 72,
+        "low": 45,
+        "high": 55,
         "trend": "down",
         "label": "2% BAP + 1% ATL",
         "note": "Rolled market drop",
@@ -940,12 +1102,34 @@
         "sub": "main",
         "row": "3 bap",
         "col": "0 atl",
-        "low": 220,
-        "high": 240,
+        "low": 200,
+        "high": 225,
         "trend": "down",
         "label": "3% BAP",
         "note": "Rolled market drop",
         "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "1 bap",
+        "col": "0 atl",
+        "low": 3,
+        "high": 4,
+        "trend": "stable",
+        "label": "1% BAP",
+        "note": "Active trade range",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "1 bap",
+        "col": "1 atl",
+        "low": 6,
+        "high": 7.5,
+        "trend": "stable",
+        "label": "1% BAP + 1% ATL",
+        "note": "Active trade range",
+        "show_in_watch": false
       }
     ],
     "reindeerantlers": [
@@ -953,12 +1137,12 @@
         "sub": "capacity",
         "row": "",
         "col": "2 cap",
-        "low": 9,
-        "high": 11,
-        "trend": "stable",
+        "low": 7,
+        "high": 8,
+        "trend": "down",
         "label": "2% Capacity",
-        "note": "Market update",
-        "show_in_watch": false
+        "note": "Beesmas supply drop",
+        "show_in_watch": true
       },
       {
         "sub": "capacity",
@@ -1093,6 +1277,17 @@
         "label": "1.08x PPP",
         "note": "High-tier trade range",
         "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "2 gbp",
+        "col": "18 bp",
+        "low": 33,
+        "high": 38,
+        "trend": "stable",
+        "label": "18% BP / 2% GBP",
+        "note": "Active trade range",
+        "show_in_watch": true
       }
     ],
     "toyhorn": [
@@ -1146,11 +1341,11 @@
         "sub": "main",
         "row": "0 scp",
         "col": "4crp",
-        "low": 8,
-        "high": 9,
-        "trend": "up",
+        "low": 6,
+        "high": 7,
+        "trend": "down",
         "label": "4% Crit Power HB",
-        "note": "Market rise",
+        "note": "Beesmas supply drop",
         "show_in_watch": true
       },
       {
@@ -1330,6 +1525,50 @@
         "label": "20/11/1 Cap/Pol/AR",
         "note": "High-tier trade range",
         "show_in_watch": false
+      },
+      {
+        "sub": "pinecone",
+        "row": "16% capacity",
+        "col": "11% pollen / no ar",
+        "low": 10,
+        "high": 13,
+        "trend": "down",
+        "label": "16/11 Cap/Pol",
+        "note": "Market drop",
+        "show_in_watch": false
+      },
+      {
+        "sub": "pinecone",
+        "row": "18% capacity",
+        "col": "9% pollen / no ar",
+        "low": 42,
+        "high": 48,
+        "trend": "down",
+        "label": "18/9 Cap/Pol",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "pinecone",
+        "row": "18% capacity",
+        "col": "10% pollen / no ar",
+        "low": 52,
+        "high": 58,
+        "trend": "down",
+        "label": "18/10 Cap/Pol",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "pinecone",
+        "row": "18% capacity",
+        "col": "11% pollen / ar",
+        "low": 92,
+        "high": 105,
+        "trend": "down",
+        "label": "18/11/1 Cap/Pol/AR",
+        "note": "Active trade range",
+        "show_in_watch": true
       }
     ],
     "sweatband": [
@@ -1457,6 +1696,17 @@
         "label": "14% WFC",
         "note": "High-tier trade range",
         "show_in_watch": false
+      },
+      {
+        "sub": "whitefieldcapacity",
+        "row": "",
+        "col": "12 wfc",
+        "low": 4,
+        "high": 6,
+        "trend": "down",
+        "label": "12% WFC",
+        "note": "Market drop",
+        "show_in_watch": true
       }
     ],
     "peppermintantennas": [
@@ -1501,11 +1751,11 @@
         "sub": "main",
         "row": "no scc or focus",
         "col": "9scp",
-        "low": 75,
-        "high": 90,
+        "low": 68,
+        "high": 78,
         "trend": "stable",
         "label": "9% SCP",
-        "note": "Market update",
+        "note": "Active trade range",
         "show_in_watch": false
       },
       {
@@ -1523,10 +1773,76 @@
         "sub": "main",
         "row": "scc",
         "col": "6scp",
-        "low": 210,
-        "high": 235,
+        "low": 195,
+        "high": 210,
         "trend": "down",
         "label": "6% SCP + SCC",
+        "note": "Rolled market drop",
+        "show_in_watch": true
+      },
+      {
+        "sub": "main",
+        "row": "focus",
+        "col": "2scp",
+        "low": 5,
+        "high": 6,
+        "trend": "up",
+        "label": "2% SCP + Focus",
+        "note": "Active trade range",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "no scc or focus",
+        "col": "8scp",
+        "low": 42,
+        "high": 48,
+        "trend": "up",
+        "label": "8% SCP",
+        "note": "Active trade range",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "no scc or focus",
+        "col": "7scp",
+        "low": 20,
+        "high": 24,
+        "trend": "stable",
+        "label": "7% SCP",
+        "note": "Active trade range",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "no scc or focus",
+        "col": "10scp",
+        "low": 85,
+        "high": 95,
+        "trend": "stable",
+        "label": "10% SCP",
+        "note": "Active trade range",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "no scc or focus",
+        "col": "11 scp",
+        "low": 130,
+        "high": 145,
+        "trend": "stable",
+        "label": "11% SCP",
+        "note": "Active trade range",
+        "show_in_watch": false
+      },
+      {
+        "sub": "main",
+        "row": "scc",
+        "col": "3scp",
+        "low": 48,
+        "high": 62,
+        "trend": "down",
+        "label": "3% SCP + SCC",
         "note": "Rolled market drop",
         "show_in_watch": true
       }
@@ -1553,6 +1869,39 @@
         "label": "7.5–7.6% CRAH",
         "note": "Rolled market drop",
         "show_in_watch": true
+      },
+      {
+        "sub": "crah",
+        "row": "5.6-6 crah",
+        "col": "",
+        "low": 1.75,
+        "high": 2.25,
+        "trend": "up",
+        "label": "5.6–6.0% CRAH",
+        "note": "Market update",
+        "show_in_watch": false
+      },
+      {
+        "sub": "crah",
+        "row": "6.1-6.5 crah",
+        "col": "",
+        "low": 4,
+        "high": 5.5,
+        "trend": "up",
+        "label": "6.1–6.5% CRAH",
+        "note": "Market rise",
+        "show_in_watch": false
+      },
+      {
+        "sub": "crah",
+        "row": "6.6-6.8 crah",
+        "col": "",
+        "low": 6,
+        "high": 7.5,
+        "trend": "up",
+        "label": "6.6–6.8% CRAH",
+        "note": "Market update",
+        "show_in_watch": false
       }
     ],
     "candyring": [
@@ -1643,33 +1992,33 @@
         "sub": "main",
         "row": "no ar no hb",
         "col": "3md",
-        "low": 3,
-        "high": 4,
-        "trend": "up",
+        "low": 1,
+        "high": 1.5,
+        "trend": "down",
         "label": "Base / 3% MD",
-        "note": "Market rise",
+        "note": "Beesmas supply drop",
         "show_in_watch": false
       },
       {
         "sub": "main",
         "row": "no ar no hb",
         "col": "4md",
-        "low": 3,
-        "high": 4,
-        "trend": "up",
+        "low": 1,
+        "high": 2,
+        "trend": "down",
         "label": "4% MD",
-        "note": "Market rise",
+        "note": "Beesmas supply drop",
         "show_in_watch": false
       },
       {
         "sub": "main",
         "row": "no ar no hb",
         "col": "5md",
-        "low": 3.5,
-        "high": 4,
-        "trend": "up",
+        "low": 1.5,
+        "high": 2.5,
+        "trend": "down",
         "label": "5% MD",
-        "note": "Market rise",
+        "note": "Beesmas supply drop",
         "show_in_watch": false
       }
     ]
@@ -1697,7 +2046,7 @@
       {
         "sub": "withhm",
         "min_price": 50.0,
-        "scale": 0.58,
+        "scale": 0.51,
         "trend": "down",
         "note": "Rolled market drop"
       }
@@ -1715,7 +2064,7 @@
       {
         "sub": "main",
         "min_price": 30.0,
-        "scale": 0.65,
+        "scale": 0.55,
         "trend": "down",
         "note": "Rolled market drop"
       }
@@ -1778,7 +2127,7 @@
       {
         "sub": "main",
         "min_price": 10.0,
-        "scale": 0.78,
+        "scale": 0.68,
         "trend": "down",
         "note": "Rolled market drop"
       }
