@@ -1,26 +1,26 @@
 {
   "schema_version": 2,
-  "app_version": "1.35",
+  "app_version": "1.36",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-30T14:06:30Z",
+  "released_at": "2026-12-30T14:34:57Z",
   "changelog": [
-    "Cleaner, easier-to-read interface: single Scan (Alt+Q) button, labeled Pin & Mini toggles, clearer Dupes tab, and guided 2-button start screen",
-    "Trade tab now includes a direct Scan Trade (Alt+Q) button plus clearly labeled W/F/L PNG and Trade Ad actions",
-    "Beequip stats panel now has plain labels (Stars, Waxes, Bonus, Stat %) and a 1-click Hide/Edit toggle; empty Recent block stays hidden until used",
-    "Lower CPU usage during scans: smart OCR pass skipping on stickers/trades, zero-loop BGRA thumbnail transfer, below-normal OCR priority, and instant Ctrl+V fast paths",
-    "Fixed Kazoo 4-star unwaxed pricing consistency (2% CRP and 4% CRP) and verified all 283 live price rules"
+    "Trade Calculator overhaul: configure any of the 41 Beequips right inside Trade (Stars, Waxes, Variants like Smiley Sticker With HM / No HM / Blue Bomb, Hive Bonuses, and custom price override)",
+    "Stat-aware Trade search: type queries like 'smiley honey mark', 'smiley hm 10', 'toy drum 4 bap', or 'smiley 4* unwax' to jump straight to that preset with icons",
+    "New Visual Item Browser (Browse button in Trade and + Add in Bag): pick items by category and icons (Beequips, Cubs, Vouchers, Hives, Stickers, Services, From Bag) on a single-canvas zero-lag grid",
+    "Redesigned YOU GIVE / YOU GET trade rows: item icons, full unclipped sign values, dark scrollbars, inline -/+ quantity grouping, Edit button, and instant Remove",
+    "Added evaluation and top-roll caching for faster Beequip lookup and smooth browsing"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "db962575631418e7bcae70a7e20ea60e79bd8659c987c177f7655a2fc2b71927",
-    "size": 787353,
+    "sha256": "74e65955a8eb1f77cdc62b874f731d927a69f4bc801e640c0af898de7d2711e3",
+    "size": 857270,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "1d2794840abdce0c3293c5209da6c9268dedf2cfffc888e09286ee68593c3363",
-    "size": 32818593,
+    "sha256": "10246f95e83cf3c96f2f9277f421c1934bd08dab06c8970d47d6f0c54ce87480",
+    "size": 32833935,
     "url": ""
   }
 }
