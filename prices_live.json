@@ -1071,6 +1071,18 @@
       "high": 1.5,
       "trend": "down",
       "note": "Beesmas supply drop"
+    },
+    "kazoo:4:2crp": {
+      "low": 2,
+      "high": 2.5,
+      "trend": "stable",
+      "note": "4★ Unwaxed 2% CRP"
+    },
+    "kazoo:4:4crp": {
+      "low": 7,
+      "high": 9,
+      "trend": "down",
+      "note": "Market drop"
     }
   },
   "waxed_overrides": {

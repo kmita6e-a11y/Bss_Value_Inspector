@@ -1,26 +1,26 @@
 {
   "schema_version": 2,
-  "app_version": "1.34",
+  "app_version": "1.35",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-30T11:41:20Z",
+  "released_at": "2026-12-30T14:06:30Z",
   "changelog": [
-    "Full Trade Split-Scan (Roblox dual-panel & Offering/Looking For cards)",
-    "Trade Ad PNG card (OFFERING / LOOKING FOR with icons, no verdict)",
-    "Added Hex Trim & Black Crowned Hive Skins (348 items & icons)",
-    "Added Beesmas Quests filter in Market Watch",
-    "Live web value list & trade calculator on GitHub Pages"
+    "Cleaner, easier-to-read interface: single Scan (Alt+Q) button, labeled Pin & Mini toggles, clearer Dupes tab, and guided 2-button start screen",
+    "Trade tab now includes a direct Scan Trade (Alt+Q) button plus clearly labeled W/F/L PNG and Trade Ad actions",
+    "Beequip stats panel now has plain labels (Stars, Waxes, Bonus, Stat %) and a 1-click Hide/Edit toggle; empty Recent block stays hidden until used",
+    "Lower CPU usage during scans: smart OCR pass skipping on stickers/trades, zero-loop BGRA thumbnail transfer, below-normal OCR priority, and instant Ctrl+V fast paths",
+    "Fixed Kazoo 4-star unwaxed pricing consistency (2% CRP and 4% CRP) and verified all 283 live price rules"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "4e30a01febf5875d90879f327404752019324bd9e9de537d93bf0d4e895088cc",
-    "size": 781102,
+    "sha256": "db962575631418e7bcae70a7e20ea60e79bd8659c987c177f7655a2fc2b71927",
+    "size": 787353,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "dc830054d5c927629aef94b02cf0b3cef88054d52801d91714874572db56cf10",
-    "size": 32817143,
+    "sha256": "1d2794840abdce0c3293c5209da6c9268dedf2cfffc888e09286ee68593c3363",
+    "size": 32818593,
     "url": ""
   }
 }

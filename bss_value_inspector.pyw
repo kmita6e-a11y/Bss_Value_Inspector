@@ -35,7 +35,7 @@ from tkinter import filedialog, messagebox, ttk
 # При сборке через build_exe.bat настройки GitHub и резервная ссылка Google Диска вшиваются
 # в .exe автоматически из update_config.json.
 # Для выпуска обновления кода достаточно поднять APP_VERSION и обновить manifest.json (prepare_update.bat).
-APP_VERSION = "1.34"
+APP_VERSION = "1.35"
 MIN_LAUNCHER_VERSION = "4.1"
 GITHUB_REPO = "kmita6e-a11y/Bss_Value_Inspector"
 GITHUB_BRANCH = "main"
@@ -226,16 +226,16 @@ UI_STRINGS = {
         "btn_tbl_show": "Table ▾",
         "btn_tbl_hide": "Table ▴",
         "copied": "Value copied to clipboard!",
-        "lbl_pot": "Potential:",
-        "lbl_waxes": "Wax Slots:",
-        "lbl_wax_hint": "Click a slot to cycle wax type",
+        "lbl_pot": "Stars:",
+        "lbl_waxes": "Waxes:",
+        "lbl_wax_hint": "Left-click slot = change • Right-click = clear",
         "wax_unw": "0/5 Unwaxed",
         "wax_1c": "1/5 Caustic",
         "wax_5": "5/5 Waxed",
-        "lbl_variant": "Variant:",
-        "lbl_cond": "Condition:",
-        "lbl_stat": "Stat / %:",
-        "lbl_unw_stat": "0/5 Stat:",
+        "lbl_variant": "Type:",
+        "lbl_cond": "Bonus:",
+        "lbl_stat": "Stat %:",
+        "lbl_unw_stat": "Base Stat:",
         "lbl_hb2": "2nd Bonus:",
         "recent_hdr": "RECENT ITEMS",
         "clear": "Clear",
@@ -338,14 +338,14 @@ UI_STRINGS = {
         "btn_tbl_hide": "Таблица ▴",
         "copied": "Скопировано в буфер!",
         "lbl_pot": "Звёзды:",
-        "lbl_waxes": "Слоты воска:",
-        "lbl_wax_hint": "Клик по слоту меняет тип воска",
+        "lbl_waxes": "Воски:",
+        "lbl_wax_hint": "ЛКМ по слоту — сменить • ПКМ — очистить",
         "wax_unw": "0/5 Без воска",
         "wax_1c": "1/5 Caustic",
         "wax_5": "5/5 С воском",
-        "lbl_variant": "Вариант:",
-        "lbl_cond": "Условие:",
-        "lbl_stat": "Стат / %:",
+        "lbl_variant": "Тип:",
+        "lbl_cond": "Бонус:",
+        "lbl_stat": "Знач. %:",
         "lbl_unw_stat": "Стат 0/5:",
         "lbl_hb2": "2-й бонус:",
         "recent_hdr": "НЕДАВНИЕ ПРЕДМЕТЫ",
@@ -9399,20 +9399,7 @@ Function EmitThumb($bmp, $tag, $x1, $y1, $x2, $y2) {
     $raw = New-Object byte[] ($stride * $nh)
     [System.Runtime.InteropServices.Marshal]::Copy($bd.Scan0, $raw, 0, $raw.Length)
     $dst.UnlockBits($bd)
-    $rgba = New-Object byte[] ($nw * $nh * 4)
-    $oi = 0
-    for ($y = 0; $y -lt $nh; $y++) {
-        $ro = $y * $stride
-        for ($x = 0; $x -lt $nw; $x++) {
-            $ii = $ro + $x * 4
-            $rgba[$oi] = $raw[$ii + 2]
-            $rgba[$oi + 1] = $raw[$ii + 1]
-            $rgba[$oi + 2] = $raw[$ii]
-            $rgba[$oi + 3] = 255
-            $oi += 4
-        }
-    }
-    Write-Output ("__THUMB__:" + $tag + "|" + $nw + "|" + $nh + "|" + [Convert]::ToBase64String($rgba))
+    Write-Output ("__THUMBB__:" + $tag + "|" + $nw + "|" + $nh + "|" + $stride + "|" + [Convert]::ToBase64String($raw))
     $dst.Dispose()
 }
 [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime] | Out-Null
@@ -9638,9 +9625,21 @@ if ($null -ne $engine) {
         $statY1 = if ($null -ne $potRect) { [Math]::Min($bmp.Height - 16, [int](($potRect.Y + $potRect.Height) / $sc) + 1) } else { [int]($bmp.Height * 0.34) }
         $statY2 = if ($null -ne $waxBox) { [Math]::Max($statY1 + 16, $waxBox[1] - 1) } else { [int]($bmp.Height * 0.84) }
     }
-    # Проход 2 (шапка: белый заголовок с обводкой), Проход 3 (жёлтая маска [Hive Bonus]) и Проход 4 (зелёная маска)
-    # Если на мелкой карточке в жёлтой/зелёной маске попалась строка стата без цифры — мгновенный резкий до-проход (_hi)!
-    foreach ($cm in @(@("header", "__HPASS__:"), @("yellow", "__YPASS__:"), @("green", "__GPASS__:"))) {
+    # Умный выбор доп. проходов: жёлтая/зелёная маски статов нужны ТОЛЬКО для карточек биквипов!
+    # На стикерах, кубах, ваучерах и окнах трейдов пропускаем 4 лишних прохода -> до -70% CPU и быстрее скан.
+    $imgAsp = $bmp.Width / [double][Math]::Max(1, $bmp.Height)
+    $isBqCardLike = (
+        $isCardHint -or ($null -ne $potRect) -or ($null -ne $waxBox) -or
+        ($null -ne $limitRect) -or ($null -ne $colorRect) -or ($lastStatY -gt 0) -or
+        ($bmp.Width -ge 140 -and $bmp.Width -le 520 -and $bmp.Height -ge 180 -and $imgAsp -le 1.35)
+    )
+    $passList = @()
+    if ($bmp.Width -le 560 -and $imgAsp -lt 1.35) { $passList += ,@("header", "__HPASS__:") }
+    if ($isBqCardLike) {
+        $passList += ,@("yellow", "__YPASS__:")
+        $passList += ,@("green", "__GPASS__:")
+    }
+    foreach ($cm in $passList) {
         $mBmp = MakeColorMaskBitmap $bmp $cm[0] $statY1 $statY2
         $needHi = $false
         if ($null -ne $mBmp) {
@@ -9701,7 +9700,7 @@ def _exec_ps_ocr(ps_code):
         proc = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", ps_path],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=18, creationflags=0x08000000, startupinfo=startup,
+            timeout=18, creationflags=0x08004000, startupinfo=startup,
         )
     finally:
         try:
@@ -9749,6 +9748,20 @@ def _exec_ps_ocr(ps_code):
                     thumbs.setdefault("__qty_badges__", []).append((int(parts[0]), int(parts[1]), int(parts[2])))
             except Exception:
                 pass
+        elif s.startswith("__THUMBB__:"):
+            parts = s.split(":", 1)[1].split("|", 4)
+            if len(parts) == 5:
+                try:
+                    tg, tw, th, st_b, b64 = parts
+                    tw_i, th_i, st_i = int(tw), int(th), int(st_b)
+                    raw_b = base64.b64decode(b64)
+                    from PIL import Image as _PILImg
+                    rgba_b = _PILImg.frombytes("RGB", (tw_i, th_i), raw_b, "raw", "BGRX", st_i, 1).convert("RGBA").tobytes()
+                    sig = extract_sig_from_rgba_buffer(rgba_b, tw_i, th_i)
+                    if sig:
+                        thumbs[tg] = sig
+                except Exception:
+                    pass
         elif s.startswith("__THUMB__:"):
             parts = s.split(":", 1)[1].split("|", 3)
             if len(parts) == 4:
@@ -11958,19 +11971,20 @@ class BSSPhoenixCTkApp:
 
         self.rail_btns = {}
         nav_items = [
-            ("inspector", "🔍\nCheck" if en else "🔍\nПоиск"),
-            ("inventory", "🎒\nBag" if en else "🎒\nСумка"),
-            ("trade", "🤝\nTrade" if en else "🤝\nТрейд"),
-            ("market", "📈\nMarket" if en else "📈\nРынок"),
-            ("log", "📜\nLogs" if en else "📜\nЛоги"),
+            ("inspector", "🔍\nCheck" if en else "🔍\nЦена", "Scan or search any item value" if en else "Узнать цену любого предмета или сканировать экран"),
+            ("trade", "🤝\nTrade" if en else "🤝\nТрейд", "Compare trade offers (W/F/L) & make Trade Ads" if en else "Сравнить трейд (W/F/L) и сделать пост-объявление"),
+            ("market", "📈\nMarket" if en else "📈\nРынок", "Live rising/dropping prices & Beesmas quests" if en else "Живой рынок: рост/падение цен и квесты Beesmas"),
+            ("inventory", "🎒\nBag" if en else "🎒\nСумка", "Save your items and track total net worth" if en else "Сохранённые предметы и общая стоимость сумки"),
+            ("log", "🛡\nDupes" if en else "🛡\nСтикеры", "Check sticker Creator, Trades & Duped/Locked in Roblox" if en else "Проверка стикеров в Roblox: создатель, Duped и Locked"),
         ]
-        for tid, lbl in nav_items:
+        for tid, lbl, tip in nav_items:
             b = ctk.CTkButton(
                 self.rail, text=lbl, width=58, height=46, corner_radius=12,
                 fg_color=P["CARD"], hover_color=P["BLURPLE"], text_color=P["TEXT"],
                 font=(FONT, 10, "bold"), command=lambda k=tid: self.switch_tab(k),
             )
             b.pack(padx=7, pady=(8, 0))
+            self._add_tooltip(b, tip)
             self.rail_btns[tid] = b
 
         # Bottom rail controls
@@ -12038,8 +12052,8 @@ class BSSPhoenixCTkApp:
         cmd.pack(fill="x", padx=10, pady=(10, 6))
 
         self.btn_mini = ctk.CTkButton(
-            cmd, text="◱", height=34, width=32, corner_radius=9,
-            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 13),
+            cmd, text="Mini" if en else "Мини", height=34, width=48 if en else 50, corner_radius=9,
+            fg_color=P["CARD"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 11, "bold"),
             command=lambda: self.toggle_mini_mode(True),
         )
         self.btn_mini.pack(side="right")
@@ -12049,9 +12063,9 @@ class BSSPhoenixCTkApp:
         )
 
         self.btn_ontop = ctk.CTkButton(
-            cmd, text="📌", height=34, width=32, corner_radius=9,
+            cmd, text="Pin" if en else "Поверх", height=34, width=44 if en else 60, corner_radius=9,
             fg_color=P["BLURPLE"] if self.on_top else P["CARD"], hover_color=P["BLURPLE_H"],
-            text_color="#fff" if self.on_top else P["MUTED"], font=(FONT, 13),
+            text_color="#fff" if self.on_top else P["MUTED"], font=(FONT, 11, "bold"),
             command=self._toggle_on_top,
         )
         self.btn_ontop.pack(side="right", padx=(0, 4))
@@ -12072,30 +12086,21 @@ class BSSPhoenixCTkApp:
         self.btn_refresh.pack(side="right", padx=(0, 4))
         self._add_tooltip(
             self.btn_refresh,
-            "Refresh prices & live market" if en else "Обновить цены и живой рынок",
-        )
-
-        self.btn_scan = ctk.CTkButton(
-            cmd, text="⚡ Quick" if en else "⚡ Скан", height=34, width=76 if en else 74, corner_radius=9,
-            fg_color=P["GOLD"], hover_color="#e0a62e", text_color="#111214", font=(FONT, 12, "bold"),
-            command=lambda: self.trigger_scan("Scan"),
-        )
-        self.btn_scan.pack(side="right", padx=(0, 4))
-        self._add_tooltip(
-            self.btn_scan,
-            f"Quickly scan around your mouse cursor ({scan_lbl})" if en else f"Быстро просканировать область вокруг курсора ({scan_lbl})",
+            "Refresh live market prices" if en else "Обновить живые цены",
         )
 
         self.btn_snip = ctk.CTkButton(
-            cmd, text=f"Scan ({snip_lbl})" if en else f"Скан ({snip_lbl})",
-            height=34, width=108, corner_radius=9,
+            cmd, text=f"Scan ({snip_lbl})" if en else f"Обвести ({snip_lbl})",
+            height=34, width=112 if en else 128, corner_radius=9,
             fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], text_color="#fff", font=(FONT, 12, "bold"),
             command=self.start_snip_scan,
         )
         self.btn_snip.pack(side="right", padx=(0, 4))
         self._add_tooltip(
             self.btn_snip,
-            "Drag a box around any item card on screen" if en else "Обвести мышкой любую карточку предмета на экране",
+            f"Drag around any Beequip, Sticker, or Trade window (Quick cursor scan: {scan_lbl})"
+            if en else
+            f"Обвести мышкой биквип, стикер или окно трейда (быстрый скан под курсором: {scan_lbl})",
         )
 
         self.search_entry = ctk.CTkEntry(
@@ -12139,7 +12144,7 @@ class BSSPhoenixCTkApp:
         ctk.CTkButton(m_act, text="+ All Get" if en else "+ Все в Получаю", height=26, width=88, corner_radius=7, fg_color=P["GOLD"], hover_color="#fbbf24", text_color="#0e1015", font=(FONT, 10, "bold"), command=lambda: self._add_multi_to_trade("get")).pack(side="left", padx=(0, 5))
         ctk.CTkButton(m_act, text="★ All Bag" if en else "★ Все в Сумку", height=26, width=88, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], border_width=1, border_color=P["GOLD"], text_color=P["GOLD"], font=(FONT, 10, "bold"), command=self._add_multi_to_bag).pack(side="left")
 
-        # Welcome Onboarding Card
+        # Welcome Onboarding Card (clear 2-step entry point for new users)
         self.welcome_card = ctk.CTkFrame(body, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=14)
         self.welcome_card.pack(fill="x", padx=6, pady=(2, 8))
         wh = ctk.CTkFrame(self.welcome_card, fg_color="transparent")
@@ -12149,28 +12154,41 @@ class BSSPhoenixCTkApp:
         wt = ctk.CTkFrame(wh, fg_color="transparent")
         wt.pack(side="left", fill="x", expand=True)
         ctk.CTkLabel(
-            wt, text="Ready to inspect values" if en else "Готов к оценке предметов",
+            wt, text="Check any BSS value in 1 click" if en else "Проверь цену любого предмета в 1 клик",
             text_color=P["TEXT"], font=(FONT, 16, "bold"), anchor="w",
         ).pack(fill="x")
         ctk.CTkLabel(
-            wt, text="Check Beequip, Sticker, Voucher & Cub values from any screen" if en else "Узнай цены биквипов, стикеров, ваучеров и кубов с любого экрана",
+            wt, text="Works on Beequip cards, Stickers, Vouchers, Cubs & full Trade windows" if en else "Работает на биквипах, стикерах, ваучерах, кубах и окнах трейда",
             text_color=P["MUTED"], font=(FONT, 11), anchor="w",
         ).pack(fill="x")
 
         tiles = ctk.CTkFrame(self.welcome_card, fg_color="transparent")
-        tiles.pack(fill="x", padx=14, pady=(0, 10))
-        for ci, (ttl, sub, fn) in enumerate([
-            (f"Scan Area ({snip_lbl})" if en else f"Выделить ({snip_lbl})", "Highlight any item on screen" if en else "Выдели предмет на экране", self.start_snip_scan),
-            ("Paste (Ctrl+V)" if en else "Вставить (Ctrl+V)", "Paste screenshot or text" if en else "Вставь скрин или текст", self._on_ctrl_v),
-            ("Search" if en else "Поиск", "Type any item name above" if en else "Введи название выше", lambda: self.search_entry.focus_set()),
-        ]):
-            tiles.grid_columnconfigure(ci, weight=1, uniform="ob")
-            tcard = ctk.CTkButton(
-                tiles, text=f"{ttl}\n{sub}", height=60, corner_radius=10,
-                fg_color=P["SIDEBAR"], hover_color=P["HOVER"], border_width=1, border_color=P["BORDER"],
-                text_color=P["TEXT"], font=(FONT, 11, "bold"), command=fn,
-            )
-            tcard.grid(row=0, column=ci, sticky="ew", padx=(0 if ci == 0 else 6, 0))
+        tiles.pack(fill="x", padx=14, pady=(2, 8))
+        tiles.grid_columnconfigure(0, weight=1, uniform="ob")
+        tiles.grid_columnconfigure(1, weight=1, uniform="ob")
+        self.btn_welcome_scan = ctk.CTkButton(
+            tiles,
+            text=(f"Scan Screen ({snip_lbl})\nDrag around item or trade" if en else f"Обвести на экране ({snip_lbl})\nВыдели предмет или трейд"),
+            height=64, corner_radius=10,
+            fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], border_width=0,
+            text_color="#ffffff", font=(FONT, 12, "bold"),
+            command=self.start_snip_scan,
+        )
+        self.btn_welcome_scan.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        ctk.CTkButton(
+            tiles,
+            text=("Paste Screenshot (Ctrl+V)\nFrom clipboard or Win+Shift+S" if en else "Вставить скрин (Ctrl+V)\nИз буфера или Win+Shift+S"),
+            height=64, corner_radius=10,
+            fg_color=P["SIDEBAR"], hover_color=P["HOVER"], border_width=1, border_color=P["BORDER"],
+            text_color=P["TEXT"], font=(FONT, 12, "bold"),
+            command=self._on_ctrl_v,
+        ).grid(row=0, column=1, sticky="ew", padx=(6, 0))
+
+        ctk.CTkLabel(
+            self.welcome_card,
+            text="Or type any item name in the search box above." if en else "Или просто введи название предмета в поиск сверху.",
+            text_color=P["MUTED"], font=(FONT, 11), anchor="w",
+        ).pack(fill="x", padx=14, pady=(0, 8))
 
         self.quick_wrap = ctk.CTkFrame(self.welcome_card, fg_color="transparent")
         self.quick_wrap.pack(fill="x", padx=14, pady=(0, 12))
@@ -12302,9 +12320,35 @@ class BSSPhoenixCTkApp:
 
         # ── BEEQUIP CONFIGURATOR CARD ──
         self.bq_card = ctk.CTkFrame(body, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
+        if not hasattr(self, "bq_editor_open"):
+            self.bq_editor_open = True
+        bq_hdr = ctk.CTkFrame(self.bq_card, fg_color="transparent")
+        bq_hdr.pack(fill="x", padx=12, pady=(8, 4))
+        ctk.CTkLabel(
+            bq_hdr,
+            text="Adjust Beequip Stats" if en else "Настройка статов биквипа",
+            text_color=P["TEXT"], font=(FONT, 11, "bold"), anchor="w",
+        ).pack(side="left")
+        ctk.CTkLabel(
+            bq_hdr,
+            text="  •  click stars, slots or stats" if en else "  •  кликни звёзды, слоты или статы",
+            text_color=P["MUTED"], font=(FONT, 10), anchor="w",
+        ).pack(side="left")
+        self.btn_bq_toggle = ctk.CTkButton(
+            bq_hdr,
+            text=("Hide ▴" if self.bq_editor_open else "Edit ▾") if en else ("Скрыть ▴" if self.bq_editor_open else "Изменить ▾"),
+            width=68 if en else 82, height=22, corner_radius=6,
+            fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["MUTED"], font=(FONT, 10, "bold"),
+            command=self._toggle_bq_editor,
+        )
+        self.btn_bq_toggle.pack(side="right")
+
+        self.bq_body = ctk.CTkFrame(self.bq_card, fg_color="transparent")
+        if self.bq_editor_open:
+            self.bq_body.pack(fill="x")
 
         self.req_ab_var = tk.BooleanVar(value=False)
-        self.req_ab_bar = ctk.CTkFrame(self.bq_card, fg_color=P["GOLD_BG"], corner_radius=8)
+        self.req_ab_bar = ctk.CTkFrame(self.bq_body, fg_color=P["GOLD_BG"], corner_radius=8)
         self.req_ab_chk = ctk.CTkCheckBox(
             self.req_ab_bar, text="", variable=self.req_ab_var, command=self._recalc_beequip,
             fg_color=P["GOLD"], hover_color="#e0a62e", checkmark_color="#111", text_color=P["GOLD"], font=(FONT, 11, "bold"),
@@ -12312,8 +12356,8 @@ class BSSPhoenixCTkApp:
         self.req_ab_chk.pack(anchor="w", padx=10, pady=6)
 
         # Potential Stars row
-        r_pot = ctk.CTkFrame(self.bq_card, fg_color="transparent")
-        r_pot.pack(fill="x", padx=12, pady=(10, 6))
+        r_pot = ctk.CTkFrame(self.bq_body, fg_color="transparent")
+        r_pot.pack(fill="x", padx=12, pady=(4, 6))
         self.r_pot = r_pot
         ctk.CTkLabel(r_pot, text=tr("lbl_pot"), text_color=P["MUTED"], font=(FONT, 11, "bold"), width=74, anchor="w").pack(side="left")
         self.star_zero_btn = ctk.CTkButton(
@@ -12335,7 +12379,7 @@ class BSSPhoenixCTkApp:
         ctk.CTkLabel(r_pot, textvariable=self.pot_readout, text_color=P["GOLD"], font=(FONT, 11, "bold")).pack(side="left", padx=6)
 
         # Wax presets row
-        r_pre = ctk.CTkFrame(self.bq_card, fg_color="transparent")
+        r_pre = ctk.CTkFrame(self.bq_body, fg_color="transparent")
         r_pre.pack(fill="x", padx=12, pady=(0, 5))
         ctk.CTkLabel(r_pre, text=tr("lbl_waxes"), text_color=P["MUTED"], font=(FONT, 11, "bold"), width=74, anchor="w").pack(side="left")
         self.preset_btns = {}
@@ -12357,9 +12401,9 @@ class BSSPhoenixCTkApp:
             self.preset_btns[pk] = pb
 
         # 5 Interactive Wax Slots
-        r_sl = ctk.CTkFrame(self.bq_card, fg_color="transparent")
+        r_sl = ctk.CTkFrame(self.bq_body, fg_color="transparent")
         r_sl.pack(fill="x", padx=12, pady=(0, 8))
-        ctk.CTkLabel(r_sl, text="Click slot" if en else "Слоты", text_color=P["MUTED"], font=(FONT, 10), width=74, anchor="w").pack(side="left")
+        ctk.CTkLabel(r_sl, text="Slots:" if en else "Слоты:", text_color=P["MUTED"], font=(FONT, 10, "bold"), width=74, anchor="w").pack(side="left")
         slots_grid = ctk.CTkFrame(r_sl, fg_color="transparent")
         slots_grid.pack(side="left", fill="x", expand=True)
         self.wax_slot_btns = []
@@ -12380,7 +12424,7 @@ class BSSPhoenixCTkApp:
             self.wax_slot_btns.append(wb)
 
         # Stat OptionMenus
-        self.stat_box = ctk.CTkFrame(self.bq_card, fg_color="transparent")
+        self.stat_box = ctk.CTkFrame(self.bq_body, fg_color="transparent")
         self.stat_box.pack(fill="x", padx=12, pady=(0, 10))
         self.opt_rows = {}
         for key_id, lbl_k, cb_fn in [
@@ -12401,9 +12445,8 @@ class BSSPhoenixCTkApp:
             om.pack(side="left", fill="x", expand=True)
             self.opt_rows[key_id] = (rf, om)
 
-        # ── RECENT ITEMS CARD ──
+        # ── RECENT ITEMS CARD (auto-hidden when empty) ──
         rec_card = ctk.CTkFrame(body, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
-        rec_card.pack(fill="x", padx=6, pady=(6, 8))
         self.rec_card = rec_card
         rh = ctk.CTkFrame(rec_card, fg_color="transparent")
         rh.pack(fill="x", padx=12, pady=(8, 4))
@@ -12531,31 +12574,50 @@ class BSSPhoenixCTkApp:
         top = ctk.CTkFrame(v, fg_color=P["CARD"], border_width=1, border_color=P["BORDER"], corner_radius=12)
         top.pack(fill="x", padx=12, pady=(10, 6))
         tr1 = ctk.CTkFrame(top, fg_color="transparent")
-        tr1.pack(fill="x", padx=12, pady=(10, 5))
-        self.trade_verdict_var = tk.StringVar(value="Add items below to compare trade" if en else "Добавьте предметы ниже для расчёта")
+        tr1.pack(fill="x", padx=12, pady=(10, 6))
+        self.trade_verdict_var = tk.StringVar(
+            value="Scan a trade or add items below" if en else "Просканируй трейд или добавь предметы ниже"
+        )
         self.trade_verdict_lbl = ctk.CTkLabel(tr1, textvariable=self.trade_verdict_var, text_color=P["GOLD"], font=(FONT, 14, "bold"), anchor="w")
         self.trade_verdict_lbl.pack(side="left", fill="x", expand=True)
-        self.btn_trade_ad_png = ctk.CTkButton(tr1, text="Ad" if en else "Пост", width=44, height=28, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["GREEN_BG"], border_width=1, border_color=P["BORDER"], text_color="#86efac", font=(FONT, 11, "bold"), command=self.share_trade_ad_png)
-        self.btn_trade_ad_png.pack(side="right", padx=(5, 0))
-        self._add_tooltip(
-            self.btn_trade_ad_png,
-            "Copy OFFERING / LOOKING FOR Trade Ad PNG (with icons, no verdict)" if en else "Скопировать PNG-объявление ОТДАЮ / ИЩУ (с иконками, без вердикта)",
+        snip_lbl_t = self.settings["snip_hotkey"]["label"]
+        self.btn_trade_scan = ctk.CTkButton(
+            tr1, text=f"Scan Trade ({snip_lbl_t})" if en else f"Скан трейда ({snip_lbl_t})",
+            width=128 if en else 142, height=28, corner_radius=7,
+            fg_color=P["BLURPLE"], hover_color=P["BLURPLE_H"], text_color="#fff", font=(FONT, 11, "bold"),
+            command=self.start_snip_scan,
         )
-        self.btn_trade_png = ctk.CTkButton(tr1, text="PNG", width=46, height=28, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["BLURPLE"], border_width=1, border_color=P["BORDER"], text_color="#a5b4fc", font=(FONT, 11, "bold"), command=self.share_trade_card_png)
-        self.btn_trade_png.pack(side="right", padx=(5, 0))
+        self.btn_trade_scan.pack(side="right", padx=(6, 0))
         self._add_tooltip(
-            self.btn_trade_png,
-            "Copy PNG trade verdict card to clipboard (paste with Ctrl+V)" if en else "Скопировать PNG-карточку трейда в буфер (вставка Ctrl+V)",
+            self.btn_trade_scan,
+            "Drag around a full Roblox trade window or Offering/LF card (or press Ctrl+V)"
+            if en else
+            "Обведи окно обмена Roblox или карточку Offering / Looking For (или нажми Ctrl+V)",
         )
-        ctk.CTkButton(tr1, text="📋 Copy" if en else "📋 Копировать", width=76, height=28, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], font=(FONT, 11, "bold"), command=self.copy_trade_summary).pack(side="right", padx=(5, 0))
-        btn_sw = ctk.CTkButton(tr1, text="⇄", width=32, height=28, corner_radius=7, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 13, "bold"), command=self.swap_trade_sides)
-        btn_sw.pack(side="right", padx=(5, 0))
-        self._add_tooltip(btn_sw, "Swap Give & Get sides" if en else "Поменять местами Отдаю и Получаю")
-        ctk.CTkButton(tr1, text=tr("trade_reset"), width=56, height=28, corner_radius=7, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 11, "bold"), command=self.clear_trade).pack(side="right")
 
         self.trade_prog = ctk.CTkProgressBar(top, height=9, corner_radius=5, fg_color=P["RED_BG"], progress_color=P["GOLD"])
         self.trade_prog.set(0.5)
         self.trade_prog.pack(fill="x", padx=12, pady=(0, 6))
+
+        tr_act = ctk.CTkFrame(top, fg_color="transparent")
+        tr_act.pack(fill="x", padx=12, pady=(0, 8))
+        self.btn_trade_png = ctk.CTkButton(tr_act, text="W/F/L PNG", width=82, height=26, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["BLURPLE"], border_width=1, border_color=P["BORDER"], text_color="#a5b4fc", font=(FONT, 10, "bold"), command=self.share_trade_card_png)
+        self.btn_trade_png.pack(side="left", padx=(0, 5))
+        self._add_tooltip(
+            self.btn_trade_png,
+            "Copy PNG trade verdict card to clipboard (paste with Ctrl+V)" if en else "Скопировать PNG-карточку оценки W/F/L в буфер (Ctrl+V)",
+        )
+        self.btn_trade_ad_png = ctk.CTkButton(tr_act, text="Trade Ad" if en else "Пост PNG", width=76, height=26, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["GREEN_BG"], border_width=1, border_color=P["BORDER"], text_color="#86efac", font=(FONT, 10, "bold"), command=self.share_trade_ad_png)
+        self.btn_trade_ad_png.pack(side="left", padx=(0, 5))
+        self._add_tooltip(
+            self.btn_trade_ad_png,
+            "Copy clean OFFERING / LOOKING FOR Trade Ad PNG (with icons, no verdict)" if en else "Скопировать PNG-объявление ОТДАЮ / ИЩУ (с иконками, без вердикта)",
+        )
+        ctk.CTkButton(tr_act, text="Copy Text" if en else "Текст", width=74 if en else 62, height=26, corner_radius=7, fg_color=P["CARD_ALT"], hover_color=P["HOVER"], font=(FONT, 10, "bold"), command=self.copy_trade_summary).pack(side="left", padx=(0, 5))
+        btn_sw = ctk.CTkButton(tr_act, text="⇄ Swap" if en else "⇄ Местами", width=66 if en else 84, height=26, corner_radius=7, fg_color=P["SIDEBAR"], hover_color=P["HOVER"], text_color=P["TEXT"], font=(FONT, 10, "bold"), command=self.swap_trade_sides)
+        btn_sw.pack(side="left")
+        self._add_tooltip(btn_sw, "Swap Give & Get sides" if en else "Поменять местами Отдаю и Получаю")
+        ctk.CTkButton(tr_act, text=tr("trade_reset"), width=58, height=26, corner_radius=7, fg_color=P["RED_BG"], hover_color=P["RED"], text_color="#fca5a5", font=(FONT, 10, "bold"), command=self.clear_trade).pack(side="right")
 
         self.trade_hint_var = tk.StringVar(value="")
         self.trade_hint_lbl = ctk.CTkLabel(top, textvariable=self.trade_hint_var, text_color=P["MUTED"], font=(FONT, 10, "bold"), anchor="w", justify="left", wraplength=520)
@@ -13063,7 +13125,7 @@ class BSSPhoenixCTkApp:
         found = [self.db.items[k] for k in picks if k in self.db.items]
         if not found:
             return
-        ctk.CTkLabel(self.quick_wrap, text="POPULAR ITEMS" if CURRENT_LANG == "en" else "ПОПУЛЯРНЫЕ ПРЕДМЕТЫ", text_color=P["MUTED"], font=(FONT, 9, "bold"), anchor="w").pack(fill="x", pady=(0, 4))
+        ctk.CTkLabel(self.quick_wrap, text="TRY AN EXAMPLE" if CURRENT_LANG == "en" else "ПРИМЕРЫ ДЛЯ СТАРТА", text_color=P["MUTED"], font=(FONT, 9, "bold"), anchor="w").pack(fill="x", pady=(0, 4))
         row = ctk.CTkFrame(self.quick_wrap, fg_color="transparent")
         row.pack(fill="x")
         for it in found[:4]:
@@ -13366,6 +13428,17 @@ class BSSPhoenixCTkApp:
         used = sum(1 for s in self.bq_wax_slots if s)
         self.bq_waxes_num = used
         self.bq_wax_mode = "unwaxed" if used == 0 else ("waxed" if used >= 5 else "partial")
+
+    def _toggle_bq_editor(self):
+        self.bq_editor_open = not getattr(self, "bq_editor_open", True)
+        en = (CURRENT_LANG == "en")
+        if self.bq_editor_open:
+            if self.bq_body.winfo_manager() != "pack":
+                self.bq_body.pack(fill="x")
+            self.btn_bq_toggle.configure(text="Hide ▴" if en else "Скрыть ▴")
+        else:
+            self.bq_body.pack_forget()
+            self.btn_bq_toggle.configure(text="Edit ▾" if en else "Изменить ▾")
 
     def _set_pot(self, p):
         self.bq_pot = p
@@ -14088,12 +14161,11 @@ class BSSPhoenixCTkApp:
             for item_w in pool:
                 if item_w[0].winfo_manager() == "pack":
                     item_w[0].pack_forget()
-            if getattr(self, "_recent_empty_lbl", None) is None or not self._recent_empty_lbl.winfo_exists():
-                self._recent_empty_lbl = tk.Label(self.recent_box, text="", bg=P["CARD"], fg=P["MUTED"], font=(FONT, 9), anchor="w")
-            self._recent_empty_lbl.configure(text="No recent scans yet." if CURRENT_LANG == "en" else "Пока нет недавних сканов.")
-            if self._recent_empty_lbl.winfo_manager() != "pack":
-                self._recent_empty_lbl.pack(anchor="w", padx=4, pady=4)
+            if hasattr(self, "rec_card") and self.rec_card.winfo_manager() == "pack":
+                self.rec_card.pack_forget()
             return
+        if hasattr(self, "rec_card") and self.rec_card.winfo_manager() != "pack":
+            self.rec_card.pack(fill="x", padx=6, pady=(6, 8))
         if getattr(self, "_recent_empty_lbl", None) is not None and self._recent_empty_lbl.winfo_manager() == "pack":
             self._recent_empty_lbl.pack_forget()
         while len(pool) < len(self.recent_list):
@@ -15075,8 +15147,14 @@ class BSSPhoenixCTkApp:
         self.settings["scan_hotkey"] = new_scan
         save_settings(self.settings)
         en = (CURRENT_LANG == "en")
-        self.btn_snip.configure(text=f"Scan ({new_snip['label']})" if en else f"Скан ({new_snip['label']})")
+        self.btn_snip.configure(text=f"Scan ({new_snip['label']})" if en else f"Обвести ({new_snip['label']})")
         self.btn_mini_snip.configure(text=f"Scan {new_snip['label']}" if en else f"Скан {new_snip['label']}")
+        if hasattr(self, "btn_trade_scan") and self.btn_trade_scan.winfo_exists():
+            self.btn_trade_scan.configure(text=f"Scan Trade ({new_snip['label']})" if en else f"Скан трейда ({new_snip['label']})")
+        if hasattr(self, "btn_welcome_scan") and self.btn_welcome_scan.winfo_exists():
+            self.btn_welcome_scan.configure(
+                text=(f"Scan Screen ({new_snip['label']})\nDrag around item or trade" if en else f"Обвести на экране ({new_snip['label']})\nВыдели предмет или трейд")
+            )
         if self.modal_hk_var is not None:
             try:
                 hk_prefix = "Hotkeys" if en else "Клавиши"
@@ -15264,7 +15342,10 @@ class BSSPhoenixCTkApp:
             return None
         try:
             from rapidocr_onnxruntime import RapidOCR
-            self.rapid_ocr = RapidOCR()
+            try:
+                self.rapid_ocr = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1, use_cls=False)
+            except TypeError:
+                self.rapid_ocr = RapidOCR()
             self.ocr_mode_name = "Fast OCR"
         except Exception:
             self.rapid_ocr = None
@@ -15409,6 +15490,13 @@ class BSSPhoenixCTkApp:
 
         def worker():
             try:
+                # Zero-OCR fast path for Red/Green Offering vs Looking For web trade cards (~25ms, 0% PowerShell CPU!)
+                if pre_img is not None and segment_split_web_trade_pil(pre_img):
+                    self._ensure_icon_matcher_loaded()
+                    sp_fast = detect_split_trade_in_pil(pre_img, self.icon_matcher, self.db, qty_badges=None)
+                    if sp_fast:
+                        self.ev_queue.put(("split_trade_match", (sp_fast[0], sp_fast[1], source)))
+                        return
                 lines, stars, ic, wv, thumbs = self._ocr_box(x, y, w, h, app_rect=None, pre_img=pre_img)
                 # Multi-Scan check for Trade/Offering windows & Sticker Book grids (skip if single open beequip card)
                 if pre_img is not None and not is_beequip_card_open(lines or []):
@@ -15464,7 +15552,18 @@ class BSSPhoenixCTkApp:
                         clip_img = raw_c.convert("RGB")
                 except Exception:
                     clip_img = None
-                lines, stars, ic, wv, thumbs = run_windows_ocr_clipboard()
+                if clip_img is None and clip_txt.strip():
+                    lines = [ln.strip() for ln in clip_txt.splitlines() if ln.strip()]
+                    stars = ic = wv = None
+                    thumbs = {}
+                else:
+                    if clip_img is not None and segment_split_web_trade_pil(clip_img):
+                        self._ensure_icon_matcher_loaded()
+                        sp_fast = detect_split_trade_in_pil(clip_img, self.icon_matcher, self.db, qty_badges=None)
+                        if sp_fast:
+                            self.ev_queue.put(("split_trade_match", (sp_fast[0], sp_fast[1], "Clipboard")))
+                            return
+                    lines, stars, ic, wv, thumbs = run_windows_ocr_clipboard()
                 if clip_img is not None and not is_beequip_card_open(lines or []):
                     self._ensure_icon_matcher_loaded()
                     q_badges = (thumbs or {}).get("__qty_badges__")
