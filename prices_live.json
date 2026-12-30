@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "updated_at": "2026-12-30T11:15:00Z",
+  "updated_at": "2026-12-30T11:45:00Z",
   "turp_cost": 2.0,
   "wax_ev_config": {
     "caustic_survive_chance": 0.25,
@@ -673,6 +673,12 @@
       "trend": "up",
       "note": "Beesmas quest demand",
       "demand": "6/10"
+    },
+    "hextrimhiveskin": {
+      "low": 18.0,
+      "high": 20.0,
+      "trend": "down",
+      "note": "Beesmas 2026 pack reward"
     }
   },
   "unwaxed_overrides": {

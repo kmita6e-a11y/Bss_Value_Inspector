@@ -3,601 +3,993 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BSS Value Inspector — Bee Swarm Simulator Value Checker</title>
+  <title>BSS Value Inspector — Live Values & Trade Calculator</title>
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/kmita6e-a11y/Bss_Value_Inspector/main/assets/app_icon.png" />
-  <meta name="description" content="Lightweight Windows desktop app for checking Bee Swarm Simulator beequip, sticker, cub, and voucher values with screen & multi-icon scan, exact wax physics, Share PNG cards, personal bag tracker, and smart trade calculator." />
+  <meta name="description" content="Live Bee Swarm Simulator value list, trade calculator, and Windows desktop scanner for beequips, stickers, cubs, hive skins, and vouchers." />
   <style>
     :root {
-      --bg: #0b0e14;
-      --bg-card: #131823;
-      --bg-card-alt: #1a2130;
-      --border: #263146;
-      --text: #eef3fb;
-      --muted: #93a1bc;
-      --gold: #f5c542;
-      --gold-hover: #ffd666;
-      --cyan: #38bdf8;
-      --purple: #c084fc;
-      --green: #34d399;
+      --bg: #0d1016;
+      --panel: #141923;
+      --panel-alt: #19202d;
+      --input: #0f131c;
+      --border: #252e3f;
+      --border-hi: #344159;
+      --text: #e8edf5;
+      --muted: #8b97ad;
+      --amber: #eab308;
+      --amber-dim: rgba(234, 179, 8, 0.14);
+      --green: #22c55e;
+      --green-dim: rgba(34, 197, 94, 0.14);
+      --red: #ef4444;
+      --red-dim: rgba(239, 68, 68, 0.14);
+      --blue: #3b82f6;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      background:
-        radial-gradient(900px 480px at 50% -10%, rgba(245, 197, 66, 0.14), transparent 60%),
-        radial-gradient(700px 420px at 85% 25%, rgba(192, 132, 252, 0.10), transparent 60%),
-        var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
       color: var(--text);
-      line-height: 1.55;
+      line-height: 1.45;
       min-height: 100vh;
     }
-    .wrap {
-      max-width: 1040px;
-      margin: 0 auto;
-      padding: 36px 20px 64px;
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Top Bar */
+    .topbar {
+      border-bottom: 1px solid var(--border);
+      background: #10141d;
+      position: sticky;
+      top: 0;
+      z-index: 40;
     }
-    header {
+    .topbar-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 10px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      margin-bottom: 44px;
+      gap: 12px;
+      flex-wrap: wrap;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
-      font-weight: 800;
-      font-size: 1.15rem;
-      letter-spacing: 0.2px;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 0.98rem;
+      color: var(--text);
     }
-    .nav-links a {
-      color: var(--muted);
-      text-decoration: none;
-      font-size: 0.92rem;
-      margin-left: 18px;
-      transition: color 0.15s;
+    .brand img {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
     }
-    .nav-links a:hover { color: var(--text); }
-
-    .hero {
-      text-align: center;
-      padding: 16px 0 34px;
-    }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 14px;
-      border-radius: 999px;
-      background: rgba(56, 189, 248, 0.10);
-      border: 1px solid rgba(56, 189, 248, 0.30);
-      color: var(--cyan);
-      font-size: 0.85rem;
+    .ver-tag {
+      font-size: 0.75rem;
       font-weight: 600;
-      margin-bottom: 18px;
-    }
-    .pill .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--green);
-      box-shadow: 0 0 10px var(--green);
-    }
-    h1 {
-      font-size: clamp(2.1rem, 5vw, 3.2rem);
-      font-weight: 800;
-      line-height: 1.12;
-      margin-bottom: 16px;
-      letter-spacing: -0.02em;
-    }
-    h1 span {
-      background: linear-gradient(90deg, var(--gold), #ffdf80);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    .subtitle {
-      max-width: 680px;
-      margin: 0 auto 28px;
       color: var(--muted);
-      font-size: 1.07rem;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 5px;
     }
-    .cta-row {
+    .top-right {
       display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 14px;
-      margin-bottom: 14px;
-    }
-    .btn-primary {
-      display: inline-flex;
       align-items: center;
       gap: 10px;
-      background: linear-gradient(135deg, var(--gold), #f59e0b);
-      color: #0b0e14;
-      font-weight: 800;
-      font-size: 1.06rem;
-      padding: 15px 28px;
-      border-radius: 12px;
-      text-decoration: none;
-      box-shadow: 0 10px 30px rgba(245, 197, 66, 0.28);
-      transition: transform 0.15s, box-shadow 0.15s;
+      flex-wrap: wrap;
     }
-    .btn-primary:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 14px 36px rgba(245, 197, 66, 0.40);
+    .meta-pill {
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
     }
-    .btn-secondary {
+    .btn {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      background: var(--bg-card);
-      color: var(--text);
-      border: 1px solid var(--border);
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 7px;
+      font-size: 0.84rem;
       font-weight: 600;
-      font-size: 0.98rem;
-      padding: 15px 22px;
-      border-radius: 12px;
-      text-decoration: none;
-      transition: border-color 0.15s, background 0.15s;
-    }
-    .btn-secondary:hover {
-      border-color: var(--cyan);
-      background: var(--bg-card-alt);
-    }
-    .meta-note {
-      font-size: 0.86rem;
-      color: var(--muted);
-    }
-
-    .stats-strip {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-      gap: 12px;
-      margin: 28px 0 12px;
-    }
-    .stat-box {
-      background: rgba(19, 24, 35, 0.85);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px 16px;
-      text-align: center;
-    }
-    .stat-num {
-      font-size: 1.28rem;
-      font-weight: 800;
-      color: var(--gold);
-    }
-    .stat-lbl {
-      font-size: 0.82rem;
-      color: var(--muted);
-      margin-top: 2px;
-    }
-
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-      gap: 16px;
-      margin: 30px 0 36px;
-    }
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 20px;
-      transition: border-color 0.15s;
-    }
-    .card:hover { border-color: rgba(245, 197, 66, 0.35); }
-    .card-icon {
-      font-size: 1.45rem;
-      margin-bottom: 10px;
-    }
-    .card h3 {
-      font-size: 1.03rem;
-      margin-bottom: 6px;
-    }
-    .card p {
-      color: var(--muted);
-      font-size: 0.92rem;
-    }
-
-    .two-col {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
-      gap: 18px;
-      margin-top: 10px;
-    }
-    .panel {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 22px;
-    }
-    .panel h2 {
-      font-size: 1.15rem;
-      margin-bottom: 14px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .steps {
-      list-style: none;
-      counter-reset: st;
-    }
-    .steps li {
-      counter-increment: st;
-      display: flex;
-      gap: 12px;
-      margin-bottom: 12px;
-      font-size: 0.94rem;
+      background: var(--panel-alt);
       color: var(--text);
+      cursor: pointer;
+      text-decoration: none !important;
+      transition: background 0.12s, border-color 0.12s;
     }
-    .steps li::before {
-      content: counter(st);
-      flex: 0 0 26px;
-      height: 26px;
-      border-radius: 50%;
-      background: rgba(245, 197, 66, 0.14);
-      border: 1px solid rgba(245, 197, 66, 0.4);
-      color: var(--gold);
-      display: grid;
-      place-items: center;
+    .btn:hover { background: #212a3b; border-color: var(--border-hi); }
+    .btn-primary {
+      background: var(--amber);
+      border-color: var(--amber);
+      color: #111318;
       font-weight: 700;
-      font-size: 0.85rem;
     }
-    .callout {
-      margin-top: 12px;
-      padding: 12px 14px;
-      border-radius: 10px;
-      background: rgba(56, 189, 248, 0.08);
-      border: 1px solid rgba(56, 189, 248, 0.25);
-      color: var(--muted);
-      font-size: 0.86rem;
+    .btn-primary:hover { background: #facc15; border-color: #facc15; }
+    .btn-sm { padding: 4px 8px; font-size: 0.76rem; border-radius: 5px; }
+    .btn-give { background: var(--red-dim); border-color: rgba(239,68,68,0.35); color: #fca5a5; }
+    .btn-give:hover { background: rgba(239,68,68,0.28); }
+    .btn-get { background: var(--green-dim); border-color: rgba(34,197,94,0.35); color: #86efac; }
+    .btn-get:hover { background: rgba(34,197,94,0.28); }
+
+    /* Main Container */
+    .wrap {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 18px 16px 56px;
     }
-    .callout strong { color: var(--text); }
-    .changelog-list {
-      list-style: none;
-      font-size: 0.92rem;
-      color: var(--muted);
-    }
-    .changelog-list li {
-      padding: 6px 0;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    }
-    .changelog-list li:last-child { border-bottom: none; }
-    .changelog-list li::before {
-      content: "✦ ";
-      color: var(--purple);
-    }
-    .faq {
-      margin-top: 22px;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 22px;
-    }
-    .faq h2 {
-      font-size: 1.15rem;
-      margin-bottom: 14px;
-    }
-    .faq-grid {
+
+    /* Workspace: Value List + Trade Calculator */
+    .workspace {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
       gap: 16px;
+      align-items: start;
     }
-    .faq-item h4 {
-      font-size: 0.94rem;
-      color: var(--text);
-      margin-bottom: 4px;
+    @media (max-width: 920px) {
+      .workspace { grid-template-columns: 1fr; }
     }
-    .faq-item p {
-      font-size: 0.88rem;
-      color: var(--muted);
-    }
-    .showcase {
-      margin: 34px 0 38px;
-      display: grid;
-      grid-template-columns: 1.15fr 1fr;
-      gap: 18px;
-      align-items: stretch;
-    }
-    @media (max-width: 840px) {
-      .showcase { grid-template-columns: 1fr; }
-    }
-    .video-panel, .shot-panel {
-      background: var(--bg-card);
+
+    .box {
+      background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
+      border-radius: 10px;
+      overflow: hidden;
     }
-    .panel-kicker {
+    .box-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 12px;
       gap: 10px;
+      flex-wrap: wrap;
     }
-    .panel-kicker h2 {
-      font-size: 1.04rem;
-      margin: 0;
+    .box-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
     }
-    .yt-wrap {
-      position: relative;
-      width: 100%;
-      padding-bottom: 56.25%;
-      border-radius: 12px;
-      overflow: hidden;
-      background: #07090f;
+    .box-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Search & Filter Controls */
+    .controls {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .search-row {
+      display: flex;
+      gap: 8px;
+    }
+    .search-input {
+      flex: 1;
+      background: var(--input);
       border: 1px solid var(--border);
-      margin-top: auto;
-      margin-bottom: auto;
+      border-radius: 7px;
+      padding: 8px 11px;
+      color: var(--text);
+      font-size: 0.88rem;
+      outline: none;
     }
-    .yt-wrap iframe {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      border: 0;
+    .search-input:focus { border-color: var(--amber); }
+    .sort-select {
+      background: var(--input);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 0 10px;
+      color: var(--text);
+      font-size: 0.82rem;
+      outline: none;
     }
-    .shot-tabs {
+    .pills {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 10px;
+      gap: 5px;
     }
-    .shot-tab {
-      background: var(--bg-card-alt);
-      color: var(--muted);
+    .pill {
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-size: 0.76rem;
+      font-weight: 600;
       border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 5px 11px;
-      font-size: 0.78rem;
-      font-weight: 700;
+      background: var(--input);
+      color: var(--muted);
       cursor: pointer;
-      transition: background 0.15s, color 0.15s, border-color 0.15s;
     }
-    .shot-tab:hover { color: var(--text); border-color: var(--cyan); }
-    .shot-tab.active {
-      background: rgba(245, 197, 66, 0.18);
-      color: var(--gold);
-      border-color: rgba(245, 197, 66, 0.55);
+    .pill:hover { color: var(--text); border-color: var(--border-hi); }
+    .pill.active {
+      background: var(--amber-dim);
+      border-color: rgba(234, 179, 8, 0.55);
+      color: var(--amber);
     }
-    .shot-frame {
-      flex: 1;
+
+    /* Item Table */
+    .table-scroll {
+      max-height: 540px;
+      overflow-y: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+    thead th {
+      position: sticky;
+      top: 0;
+      background: #121720;
+      color: var(--muted);
+      font-size: 0.73rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      z-index: 2;
+    }
+    thead th.r, tbody td.r { text-align: right; }
+    tbody tr {
+      border-bottom: 1px solid rgba(37, 46, 63, 0.55);
+    }
+    tbody tr:hover { background: var(--panel-alt); }
+    tbody td { padding: 7px 10px; vertical-align: middle; }
+    .item-cell {
       display: flex;
       align-items: center;
-      justify-content: center;
-      background: #090c14;
-      border-radius: 12px;
+      gap: 8px;
+    }
+    .item-ico {
+      width: 22px;
+      height: 22px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+    .item-name { font-weight: 600; color: var(--text); }
+    .item-meta { font-size: 0.74rem; color: var(--muted); }
+    .price-val {
+      font-weight: 700;
+      color: var(--amber);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .price-up { color: var(--green); }
+    .price-down { color: #f87171; }
+    .was-val {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-decoration: line-through;
+      font-weight: 400;
+    }
+    .act-group {
+      display: inline-flex;
+      gap: 4px;
+    }
+    .quest-dot {
+      display: inline-block;
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: #93c5fd;
+      background: rgba(59, 130, 246, 0.14);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      padding: 0 5px;
+      border-radius: 4px;
+      margin-left: 5px;
+      vertical-align: middle;
+    }
+
+    /* Trade Calculator Sidebar */
+    .calc-body { padding: 12px 14px; }
+    .verdict-box {
+      background: var(--input);
       border: 1px solid var(--border);
-      padding: 8px;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .verdict-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 7px;
+    }
+    .verdict-txt {
+      font-size: 0.96rem;
+      font-weight: 800;
+      color: var(--amber);
+    }
+    .verdict-diff {
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .bar-track {
+      height: 7px;
+      border-radius: 4px;
+      background: #281b21;
       overflow: hidden;
     }
-    .shot-frame img {
-      max-width: 100%;
-      max-height: 410px;
-      border-radius: 8px;
-      display: block;
+    .bar-fill {
+      height: 100%;
+      width: 50%;
+      background: var(--amber);
+      transition: width 0.18s;
     }
-    .shot-caption {
-      margin-top: 9px;
+    .trade-sides {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+    .side-box {
+      background: var(--input);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+    }
+    .side-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 6px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+    .side-give .side-lbl { color: #f87171; }
+    .side-get .side-lbl { color: var(--green); }
+    .side-sum { color: var(--text); font-variant-numeric: tabular-nums; }
+    .side-list {
+      min-height: 52px;
+      max-height: 165px;
+      overflow-y: auto;
+    }
+    .t-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px 0;
+      font-size: 0.8rem;
+      border-bottom: 1px solid rgba(37, 46, 63, 0.4);
+    }
+    .t-row:last-child { border-bottom: none; }
+    .t-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .t-row-val { color: var(--amber); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .qty-btn {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--text);
+      font-size: 0.78rem;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .qty-btn:hover { border-color: var(--border-hi); }
+    .empty-msg {
+      color: var(--muted);
+      font-size: 0.78rem;
+      padding: 12px 2px;
+      text-align: center;
+    }
+    .calc-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .calc-actions .btn { flex: 1; }
+    .beequip-note {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    /* Desktop App Section */
+    .section {
+      margin-top: 28px;
+    }
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .section-head h2 {
+      font-size: 1.08rem;
+      font-weight: 700;
+    }
+    .section-head p {
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    .feat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .feat-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 14px 15px;
+    }
+    .feat-card h3 {
+      font-size: 0.9rem;
+      font-weight: 700;
+      margin-bottom: 5px;
+      color: var(--text);
+    }
+    .feat-card p {
       font-size: 0.82rem;
       color: var(--muted);
-      text-align: center;
     }
-    footer {
-      text-align: center;
-      margin-top: 44px;
+    .kbd {
+      display: inline-block;
+      padding: 1px 5px;
+      font-size: 0.74rem;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      background: var(--input);
+      border: 1px solid var(--border-hi);
+      border-radius: 4px;
+      color: var(--text);
+    }
+
+    /* Screenshots */
+    .shot-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      gap: 12px;
+    }
+    .shot {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .shot img {
+      width: 100%;
+      height: 175px;
+      object-fit: cover;
+      object-position: top;
+      display: block;
+      background: #0a0c11;
+    }
+    .shot-cap {
+      padding: 8px 10px;
+      font-size: 0.79rem;
       color: var(--muted);
-      font-size: 0.85rem;
+      border-top: 1px solid var(--border);
     }
-    footer a { color: var(--cyan); text-decoration: none; }
+    .shot-cap strong { color: var(--text); }
+
+    /* Install & Footer */
+    .info-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .info-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 14px 16px;
+      font-size: 0.83rem;
+      color: var(--muted);
+    }
+    .info-box h3 {
+      font-size: 0.9rem;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+    .info-box ol { padding-left: 18px; }
+    .info-box li { margin-bottom: 5px; }
+    .info-box strong { color: var(--text); }
+
+    footer {
+      margin-top: 32px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.79rem;
+      color: var(--muted);
+    }
+
+    /* Lightbox */
+    .lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 10, 14, 0.88);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      cursor: pointer;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 96vw;
+      max-height: 92vh;
+      border-radius: 8px;
+      border: 1px solid var(--border-hi);
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <header>
+  <div class="topbar">
+    <div class="topbar-inner">
       <div class="brand">
-        <img src="https://raw.githubusercontent.com/kmita6e-a11y/Bss_Value_Inspector/main/assets/app_icon.png" alt="BSS Value Inspector" style="width:38px;height:38px;border-radius:10px;box-shadow:0 6px 22px rgba(245,197,66,0.28);" />
+        <img src="https://raw.githubusercontent.com/kmita6e-a11y/Bss_Value_Inspector/main/assets/app_icon.png" alt="BSS Value Inspector" />
         <span>BSS Value Inspector</span>
+        <span class="ver-tag" id="verTag">v1.34</span>
       </div>
-      <nav class="nav-links">
-        <a href="#preview">Preview</a>
-        <a href="#features">Features</a>
-        <a href="#install">Install</a>
-        <a href="#faq">FAQ</a>
-        <a href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases" target="_blank" rel="noopener">All Releases</a>
-      </nav>
-    </header>
+      <div class="top-right">
+        <span class="meta-pill" id="syncStatus">Loading live values...</span>
+        <a class="btn" href="https://github.com/kmita6e-a11y/Bss_Value_Inspector" target="_blank" rel="noopener">Source on GitHub</a>
+        <a class="btn btn-primary" href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases/latest/download/BSS_Value_Inspector.exe">Download Windows .exe</a>
+      </div>
+    </div>
+  </div>
 
-    <section class="hero">
-      <div class="pill">
-        <span class="dot"></span>
-        <span id="ver-pill">Latest v1.33 • Windows 10 / 11</span>
+  <main class="wrap">
+    <!-- Live Browser Value Lookup & Trade Calculator -->
+    <section class="workspace">
+      <div class="box">
+        <div class="box-head">
+          <div>
+            <div class="box-title">Live Value List (Star Signs)</div>
+            <div class="box-sub" id="listMeta">348 items &bull; Turpentine: 2 signs</div>
+          </div>
+          <a class="btn btn-sm" href="#desktop">Desktop App (Alt+Q Scan &amp; Wax Physics)</a>
+        </div>
+        <div class="controls">
+          <div class="search-row">
+            <input id="searchBox" class="search-input" type="text" placeholder="Search item (Snow Cub, Bear Bee, Hex Trim, Droopy Stubborn Bee, Pinecone...)" autocomplete="off" />
+            <select id="sortSelect" class="sort-select" aria-label="Sort items">
+              <option value="val_desc">Price: High &rarr; Low</option>
+              <option value="val_asc">Price: Low &rarr; High</option>
+              <option value="name_asc">Name: A &rarr; Z</option>
+            </select>
+          </div>
+          <div class="pills" id="filterPills">
+            <button class="pill active" data-f="all">All</button>
+            <button class="pill" data-f="quests">Beesmas Quests</button>
+            <button class="pill" data-f="cub">Cubs</button>
+            <button class="pill" data-f="hive">Hive Skins</button>
+            <button class="pill" data-f="voucher">Vouchers</button>
+            <button class="pill" data-f="beequip">Beequips</button>
+            <button class="pill" data-f="sticker">Stickers</button>
+            <button class="pill" data-f="up">&#9650; Up</button>
+            <button class="pill" data-f="down">&#9660; Down</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th class="r">Value</th>
+                <th class="r">Trade</th>
+              </tr>
+            </thead>
+            <tbody id="itemRows">
+              <tr><td colspan="3" class="empty-msg">Loading catalog...</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
-      <h1><span>Bee Swarm Simulator</span><br />Value Inspector</h1>
-      <p class="subtitle">
-        Check beequip, sticker, cub, hive skin, and voucher values in seconds.
-        Scan single cards, stretched collages, or full trade grids — share crisp PNG cards, track your bag's net worth, and balance trades automatically.
-      </p>
-      <div class="cta-row">
-        <a class="btn-primary" href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases/latest/download/BSS_Value_Inspector.exe">
-          ⬇ Download for Windows (.exe)
-        </a>
-        <a class="btn-secondary" href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases/latest" target="_blank" rel="noopener">
-          Release Notes
-        </a>
-      </div>
-      <div class="meta-note" id="meta-note">One .exe file (20.8 MB) • ~45 MB RAM • ~0% idle CPU • 1-click uninstall</div>
 
-      <div class="stats-strip">
-        <div class="stat-box">
-          <div class="stat-num">346 Items</div>
-          <div class="stat-lbl">Beequips, Stickers, Cubs &amp; Vouchers</div>
+      <!-- Trade Calculator -->
+      <aside class="box">
+        <div class="box-head">
+          <div>
+            <div class="box-title">Trade Calculator</div>
+            <div class="box-sub">Click +Give / +Get on any item</div>
+          </div>
         </div>
-        <div class="stat-box">
-          <div class="stat-num">190+ Live</div>
-          <div class="stat-lbl">Active Market Trends &amp; Turp Checks</div>
+        <div class="calc-body">
+          <div class="verdict-box">
+            <div class="verdict-top">
+              <span class="verdict-txt" id="verdictTxt">Add items to compare</span>
+              <span class="verdict-diff" id="verdictDiff">0 vs 0 signs</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill" id="verdictBar"></div></div>
+          </div>
+
+          <div class="trade-sides">
+            <div class="side-box side-give">
+              <div class="side-head">
+                <span class="side-lbl">YOU GIVE</span>
+                <span class="side-sum" id="giveSum">0 signs</span>
+              </div>
+              <div class="side-list" id="giveList">
+                <div class="empty-msg">No items added</div>
+              </div>
+            </div>
+
+            <div class="side-box side-get">
+              <div class="side-head">
+                <span class="side-lbl">YOU GET</span>
+                <span class="side-sum" id="getSum">0 signs</span>
+              </div>
+              <div class="side-list" id="getList">
+                <div class="empty-msg">No items added</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="calc-actions">
+            <button class="btn btn-sm" id="btnSwap">&#8644; Swap</button>
+            <button class="btn btn-sm" id="btnCopy">Copy Text</button>
+            <button class="btn btn-sm btn-give" id="btnClear">Clear</button>
+          </div>
+
+          <div class="beequip-note">
+            Need exact waxed beequip pricing (0&ndash;5&#9733;, Caustic/Hard/Soft/Swirled slots, Hive Bonuses, open-slot EV) or instant screen scan? Use the free Windows app below.
+          </div>
         </div>
-        <div class="stat-box">
-          <div class="stat-num">41 Beequips</div>
-          <div class="stat-lbl">Exact Wax Physics &amp; Expanded Tiers</div>
+      </aside>
+    </section>
+
+    <!-- Desktop App Details -->
+    <section class="section" id="desktop">
+      <div class="section-head">
+        <div>
+          <h2>Windows Desktop App (v1.34)</h2>
+          <p>Runs locally on Windows 10/11 (~50 MB RAM, 0% idle CPU, open-source Python).</p>
         </div>
-        <div class="stat-box">
-          <div class="stat-num">~45 MB RAM</div>
-          <div class="stat-lbl">Zero WebView Bloat • EN / RU • Hotkeys</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a class="btn btn-primary" href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases/latest/download/BSS_Value_Inspector.exe">Download BSS_Value_Inspector.exe</a>
+          <a class="btn" href="https://www.youtube.com/watch?v=OamzTR78Rmk" target="_blank" rel="noopener">Watch 48s Demo</a>
+        </div>
+      </div>
+
+      <div class="feat-grid">
+        <div class="feat-card">
+          <h3>Full Trade Split-Scan (<span class="kbd">Alt+Q</span> / <span class="kbd">Ctrl+V</span>)</h3>
+          <p>Drag over a full Roblox trade window or Offering / Looking For screenshot. Both sides are split automatically into Give &amp; Get with an instant W/F/L check.</p>
+        </div>
+        <div class="feat-card">
+          <h3>Exact 41-Beequip Wax Engine</h3>
+          <p>Reads 0&ndash;5&#9733; potential, Caustic / Hard / Soft / Swirled waxes, and dual Hive Bonuses. Calculates open-slot upside, Turpentine ROI, and upgrade odds.</p>
+        </div>
+        <div class="feat-card">
+          <h3>Clean Trade Ad &amp; W/F/L PNG Cards</h3>
+          <p>Copy either a W/F/L verdict image or a clean OFFERING / LOOKING FOR trade post card (with item icons, no verdict) straight to your clipboard.</p>
+        </div>
+        <div class="feat-card">
+          <h3>Inventory Tracker &amp; Roblox Sticker Log</h3>
+          <p>Save your exact beequips and stickers in Bag to track total value in signs, and inspect local Roblox logs for sticker creator, trade count, and duped flags.</p>
         </div>
       </div>
     </section>
 
-    <section id="preview" class="showcase">
-      <div class="video-panel">
-        <div class="panel-kicker">
-          <h2>▶ Watch 48s Demo</h2>
-          <a href="https://www.youtube.com/watch?v=OamzTR78Rmk" target="_blank" rel="noopener" style="color:var(--cyan);font-size:0.84rem;text-decoration:none;font-weight:600;">Open on YouTube ↗</a>
-        </div>
-        <div class="yt-wrap">
-          <iframe src="https://www.youtube-nocookie.com/embed/OamzTR78Rmk?rel=0" title="BSS Value Inspector Showcase" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe>
-        </div>
+    <!-- Real Screenshots -->
+    <section class="section">
+      <div class="section-head">
+        <h2>Desktop App Screenshots</h2>
+        <p>Click any screenshot to enlarge.</p>
       </div>
-      <div class="shot-panel">
-        <div class="panel-kicker">
-          <h2>App Screenshots</h2>
-          <span style="color:var(--muted);font-size:0.82rem;">Real Windows UI (v1.33)</span>
+      <div class="shot-grid">
+        <div class="shot" data-src="assets/screen_check.png">
+          <img src="assets/screen_check.png" alt="Beequip wax check and open-slot EV" loading="lazy" />
+          <div class="shot-cap"><strong>Check &amp; Wax Physics</strong> &mdash; 0&ndash;5&#9733;, 4 wax types, open-slot EV</div>
         </div>
-        <div class="shot-tabs" id="shot-tabs">
-          <button class="shot-tab active" data-src="assets/screen_check.png" data-cap="Exact 0–5★ &amp; 4-wax detection, open-slot upside, Wax Odds verdicts, and 1-click PNG cards.">Check &amp; Wax</button>
-          <button class="shot-tab" data-src="assets/screen_multiscan.png" data-cap="Scan trade offering windows or sticker grids to detect multiple icons at once with qty steppers.">Multi-Scan</button>
-          <button class="shot-tab" data-src="assets/screen_trade.png" data-cap="Instant WIN / FAIR / LOSE verdicts with automatic Balance Add suggestions and 1-click Swap.">Trade &amp; Balance</button>
-          <button class="shot-tab" data-src="assets/screen_share_png.png" data-cap="Click PNG on Check or Trade to copy crisp dark value &amp; trade cards straight to your clipboard.">Share PNG</button>
-          <button class="shot-tab" data-src="assets/screen_bag.png" data-cap="Save your exact beequip rolls, cubs, and vouchers to track total net worth in signs live.">My Bag</button>
-          <button class="shot-tab" data-src="assets/screen_market.png" data-cap="190+ live market prices with Up/Down &amp; category filters, Turp cost, and instant search.">Market</button>
+        <div class="shot" data-src="assets/screen_multiscan.png">
+          <img src="assets/screen_multiscan.png" alt="Multi-icon trade window scanner" loading="lazy" />
+          <div class="shot-cap"><strong>Multi-Icon &amp; Split-Trade Scan</strong> &mdash; batch scan trade windows &amp; sticker book</div>
         </div>
-        <div class="shot-frame">
-          <img id="shot-img" src="assets/screen_check.png" alt="BSS Value Inspector screenshot" loading="lazy" />
+        <div class="shot" data-src="assets/screen_trade.png">
+          <img src="assets/screen_trade.png" alt="Trade calculator with balance suggestions" loading="lazy" />
+          <div class="shot-cap"><strong>Trade Calculator</strong> &mdash; W/F/L %, liquidity notes, liquid balance adds</div>
         </div>
-        <div class="shot-caption" id="shot-cap">Exact 0–5★ &amp; 4-wax detection, open-slot upside, Wax Odds verdicts, and 1-click PNG cards.</div>
+        <div class="shot" data-src="assets/screen_share_png.png">
+          <img src="assets/screen_share_png.png" alt="Clipboard PNG cards" loading="lazy" />
+          <div class="shot-cap"><strong>Clipboard PNG Cards</strong> &mdash; item values, W/F/L verdicts, and Trade Ads</div>
+        </div>
       </div>
     </section>
 
-    <section id="features" class="grid">
-      <div class="card">
-        <div class="card-icon">🔍</div>
-        <h3>Screen, Collage &amp; Multi-Icon Scan</h3>
-        <p>Press <strong>Alt+Q</strong> to drag around any card, trade offering window, or sticker grid — or paste with <strong>Ctrl+V</strong>. Built-in <strong>Auto Un-Squash</strong> fixes stretched collages, 346-item icon matching works without titles, and Multi-Scan sends batches straight to Trade or Bag.</p>
-      </div>
-      <div class="card">
-        <div class="card-icon">🟣</div>
-        <h3>Exact Wax Physics &amp; Expanded Tiers</h3>
-        <p>Detects 0–5★ potential, 4 wax types (Caustic / Hard / Soft / Swirled), and dual Hive Bonuses across all 41 beequips with expanded waxable tiers. Shows open-slot upside plus a <strong>Wax Odds &amp; Verdict</strong> advisor (Sell, Turp, or Keep Waxing).</p>
-      </div>
-      <div class="card">
-        <div class="card-icon">🖼</div>
-        <h3>1-Click Share PNG Cards</h3>
-        <p>Hit <strong>PNG</strong> on any inspected item or trade calculation to generate a crisp dark summary card and copy it straight to your Windows clipboard — ready to paste anywhere with <strong>Ctrl+V</strong>.</p>
-      </div>
-      <div class="card">
-        <div class="card-icon">🤝</div>
-        <h3>Smart Trade &amp; Balance Helper</h3>
-        <p>Compare Give vs. Get with clear <strong>BIG WIN / FAIR / LOSE</strong> percentage verdicts, liquidity warnings, automatic <strong>Balance Add</strong> suggestions (vouchers, cubs, signs), 1-click <strong>⇄ Swap</strong>, and formatted text or PNG sharing.</p>
-      </div>
-      <div class="card">
-        <div class="card-icon">🎒</div>
-        <h3>My Bag &amp; Live Market Watch</h3>
-        <p>Click <strong>★ Save</strong> to store exact beequip rolls, cubs, and stickers with live net worth tracking. Browse 190+ live market prices with <strong>▲ Up / ▼ Down</strong> and category filters plus automatic Turpentine profit checks.</p>
-      </div>
-      <div class="card">
-        <div class="card-icon">📜</div>
-        <h3>Sticker Log &amp; Zero-Lag Design</h3>
-        <p>Reads local Roblox logs when you click a sticker in-game to display Creator, Trade Count, and Duped/Locked flags (with CSV export). Native UI uses ~45 MB RAM, ~0% idle CPU, and stays 144Hz-safe.</p>
-      </div>
-    </section>
-
-    <section id="install" class="two-col">
-      <div class="panel">
-        <h2>How to Install</h2>
-        <ol class="steps">
-          <li><div>Click <strong>Download for Windows (.exe)</strong> above to grab <code>BSS_Value_Inspector.exe</code>.</div></li>
-          <li><div>Open it and hit <strong>Install &amp; Pin</strong> at the top to place it neatly in <code>C:\Users\&lt;Name&gt;\BSS Value Inspector</code> with a Desktop shortcut.</div></li>
-          <li><div>Press <strong>Alt+Q</strong> to scan an item or grid, <strong>Ctrl+V</strong> to paste a screenshot, or search by name. Updates are strictly manual — a banner appears only when a new version is ready.</div></li>
+    <!-- Install & Security -->
+    <section class="info-row">
+      <div class="info-box">
+        <h3>How to Run on Windows</h3>
+        <ol>
+          <li>Download <strong>BSS_Value_Inspector.exe</strong> (single standalone file, no Python needed).</li>
+          <li>If Windows SmartScreen appears, click <strong>More info &rarr; Run anyway</strong> (free community build without a paid EV signing certificate).</li>
+          <li>Optional: click <strong>Install &amp; Pin</strong> in the top bar for a Desktop shortcut. Updates are manual-only and SHA-256 verified.</li>
         </ol>
-        <div class="callout">
-          <strong>Clean Uninstall:</strong> Remove everything anytime from <strong>⚙ Settings → Uninstall App</strong>, the folder's <em>Uninstall</em> shortcut, or Windows Apps &amp; Features.
-        </div>
       </div>
-
-      <div class="panel">
-        <h2>What's New <span id="cl-ver" style="color:var(--gold); font-size:0.95rem;">v1.33</span></h2>
-        <ul class="changelog-list" id="changelog">
-          <li>Auto Un-Squash OCR &amp; star detection for horizontally stretched collage cards and improved percent / flat-capacity parsing</li>
-          <li>Expanded waxable stat &amp; condition tier coverage across 21 beequips with smooth above-max estimation and clear variant labels</li>
-          <li>190+ live market price updates across popular cubs, vouchers, high-tier stickers, and waxed/unwaxed beequips</li>
-          <li>Share PNG Cards (1-click item &amp; trade cards to clipboard), Multi-Icon Scanner for trade grids, and Smart Trade Balance Helper</li>
-          <li>Ultra-fast native tables (~6 ms filtering), ~45 MB RAM footprint, and ~0% idle CPU</li>
-        </ul>
-      </div>
-    </section>
-
-    <section id="faq" class="faq">
-      <h2>Frequently Asked Questions</h2>
-      <div class="faq-grid">
-        <div class="faq-item">
-          <h4>Why does Windows SmartScreen pop up?</h4>
-          <p>Because this is a free community app without an expensive code-signing certificate. Click <strong>More info → Run anyway</strong> the first time you launch it.</p>
-        </div>
-        <div class="faq-item">
-          <h4>Is Sticker Log safe to use with Roblox?</h4>
-          <p>Yes. It never injects into Roblox or touches game memory — it only reads standard text log files that Roblox writes to your own AppData folder.</p>
-        </div>
-        <div class="faq-item">
-          <h4>Does it update or run in the background?</h4>
-          <p>No. Closing the window exits the app completely with zero background processes left behind, and updates only download when you click <strong>Update</strong>.</p>
-        </div>
+      <div class="info-box">
+        <h3>Open Source &amp; Zero Telemetry</h3>
+        <p style="margin-bottom:8px;">The full desktop source code (<a href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/blob/main/bss_value_inspector.pyw" target="_blank" rel="noopener">bss_value_inspector.pyw</a>) and live price file (<a href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/blob/main/prices_live.json" target="_blank" rel="noopener">prices_live.json</a>) are public on GitHub.</p>
+        <p>No Roblox injection, no memory reading, no background processes after closing. Uses Windows built-in OCR and read-only local log parsing.</p>
       </div>
     </section>
 
     <footer>
-      Made for Bee Swarm Simulator players • <a href="https://github.com/kmita6e-a11y/Bss_Value_Inspector" target="_blank" rel="noopener">GitHub</a>
+      <span>BSS Value Inspector &mdash; Community tool for Bee Swarm Simulator</span>
+      <span>
+        <a href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/releases" target="_blank" rel="noopener">All Releases</a> &middot;
+        <a href="https://github.com/kmita6e-a11y/Bss_Value_Inspector/issues" target="_blank" rel="noopener">Report Bug</a>
+      </span>
     </footer>
-  </div>
+  </main>
+
+  <div class="lightbox" id="lightbox"><img id="lbImg" src="" alt="Preview" /></div>
 
   <script>
-    (async () => {
+    const RAW_BASE = "https://raw.githubusercontent.com/kmita6e-a11y/Bss_Value_Inspector/main/";
+    let catalog = [];
+    let activeFilter = "all";
+    let tradeGive = [];
+    let tradeGet = [];
+
+    function fmtNum(v) {
+      if (v === null || v === undefined || Number.isNaN(v)) return "0";
+      const r = Math.round(v * 100) / 100;
+      return Number.isInteger(r) ? String(r) : String(r);
+    }
+    function fmtRange(lo, hi) {
+      if (lo === null || lo === undefined) return "TBD";
+      if (hi === null || hi === undefined || Math.abs(hi - lo) < 0.005) return fmtNum(lo) + "s";
+      return fmtNum(lo) + "\u2013" + fmtNum(hi) + "s";
+    }
+    function midVal(it) {
+      if (it.lo === null || it.lo === undefined) return -1;
+      const hi = (it.hi === null || it.hi === undefined) ? it.lo : it.hi;
+      return (it.lo + hi) / 2;
+    }
+    function catLabel(c) {
+      return { beequip: "Beequip", cub: "Cub Skin", hive: "Hive Skin", voucher: "Voucher / Service", sticker: "Sticker" }[c] || "Item";
+    }
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, ch => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[ch]));
+    }
+
+    async function loadData() {
       try {
-        const res = await fetch("https://raw.githubusercontent.com/kmita6e-a11y/Bss_Value_Inspector/main/manifest.json?_t=" + Math.floor(Date.now() / 60000));
-        if (!res.ok) return;
-        const m = await res.json();
-        if (m.app_version) {
-          document.getElementById("ver-pill").textContent = `Latest v${m.app_version} • Windows 10 / 11`;
-          document.getElementById("cl-ver").textContent = `v${m.app_version}`;
-        }
-        if (m.exe && m.exe.size) {
-          const mb = (m.exe.size / (1024 * 1024)).toFixed(1);
-          document.getElementById("meta-note").textContent = `One .exe file (${mb} MB) • ~45 MB RAM • ~0% idle CPU • 1-click uninstall`;
-        }
-        if (Array.isArray(m.changelog) && m.changelog.length >= 2) {
-          const ul = document.getElementById("changelog");
-          ul.innerHTML = "";
-          for (const item of m.changelog) {
-            const li = document.createElement("li");
-            li.textContent = item;
-            ul.appendChild(li);
+        const res = await fetch("catalog.json?t=" + Math.floor(Date.now() / 60000));
+        const data = await res.json();
+        catalog = data.items || [];
+        document.getElementById("verTag").textContent = "v" + (data.version || "1.34");
+        updateMeta(data.updated_at, data.turp_cost, catalog.length);
+        renderTable();
+      } catch (e) {
+        document.getElementById("itemRows").innerHTML = '<tr><td colspan="3" class="empty-msg">Could not load catalog.json.</td></tr>';
+      }
+
+      // Live overlay from prices_live.json on GitHub raw so web prices stay synced automatically
+      try {
+        const r2 = await fetch(RAW_BASE + "prices_live.json?t=" + Math.floor(Date.now() / 300000));
+        if (r2.ok) {
+          const live = await r2.json();
+          const ovs = live.overrides || {};
+          const uovs = live.unwaxed_overrides || {};
+          for (const it of catalog) {
+            if (it.c !== "beequip" && ovs[it.k] && ovs[it.k].low !== undefined) {
+              it.lo = Number(ovs[it.k].low);
+              it.hi = Number(ovs[it.k].high ?? it.lo);
+              if (ovs[it.k].trend) it.t = ovs[it.k].trend;
+              if (ovs[it.k].note) it.nt = ovs[it.k].note;
+            } else if (it.c === "beequip") {
+              const u5 = uovs[it.k + ":5"] || uovs[it.k + ":4"];
+              if (u5 && u5.low !== undefined) {
+                it.lo = Number(u5.low);
+                it.hi = Number(u5.high ?? it.lo);
+                if (u5.trend) it.t = u5.trend;
+              }
+            }
           }
+          updateMeta(live.updated_at, live.turp_cost, catalog.length);
+          renderTable();
+          renderTrade();
         }
       } catch (_) {}
-    })();
-    document.querySelectorAll("#shot-tabs .shot-tab").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#shot-tabs .shot-tab").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        const img = document.getElementById("shot-img");
-        const cap = document.getElementById("shot-cap");
-        if (img) img.src = btn.dataset.src;
-        if (cap && btn.dataset.cap) cap.textContent = btn.dataset.cap;
+    }
+
+    function updateMeta(upd, turp, count) {
+      const dateStr = upd ? upd.slice(0, 10) : "Live";
+      document.getElementById("syncStatus").textContent = "Prices synced: " + dateStr;
+      document.getElementById("listMeta").textContent = count + " items \u2022 Turpentine: " + fmtNum(turp || 2) + " signs";
+    }
+
+    function renderTable() {
+      const q = document.getElementById("searchBox").value.trim().toLowerCase();
+      const sort = document.getElementById("sortSelect").value;
+      let list = catalog.filter(it => {
+        if (activeFilter === "quests" && !it.q) return false;
+        else if (activeFilter === "up" && it.t !== "up") return false;
+        else if (activeFilter === "down" && it.t !== "down") return false;
+        else if (["cub", "hive", "voucher", "beequip", "sticker"].includes(activeFilter) && it.c !== activeFilter) return false;
+        if (q && !it.n.toLowerCase().includes(q) && !(it.nt || "").toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      if (sort === "val_desc") list.sort((a, b) => midVal(b) - midVal(a) || a.n.localeCompare(b.n));
+      else if (sort === "val_asc") list.sort((a, b) => (midVal(a) < 0 ? 1e9 : midVal(a)) - (midVal(b) < 0 ? 1e9 : midVal(b)));
+      else list.sort((a, b) => a.n.localeCompare(b.n));
+
+      const tbody = document.getElementById("itemRows");
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="3" class="empty-msg">No matching items.</td></tr>';
+        return;
+      }
+
+      const frag = [];
+      for (const it of list.slice(0, 200)) {
+        const ico = it.ic ? '<img class="item-ico" src="' + RAW_BASE + 'assets/icons/' + it.k + '.png" alt="" loading="lazy" />' : '';
+        const qTag = it.q ? '<span class="quest-dot">Quest</span>' : '';
+        const sub = [catLabel(it.c), it.nt || (it.d && it.d !== "—" ? it.d : "")].filter(Boolean).join(" \u2022 ");
+        const cls = it.t === "up" ? "price-val price-up" : (it.t === "down" ? "price-val price-down" : "price-val");
+        const arrow = it.t === "up" ? "\u25B2 " : (it.t === "down" ? "\u25BC " : "");
+        const disp = fmtRange(it.lo, it.hi);
+        const baseDisp = (it.blo !== null && it.blo !== undefined) ? fmtRange(it.blo, it.bhi) : "";
+        const wasHtml = (baseDisp && baseDisp !== disp) ? '<span class="was-val">' + esc(baseDisp) + '</span>' : '';
+        frag.push(
+          '<tr>' +
+            '<td><div class="item-cell">' + ico +
+              '<div><div class="item-name">' + esc(it.n) + qTag + '</div><div class="item-meta">' + esc(sub) + '</div></div>' +
+            '</div></td>' +
+            '<td class="r"><span class="' + cls + '">' + arrow + esc(disp) + '</span>' + wasHtml + '</td>' +
+            '<td class="r"><div class="act-group">' +
+              '<button class="btn btn-sm btn-give" data-side="give" data-k="' + it.k + '">+Give</button>' +
+              '<button class="btn btn-sm btn-get" data-side="get" data-k="' + it.k + '">+Get</button>' +
+            '</div></td>' +
+          '</tr>'
+        );
+      }
+      tbody.innerHTML = frag.join("");
+    }
+
+    function addToTrade(side, key) {
+      const it = catalog.find(x => x.k === key);
+      if (!it) return;
+      const arr = side === "give" ? tradeGive : tradeGet;
+      const ex = arr.find(x => x.k === key);
+      if (ex) ex.qty = Math.min(99, ex.qty + 1);
+      else arr.push({ k: it.k, n: it.n, lo: it.lo || 0, hi: (it.hi ?? it.lo) || 0, qty: 1 });
+      renderTrade();
+    }
+
+    function adjTrade(side, idx, delta) {
+      const arr = side === "give" ? tradeGive : tradeGet;
+      if (!arr[idx]) return;
+      arr[idx].qty += delta;
+      if (arr[idx].qty <= 0) arr.splice(idx, 1);
+      renderTrade();
+    }
+
+    function renderSide(elId, sumId, arr, side) {
+      let lo = 0, hi = 0;
+      for (const x of arr) { lo += x.lo * x.qty; hi += x.hi * x.qty; }
+      document.getElementById(sumId).textContent = arr.length ? fmtRange(lo, hi) : "0 signs";
+      const box = document.getElementById(elId);
+      if (!arr.length) {
+        box.innerHTML = '<div class="empty-msg">No items added</div>';
+      } else {
+        box.innerHTML = arr.map((x, i) =>
+          '<div class="t-row">' +
+            '<span class="t-row-name">' + (x.qty > 1 ? x.qty + "\u00D7 " : "") + esc(x.n) + '</span>' +
+            '<span class="t-row-val">' + fmtRange(x.lo * x.qty, x.hi * x.qty) + '</span>' +
+            '<button class="qty-btn" onclick="adjTrade(\'' + side + '\',' + i + ',-1)">&minus;</button>' +
+            '<button class="qty-btn" onclick="adjTrade(\'' + side + '\',' + i + ',1)">+</button>' +
+          '</div>'
+        ).join("");
+      }
+      return { lo, hi, mid: (lo + hi) / 2 };
+    }
+
+    function renderTrade() {
+      const g = renderSide("giveList", "giveSum", tradeGive, "give");
+      const r = renderSide("getList", "getSum", tradeGet, "get");
+      const vTxt = document.getElementById("verdictTxt");
+      const vDiff = document.getElementById("verdictDiff");
+      const vBar = document.getElementById("verdictBar");
+
+      if (!tradeGive.length && !tradeGet.length) {
+        vTxt.textContent = "Add items to compare";
+        vTxt.style.color = "var(--amber)";
+        vDiff.textContent = "0 vs 0 signs";
+        vBar.style.width = "50%";
+        vBar.style.background = "var(--amber)";
+        return;
+      }
+
+      const diff = r.mid - g.mid;
+      const base = Math.max(g.mid, r.mid, 0.25);
+      const pct = Math.round((diff / base) * 100);
+      const ratio = (r.mid + g.mid) > 0 ? Math.max(0.06, Math.min(0.94, r.mid / (r.mid + g.mid))) : 0.5;
+      vBar.style.width = Math.round(ratio * 100) + "%";
+
+      let lbl = "FAIR", col = "var(--amber)";
+      if (pct >= 18) { lbl = "BIG WIN (+" + pct + "%)"; col = "var(--green)"; }
+      else if (pct >= 6) { lbl = "WIN (+" + pct + "%)"; col = "var(--green)"; }
+      else if (pct <= -18) { lbl = "BIG LOSE (" + pct + "%)"; col = "var(--red)"; }
+      else if (pct <= -6) { lbl = "LOSE (" + pct + "%)"; col = "var(--red)"; }
+      else { lbl = "FAIR (" + (pct >= 0 ? "+" : "") + pct + "%)"; col = "var(--amber)"; }
+
+      vTxt.textContent = lbl;
+      vTxt.style.color = col;
+      vBar.style.background = col;
+      vDiff.textContent = (diff >= 0 ? "+" : "") + fmtNum(diff) + " signs";
+    }
+
+    // Events
+    document.getElementById("searchBox").addEventListener("input", renderTable);
+    document.getElementById("sortSelect").addEventListener("change", renderTable);
+    document.getElementById("filterPills").addEventListener("click", e => {
+      const btn = e.target.closest(".pill");
+      if (!btn) return;
+      activeFilter = btn.dataset.f;
+      document.querySelectorAll(".pill").forEach(p => p.classList.toggle("active", p === btn));
+      renderTable();
+    });
+    document.getElementById("itemRows").addEventListener("click", e => {
+      const btn = e.target.closest("button[data-side]");
+      if (!btn) return;
+      addToTrade(btn.dataset.side, btn.dataset.k);
+    });
+    document.getElementById("btnSwap").addEventListener("click", () => {
+      const tmp = tradeGive; tradeGive = tradeGet; tradeGet = tmp;
+      renderTrade();
+    });
+    document.getElementById("btnClear").addEventListener("click", () => {
+      tradeGive = []; tradeGet = [];
+      renderTrade();
+    });
+    document.getElementById("btnCopy").addEventListener("click", async () => {
+      if (!tradeGive.length && !tradeGet.length) return;
+      const gStr = tradeGive.map(x => (x.qty > 1 ? x.qty + "x " : "") + x.n).join(", ") || "None";
+      const rStr = tradeGet.map(x => (x.qty > 1 ? x.qty + "x " : "") + x.n).join(", ") || "None";
+      const txt = "Giving: " + gStr + " (" + document.getElementById("giveSum").textContent + ") | Getting: " + rStr + " (" + document.getElementById("getSum").textContent + ") -> " + document.getElementById("verdictTxt").textContent;
+      try {
+        await navigator.clipboard.writeText(txt);
+        const b = document.getElementById("btnCopy");
+        b.textContent = "Copied";
+        setTimeout(() => b.textContent = "Copy Text", 1400);
+      } catch (_) {}
+    });
+
+    // Lightbox
+    const lb = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lbImg");
+    document.querySelectorAll(".shot").forEach(el => {
+      el.addEventListener("click", () => {
+        lbImg.src = el.dataset.src;
+        lb.classList.add("open");
       });
     });
+    lb.addEventListener("click", () => lb.classList.remove("open"));
+
+    loadData();
   </script>
 </body>
 </html>

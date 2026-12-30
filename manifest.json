@@ -1,22 +1,26 @@
 {
   "schema_version": 2,
-  "app_version": "1.33",
+  "app_version": "1.34",
   "launcher_version": "4.2",
   "min_launcher_version": "4.1",
-  "released_at": "2026-12-20T20:28:01Z",
+  "released_at": "2026-12-30T11:41:20Z",
   "changelog": [
-    "v1.33: Auto un-squash OCR & star detection for horizontally stretched collage cards, improved OCR percent and flat-capacity parsing, cleaner Top Wax Rolls hints with branch labels, and updated live unwaxed prices (Candy Ring, Pinecone, Snow Tiara, Kazoo)."
+    "Full Trade Split-Scan (Roblox dual-panel & Offering/Looking For cards)",
+    "Trade Ad PNG card (OFFERING / LOOKING FOR with icons, no verdict)",
+    "Added Hex Trim & Black Crowned Hive Skins (348 items & icons)",
+    "Added Beesmas Quests filter in Market Watch",
+    "Live web value list & trade calculator on GitHub Pages"
   ],
   "core": {
     "file": "bss_value_inspector.pyw",
-    "sha256": "9af28dc525b3a407d3e05fe77920823adfcf6828c3595de54495e177d013ae0e",
-    "size": 761377,
+    "sha256": "4e30a01febf5875d90879f327404752019324bd9e9de537d93bf0d4e895088cc",
+    "size": 781102,
     "url": ""
   },
   "exe": {
     "file": "BSS_Value_Inspector.exe",
-    "sha256": "4b0b94f86769c096958bbd79e6d2beeeb15f98663f083d1d78e8b627e925de28",
-    "size": 21828329,
+    "sha256": "dc830054d5c927629aef94b02cf0b3cef88054d52801d91714874572db56cf10",
+    "size": 32817143,
     "url": ""
   }
 }
